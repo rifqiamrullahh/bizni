@@ -273,3 +273,43 @@ end $$;
 
 select tst.login(null);
 \echo '  core flows OK'
+
+-- save_product: atomic create/update with variants + barcode uniqueness ---------
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+select public.save_product(jsonb_build_object(
+  'tenant_id', :'tenant_a', 'name', 'Kaos Polos',
+  'variants', jsonb_build_array(
+    jsonb_build_object('sku', 'KAOS-S', 'name', 'S', 'cost_price', 30000, 'sell_price', 50000, 'barcode', '2000000000015', 'barcode_format', 'EAN13'),
+    jsonb_build_object('sku', 'KAOS-M', 'name', 'M', 'cost_price', 30000, 'sell_price', 50000)
+  ))) as kaos \gset
+select tst.assert((select count(*) = 2 from public.product_variants where product_id = :'kaos' and deleted_at is null), 'two variants');
+select tst.assert((select has_variants from public.products where id = :'kaos'), 'has_variants');
+-- update: drop M, rename S
+select public.save_product(jsonb_build_object(
+  'tenant_id', :'tenant_a', 'id', :'kaos', 'name', 'Kaos Polos Premium',
+  'variants', jsonb_build_array(jsonb_build_object('id', (select id from public.product_variants where sku = 'KAOS-S'),
+    'sku', 'KAOS-S', 'name', 'S', 'cost_price', 30000, 'sell_price', 55000, 'barcode', '2000000000015', 'barcode_format', 'EAN13'))));
+select tst.assert((select count(*) = 1 from public.product_variants where product_id = :'kaos' and deleted_at is null), 'variant soft-deleted');
+select tst.assert((select sell_price = 55000 and is_default from public.product_variants where sku = 'KAOS-S'), 'variant updated + default');
+-- duplicate barcode within tenant rejected (whole save rolled back)
+do $$ begin
+  perform public.save_product(jsonb_build_object('tenant_id', current_setting('t.a')::uuid, 'name', 'Dup',
+    'variants', jsonb_build_array(jsonb_build_object('sku', 'DUP-1', 'cost_price', 1, 'sell_price', 2, 'barcode', '2000000000015'))));
+  raise exception 'expected failure';
+exception when unique_violation then null;
+end $$;
+select tst.assert((select count(*) = 0 from public.products where name = 'Dup'), 'rolled back');
+-- cashier cannot save products
+select tst.login('00000000-0000-0000-0000-0000000000a2');
+do $$ begin
+  perform public.save_product(jsonb_build_object('tenant_id', current_setting('t.a')::uuid, 'name', 'X',
+    'variants', jsonb_build_array(jsonb_build_object('sku', 'X-1', 'cost_price', 1, 'sell_price', 2))));
+  raise exception 'expected failure';
+exception when insufficient_privilege then null;
+end $$;
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+select public.delete_product(:'tenant_a', :'kaos');
+select tst.assert((select deleted_at is not null from public.products where id = :'kaos'), 'soft deleted');
+select tst.assert((select count(*) = 0 from public.v_pos_catalog where product_id = :'kaos'), 'hidden from POS');
+select tst.login(null);
+\echo '  product flows OK'

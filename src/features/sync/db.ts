@@ -1,0 +1,127 @@
+import Dexie, { type EntityTable } from "dexie";
+import type { CheckoutRequestInput, CheckoutResult } from "@/features/sales/schemas";
+
+export interface CatalogItem {
+  variantId: string;
+  tenantId: string;
+  productId: string;
+  productName: string;
+  variantName: string;
+  sku: string;
+  searchText: string;
+  barcodes: string[];
+  sellPrice: number;
+  branchPrice: number | null;
+  memberPrice: number | null;
+  wholesalePrice: number | null;
+  wholesaleMinQty: number | null;
+  trackStock: boolean;
+  allowDecimal: boolean;
+  unitName: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  imagePath: string | null;
+}
+
+export interface CachedStock {
+  key: string; // `${warehouseId}:${variantId}`
+  tenantId: string;
+  warehouseId: string;
+  variantId: string;
+  quantity: number; // last known SERVER balance (not global truth while offline)
+  syncedAt: number;
+}
+
+export interface CachedCustomer {
+  id: string;
+  tenantId: string;
+  name: string;
+  whatsapp: string | null;
+  memberNumber: string | null;
+  isMember: boolean;
+  searchText: string;
+}
+
+export interface CachedPaymentMethod {
+  id: string;
+  tenantId: string;
+  type: "cash" | "transfer" | "qris" | "ewallet" | "card" | "credit";
+  name: string;
+  sortOrder: number;
+}
+
+export type OutboxStatus = "pending" | "syncing" | "synced" | "failed";
+
+export interface OutboxEntry {
+  id: string; // = clientTxId (idempotency key)
+  tenantId: string;
+  kind: "sale";
+  payload: CheckoutRequestInput;
+  status: OutboxStatus;
+  attempts: number;
+  nextAttemptAt: number;
+  lastError: string | null;
+  createdAt: number;
+  syncedAt: number | null;
+  result: CheckoutResult | null;
+  /** Display copy for offline receipts / queue UI */
+  summary: { grandTotal: number; itemCount: number; tempNumber: string };
+}
+
+export interface MetaEntry {
+  key: string;
+  value: string | number;
+}
+
+export class KasirProDB extends Dexie {
+  catalog!: EntityTable<CatalogItem, "variantId">;
+  stock!: EntityTable<CachedStock, "key">;
+  customers!: EntityTable<CachedCustomer, "id">;
+  paymentMethods!: EntityTable<CachedPaymentMethod, "id">;
+  outbox!: EntityTable<OutboxEntry, "id">;
+  meta!: EntityTable<MetaEntry, "key">;
+
+  constructor(name = "kasirpro") {
+    super(name);
+    this.version(1).stores({
+      catalog: "variantId, tenantId, *barcodes, sku, productName",
+      stock: "key, tenantId, [warehouseId+variantId]",
+      customers: "id, tenantId, whatsapp, memberNumber",
+      paymentMethods: "id, tenantId",
+      outbox: "id, tenantId, status, nextAttemptAt, createdAt",
+      meta: "key",
+    });
+  }
+}
+
+let instance: KasirProDB | null = null;
+export function getLocalDb(): KasirProDB {
+  instance ??= new KasirProDB();
+  return instance;
+}
+
+export async function getMeta(db: KasirProDB, key: string): Promise<string | number | undefined> {
+  return (await db.meta.get(key))?.value;
+}
+
+export async function setMeta(db: KasirProDB, key: string, value: string | number): Promise<void> {
+  await db.meta.put({ key, value });
+}
+
+/** Stable per-device id used for sync bookkeeping and temp invoice numbers. */
+export async function getDeviceId(db: KasirProDB): Promise<string> {
+  const existing = await getMeta(db, "deviceId");
+  if (typeof existing === "string") return existing;
+  const id = `dev-${crypto.randomUUID()}`;
+  await setMeta(db, "deviceId", id);
+  return id;
+}
+
+/** Wipes all local business data (logout / tenant switch). */
+export async function clearLocalData(db: KasirProDB, options: { keepOutbox: boolean }): Promise<void> {
+  await db.transaction("rw", [db.catalog, db.stock, db.customers, db.paymentMethods, db.meta, db.outbox], async () => {
+    await Promise.all([db.catalog.clear(), db.stock.clear(), db.customers.clear(), db.paymentMethods.clear()]);
+    if (!options.keepOutbox) await db.outbox.clear();
+    await db.meta.where("key").notEqual("deviceId").delete();
+  });
+}

@@ -1,0 +1,185 @@
+"use client";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { Building2, ChevronsUpDown, LogOut, Menu, Store, UserRound, Wifi, WifiOff } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { NativeSelect } from "@/components/ui/input";
+import { useOnlineStatus } from "@/hooks/use-online-status";
+import { cn } from "@/lib/utils/cn";
+import { useTenant } from "@/features/tenants/tenant-context";
+import { switchBranchAction, switchTenantAction } from "@/features/tenants/actions";
+import { clearLocalData, getLocalDb } from "@/features/sync/db";
+import { NAV_ITEMS } from "./nav-items";
+
+function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+  const pathname = usePathname();
+  const tenant = useTenant();
+  return (
+    <nav className="flex flex-col gap-1">
+      {NAV_ITEMS.filter((item) => tenant.can(item.permission)).map((item) => {
+        const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onNavigate}
+            className={cn(
+              "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+              active ? "bg-accent text-accent-foreground" : "text-slate-600 hover:bg-secondary hover:text-foreground",
+            )}
+          >
+            <item.icon className="size-4.5" aria-hidden />
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function Brand() {
+  const tenant = useTenant();
+  return (
+    <div className="flex items-center gap-2 px-2 py-1">
+      <span className="rounded-lg bg-primary p-1.5 text-primary-foreground">
+        <Store className="size-5" aria-hidden />
+      </span>
+      <div className="min-w-0">
+        <p className="text-sm font-semibold leading-tight">KasirPro</p>
+        <p className="truncate text-xs text-muted-foreground">{tenant.tenantName}</p>
+      </div>
+    </div>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const tenant = useTenant();
+  const router = useRouter();
+  const online = useOnlineStatus();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [pending, start] = useTransition();
+
+  async function signOut() {
+    // Keep unsynced sales so they are not lost; clear cached catalogue/customers.
+    await clearLocalData(getLocalDb(), { keepOutbox: true }).catch(() => undefined);
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = "/auth/signout";
+    document.body.appendChild(form);
+    form.submit();
+  }
+
+  return (
+    <div className="flex min-h-dvh">
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-4 border-r bg-card p-3 lg:flex">
+        <Brand />
+        <NavLinks />
+      </aside>
+
+      <Dialog open={mobileOpen} onOpenChange={setMobileOpen}>
+        <DialogContent side="right" className="max-w-72 gap-4 p-3">
+          <DialogTitle className="sr-only">Menu</DialogTitle>
+          <Brand />
+          <NavLinks onNavigate={() => setMobileOpen(false)} />
+        </DialogContent>
+      </Dialog>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-card/95 px-3 backdrop-blur sm:px-5">
+          <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Buka menu">
+            <Menu />
+          </Button>
+
+          {tenant.branches.length > 0 ? (
+            <div className="flex items-center gap-2">
+              <Building2 className="hidden size-4 text-muted-foreground sm:block" aria-hidden />
+              <NativeSelect
+                aria-label="Cabang aktif"
+                className="h-9 w-40 sm:w-52"
+                value={tenant.activeBranchId ?? ""}
+                disabled={pending}
+                onChange={(e) =>
+                  start(async () => {
+                    await switchBranchAction(e.target.value);
+                    router.refresh();
+                  })
+                }
+              >
+                {tenant.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+          ) : null}
+
+          <div className="ml-auto flex items-center gap-2">
+            <span
+              className={cn(
+                "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
+                online ? "bg-emerald-50 text-emerald-700" : "bg-amber-100 text-amber-800",
+              )}
+              aria-live="polite"
+            >
+              {online ? <Wifi className="size-3.5" aria-hidden /> : <WifiOff className="size-3.5" aria-hidden />}
+              <span className="hidden sm:inline">{online ? "Online" : "Offline"}</span>
+            </span>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" className="gap-2 px-2">
+                  <span className="flex size-8 items-center justify-center rounded-full bg-secondary">
+                    <UserRound className="size-4" aria-hidden />
+                  </span>
+                  <span className="hidden max-w-32 truncate text-sm md:inline">{tenant.userName}</span>
+                  <ChevronsUpDown className="size-3.5 text-muted-foreground" aria-hidden />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuLabel className="truncate">{tenant.userEmail}</DropdownMenuLabel>
+                <DropdownMenuItem asChild>
+                  <Link href="/profile">
+                    <UserRound /> Profil saya
+                  </Link>
+                </DropdownMenuItem>
+                {tenant.memberships.length > 1 ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Ganti usaha</DropdownMenuLabel>
+                    {tenant.memberships.map((m) => (
+                      <DropdownMenuItem
+                        key={m.tenantId}
+                        disabled={m.tenantId === tenant.tenantId}
+                        onSelect={() =>
+                          start(async () => {
+                            await clearLocalData(getLocalDb(), { keepOutbox: true });
+                            await switchTenantAction(m.tenantId);
+                          })
+                        }
+                      >
+                        <Store /> <span className="truncate">{m.tenantName}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </>
+                ) : null}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => void signOut()} className="text-destructive">
+                  <LogOut /> Keluar
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </header>
+        <main className="flex-1 px-3 py-4 sm:px-5 sm:py-6">{children}</main>
+      </div>
+    </div>
+  );
+}

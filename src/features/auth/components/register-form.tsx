@@ -1,0 +1,89 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { MailCheck } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Field } from "@/components/ui/label";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { registerSchema, type RegisterInput } from "../schemas";
+
+export function RegisterForm() {
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const form = useForm<RegisterInput>({
+    resolver: zodResolver(registerSchema),
+    defaultValues: { fullName: "", email: "", password: "", confirmPassword: "" },
+  });
+  const { errors, isSubmitting } = form.formState;
+
+  async function onSubmit(values: RegisterInput) {
+    const { error } = await getSupabaseBrowserClient().auth.signUp({
+      email: values.email,
+      password: values.password,
+      options: {
+        data: { full_name: values.fullName },
+        emailRedirectTo: `${window.location.origin}/auth/callback?next=/onboarding`,
+      },
+    });
+    if (error) {
+      toast.error(error.message.includes("registered") ? "Email sudah terdaftar" : "Pendaftaran gagal, coba lagi");
+      return;
+    }
+    setSentTo(values.email);
+  }
+
+  if (sentTo) {
+    return (
+      <Card>
+        <CardContent className="flex flex-col items-center gap-3 p-8 text-center">
+          <MailCheck className="size-10 text-primary" aria-hidden />
+          <p className="text-lg font-semibold">Cek email Anda</p>
+          <p className="text-sm text-muted-foreground">
+            Kami mengirim tautan verifikasi ke <b>{sentTo}</b>. Klik tautan tersebut untuk mengaktifkan akun dan membuat toko.
+          </p>
+          <Link href="/login" className="text-sm text-primary hover:underline">
+            Kembali ke halaman masuk
+          </Link>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-xl">Daftar KasirPro</CardTitle>
+        <CardDescription>Gratis 14 hari, tanpa kartu kredit.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+          <Field label="Nama lengkap" htmlFor="fullName" error={errors.fullName?.message}>
+            <Input id="fullName" autoComplete="name" {...form.register("fullName")} />
+          </Field>
+          <Field label="Email" htmlFor="email" error={errors.email?.message}>
+            <Input id="email" type="email" autoComplete="email" {...form.register("email")} />
+          </Field>
+          <Field label="Password" htmlFor="password" error={errors.password?.message} hint="Minimal 8 karakter, berisi huruf dan angka">
+            <Input id="password" type="password" autoComplete="new-password" {...form.register("password")} />
+          </Field>
+          <Field label="Konfirmasi password" htmlFor="confirmPassword" error={errors.confirmPassword?.message}>
+            <Input id="confirmPassword" type="password" autoComplete="new-password" {...form.register("confirmPassword")} />
+          </Field>
+          <Button type="submit" className="w-full" size="lg" loading={isSubmitting}>
+            Buat akun
+          </Button>
+          <p className="text-center text-sm text-muted-foreground">
+            Sudah punya akun?{" "}
+            <Link href="/login" className="font-medium text-primary hover:underline">
+              Masuk
+            </Link>
+          </p>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
