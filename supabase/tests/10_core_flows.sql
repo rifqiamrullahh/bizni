@@ -1,0 +1,275 @@
+-- Integration tests: onboarding, tenant isolation, RLS, sale commit,
+-- idempotency, stock ledger, void, privilege escalation.
+\set ON_ERROR_STOP 1
+set client_min_messages = warning;
+
+create schema if not exists tst;
+-- helpers --------------------------------------------------------------
+create or replace function tst.login(p_uid uuid) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', coalesce(p_uid::text, ''), false);
+  if p_uid is null then execute 'reset role'; else execute 'set role authenticated'; end if;
+end $$;
+
+create or replace function tst.assert(p_cond boolean, p_msg text) returns void language plpgsql as $$
+begin
+  if p_cond is distinct from true then raise exception 'ASSERTION FAILED: %', p_msg; end if;
+end $$;
+
+-- users ------------------------------------------------------------------
+insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) values
+  ('00000000-0000-0000-0000-0000000000a1', 'owner.a@test.id', now(), '{"full_name":"Owner A"}'),
+  ('00000000-0000-0000-0000-0000000000b1', 'owner.b@test.id', now(), '{"full_name":"Owner B"}'),
+  ('00000000-0000-0000-0000-0000000000a2', 'kasir.a@test.id', now(), '{"full_name":"Kasir A"}'),
+  ('00000000-0000-0000-0000-0000000000c1', 'unverified@test.id', null, '{}');
+
+grant usage on schema tst to authenticated, service_role;
+grant execute on all functions in schema tst to authenticated, service_role;
+
+-- onboarding ---------------------------------------------------------------
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+select public.create_tenant('Toko Batik A', 'toko-batik-a', 'batik', 'Pusat Solo', '081234567890', 'Jl. Slamet Riyadi') as tenant_a \gset
+select tst.login('00000000-0000-0000-0000-0000000000b1');
+select public.create_tenant('Minimarket B', 'minimarket-b', 'minimarket', 'Pusat', null, null) as tenant_b \gset
+
+select set_config('t.a', :'tenant_a', false);
+
+-- unverified email cannot create tenant
+select tst.login('00000000-0000-0000-0000-0000000000c1');
+do $$ begin
+  perform public.create_tenant('X', 'xx-shop', 'retail', 'Pusat');
+  raise exception 'expected failure';
+exception when others then
+  if sqlerrm = 'expected failure' then raise; end if;
+end $$;
+
+-- duplicate slug rejected
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+do $$ begin
+  perform public.create_tenant('Dup', 'minimarket-b', 'retail', 'Pusat');
+  raise exception 'expected failure';
+exception when sqlstate '23505' then null;
+end $$;
+
+select tst.login(null);
+select id as branch_a from public.branches where tenant_id = :'tenant_a' \gset
+select id as wh_a from public.warehouses where tenant_id = :'tenant_a' \gset
+select id as pm_cash_a from public.payment_methods where tenant_id = :'tenant_a' and type = 'cash' \gset
+select id as pm_qris_a from public.payment_methods where tenant_id = :'tenant_a' and type = 'qris' \gset
+select id as cashier_role_a from public.roles where tenant_id = :'tenant_a' and code = 'cashier' \gset
+select id as owner_role_a from public.roles where tenant_id = :'tenant_a' and code = 'owner' \gset
+select tst.assert((select count(*) = 5 from public.roles where tenant_id = :'tenant_a'), '5 default roles');
+select tst.assert((select status = 'trialing' from public.subscriptions where tenant_id = :'tenant_a'), 'trial subscription');
+
+-- catalog: owner A creates a product through RLS ----------------------------
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+insert into public.products (id, tenant_id, name) values ('10000000-0000-0000-0000-000000000001', :'tenant_a', 'Batik Tulis Parang');
+insert into public.product_variants (id, tenant_id, product_id, sku, name, cost_price, sell_price, member_price, wholesale_price, wholesale_min_qty, is_default, min_stock)
+values ('20000000-0000-0000-0000-000000000001', :'tenant_a', '10000000-0000-0000-0000-000000000001', 'BTK-001', '', 150000, 250000, 230000, 200000, 10, true, 2);
+insert into public.product_barcodes (tenant_id, variant_id, barcode, format) values (:'tenant_a', '20000000-0000-0000-0000-000000000001', '8991234567895', 'EAN13');
+
+-- owner B cannot see / reference tenant A data ---------------------------------
+select tst.login('00000000-0000-0000-0000-0000000000b1');
+select tst.assert((select count(*) = 0 from public.products), 'B sees no A products');
+select tst.assert((select count(*) = 0 from public.v_pos_catalog where tenant_id = :'tenant_a'), 'B sees no A catalog');
+do $$ begin
+  insert into public.products (tenant_id, name) values (current_setting('t.a')::uuid, 'Hack');
+  raise exception 'expected failure';
+exception when others then
+  if sqlerrm = 'expected failure' then raise; end if;
+end $$;
+-- composite FK blocks cross-tenant variant reference even for trusted writer
+select tst.login(null);
+do $$ begin
+  insert into public.product_variants (tenant_id, product_id, sku, sell_price)
+  select t.id, '10000000-0000-0000-0000-000000000001', 'X-1', 1 from public.tenants t where t.slug = 'minimarket-b';
+  raise exception 'expected failure';
+exception when foreign_key_violation then null;
+end $$;
+
+-- clients cannot write ledgers ------------------------------------------------
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+do $$ begin
+  insert into public.stock_balances (tenant_id, warehouse_id, variant_id, quantity)
+  select tenant_id, id, '20000000-0000-0000-0000-000000000001', 999 from public.warehouses limit 1;
+  raise exception 'expected failure';
+exception when insufficient_privilege then null;
+end $$;
+do $$ begin
+  perform public.commit_sale('{}'::jsonb);
+  raise exception 'expected failure';
+exception when insufficient_privilege then null;
+end $$;
+-- owner cannot escalate themselves to super admin
+do $$ begin
+  update public.profiles set is_super_admin = true where id = auth.uid();
+  raise exception 'expected failure';
+exception when others then
+  if sqlerrm = 'expected failure' then raise; end if;
+end $$;
+-- customers' aggregate columns are protected
+insert into public.customers (id, tenant_id, name, whatsapp, is_member, total_spent, points_balance)
+values ('30000000-0000-0000-0000-000000000001', :'tenant_a', 'Bu Sari', '08111111111', true, 999999, 999);
+select tst.assert((select total_spent = 0 and points_balance = 0 from public.customers where id = '30000000-0000-0000-0000-000000000001'), 'aggregates reset on insert');
+
+-- initial stock via server RPC ------------------------------------------------
+select tst.login(null);
+set role service_role;
+select public.adjust_stock(:'tenant_a', '00000000-0000-0000-0000-0000000000a1', :'wh_a', '20000000-0000-0000-0000-000000000001', 'initial', 5, 'Stok awal') as bal \gset
+select tst.assert(:bal = 5, 'balance after initial = 5');
+
+-- commit sale: 2 x 250.000, 10% trx discount, cash 500.000 -> change ----------
+\set tx1 '40000000-0000-0000-0000-000000000001'
+select public.commit_sale(jsonb_build_object(
+  'tenant_id', :'tenant_a', 'user_id', '00000000-0000-0000-0000-0000000000a1', 'branch_id', :'branch_a',
+  'client_tx_id', :'tx1', 'customer_id', '30000000-0000-0000-0000-000000000001',
+  'items', jsonb_build_array(jsonb_build_object('variant_id', '20000000-0000-0000-0000-000000000001', 'quantity', 2,
+      'unit_price', 230000, 'price_tier', 'member', 'line_subtotal', 460000, 'discount_amount', 0, 'line_total', 460000)),
+  'subtotal', 460000, 'item_discount_total', 0, 'transaction_discount', 46000,
+  'transaction_discount_input', jsonb_build_object('kind', 'percent', 'value', 1000),
+  'taxable_amount', 414000, 'tax_rate_bp', 0, 'tax_inclusive', false, 'tax_amount', 0,
+  'shipping_fee', 0, 'grand_total', 414000, 'due_amount', 0, 'change_amount', 86000,
+  'payments', jsonb_build_array(jsonb_build_object('payment_method_id', :'pm_cash_a', 'type', 'cash', 'amount', 414000, 'tendered', 500000))
+)) as r1 \gset
+select tst.assert((:'r1'::jsonb ->> 'duplicate')::boolean = false, 'first commit not duplicate');
+select tst.assert((select quantity = 3 from public.stock_balances where variant_id = '20000000-0000-0000-0000-000000000001'), 'stock decremented to 3');
+select tst.assert((select change_amount = 86000 and paid_amount = 414000 and total_cost = 300000 from public.sales where client_tx_id = :'tx1'), 'sale amounts');
+select tst.assert((select total_spent = 414000 from public.customers where id = '30000000-0000-0000-0000-000000000001'), 'customer total spent');
+select tst.assert((select invoice_number like 'INV-PST-%-0001' from public.sales where client_tx_id = :'tx1'), 'invoice number format');
+
+-- same client_tx_id again => idempotent, no double stock movement
+select public.commit_sale(jsonb_build_object(
+  'tenant_id', :'tenant_a', 'user_id', '00000000-0000-0000-0000-0000000000a1', 'branch_id', :'branch_a',
+  'client_tx_id', :'tx1', 'items', '[]'::jsonb)) as r1b \gset
+select tst.assert((:'r1b'::jsonb ->> 'duplicate')::boolean = true, 'retry flagged duplicate');
+select tst.assert((select count(*) = 1 from public.sales where client_tx_id = :'tx1'), 'one sale only');
+select tst.assert((select count(*) = 2 from public.stock_movements where variant_id = '20000000-0000-0000-0000-000000000001'), 'two movements (initial + sale)');
+
+-- tampered price rejected online
+do $$ begin
+  perform public.commit_sale(jsonb_build_object(
+    'tenant_id', (select id from public.tenants where slug = 'toko-batik-a'), 'user_id', '00000000-0000-0000-0000-0000000000a1',
+    'branch_id', (select id from public.branches b where b.tenant_id = (select id from public.tenants where slug = 'toko-batik-a')),
+    'client_tx_id', gen_random_uuid(),
+    'items', jsonb_build_array(jsonb_build_object('variant_id', '20000000-0000-0000-0000-000000000001', 'quantity', 1,
+        'unit_price', 1000, 'line_subtotal', 1000, 'discount_amount', 0, 'line_total', 1000)),
+    'subtotal', 1000, 'item_discount_total', 0, 'taxable_amount', 1000, 'grand_total', 1000,
+    'payments', jsonb_build_array(jsonb_build_object('payment_method_id',
+        (select id from public.payment_methods where type = 'cash' and tenant_id = (select id from public.tenants where slug = 'toko-batik-a')),
+        'type', 'cash', 'amount', 1000, 'tendered', 1000))));
+  raise exception 'expected failure';
+exception when sqlstate 'P0005' then null;
+end $$;
+
+-- insufficient stock online rejected (only 3 left)
+do $$ begin
+  perform public.commit_sale(jsonb_build_object(
+    'tenant_id', (select id from public.tenants where slug = 'toko-batik-a'), 'user_id', '00000000-0000-0000-0000-0000000000a1',
+    'branch_id', (select id from public.branches b where b.tenant_id = (select id from public.tenants where slug = 'toko-batik-a')),
+    'client_tx_id', gen_random_uuid(),
+    'items', jsonb_build_array(jsonb_build_object('variant_id', '20000000-0000-0000-0000-000000000001', 'quantity', 4,
+        'unit_price', 250000, 'line_subtotal', 1000000, 'discount_amount', 0, 'line_total', 1000000)),
+    'subtotal', 1000000, 'item_discount_total', 0, 'taxable_amount', 1000000, 'grand_total', 1000000,
+    'payments', jsonb_build_array(jsonb_build_object('payment_method_id',
+        (select id from public.payment_methods where type = 'qris' and tenant_id = (select id from public.tenants where slug = 'toko-batik-a')),
+        'type', 'qris', 'amount', 1000000, 'tendered', 1000000))));
+  raise exception 'expected failure';
+exception when sqlstate 'P0002' then null;
+end $$;
+
+-- offline sale beyond stock is accepted but flagged for review (conflict rule)
+\set tx2 '40000000-0000-0000-0000-000000000002'
+select public.commit_sale(jsonb_build_object(
+  'tenant_id', :'tenant_a', 'user_id', '00000000-0000-0000-0000-0000000000a1', 'branch_id', :'branch_a',
+  'client_tx_id', :'tx2', 'source', 'offline', 'device_id', 'device-test-01',
+  'items', jsonb_build_array(jsonb_build_object('variant_id', '20000000-0000-0000-0000-000000000001', 'quantity', 4,
+      'unit_price', 250000, 'line_subtotal', 1000000, 'discount_amount', 0, 'line_total', 1000000)),
+  'subtotal', 1000000, 'item_discount_total', 0, 'taxable_amount', 1000000, 'grand_total', 1000000,
+  'payments', jsonb_build_array(jsonb_build_object('payment_method_id', :'pm_qris_a', 'type', 'qris', 'amount', 1000000, 'tendered', 1000000))
+)) as r2 \gset
+select tst.assert((:'r2'::jsonb ->> 'needs_review')::boolean, 'offline oversell flagged');
+select tst.assert((select quantity = -1 from public.stock_balances where variant_id = '20000000-0000-0000-0000-000000000001'), 'stock -1 after offline oversell');
+select tst.assert((select count(*) = 1 from public.notifications where type = 'stock_negative'), 'negative stock notification');
+select tst.assert((select status = 'conflict' from public.sync_events where client_event_id = :'tx2'), 'sync conflict recorded');
+
+-- credit sale without customer rejected
+do $$ begin
+  perform public.commit_sale(jsonb_build_object(
+    'tenant_id', (select id from public.tenants where slug = 'toko-batik-a'), 'user_id', '00000000-0000-0000-0000-0000000000a1',
+    'branch_id', (select id from public.branches b where b.tenant_id = (select id from public.tenants where slug = 'toko-batik-a')),
+    'client_tx_id', gen_random_uuid(), 'source', 'offline',
+    'items', jsonb_build_array(jsonb_build_object('variant_id', '20000000-0000-0000-0000-000000000001', 'quantity', 1,
+        'unit_price', 250000, 'line_subtotal', 250000, 'discount_amount', 0, 'line_total', 250000)),
+    'subtotal', 250000, 'item_discount_total', 0, 'taxable_amount', 250000, 'grand_total', 250000,
+    'due_amount', 250000, 'payments', '[]'::jsonb));
+  raise exception 'expected failure';
+exception when sqlstate '22023' then null;
+end $$;
+
+-- void sale 1 => stock restored by exactly 2
+select public.void_sale(:'tenant_a', '00000000-0000-0000-0000-0000000000a1', (select id from public.sales where client_tx_id = :'tx1'), 'Salah input') as v1 \gset
+select tst.assert((select quantity = 1 from public.stock_balances where variant_id = '20000000-0000-0000-0000-000000000001'), 'stock restored after void');
+select tst.assert((select status = 'voided' from public.sales where client_tx_id = :'tx1'), 'sale voided');
+select tst.assert((select total_spent = 0 from public.customers where id = '30000000-0000-0000-0000-000000000001'), 'total spent reverted');
+do $$ begin
+  perform public.void_sale((select id from public.tenants where slug = 'toko-batik-a'), '00000000-0000-0000-0000-0000000000a1',
+    (select id from public.sales where client_tx_id = '40000000-0000-0000-0000-000000000001'), 'Lagi');
+  raise exception 'expected failure';
+exception when sqlstate '22023' then null;
+end $$;
+
+-- ledger is immutable even for the server
+do $$ begin
+  update public.stock_movements set quantity = 100;
+  raise exception 'expected failure';
+exception when sqlstate 'P0001' then null;
+end $$;
+do $$ begin
+  update public.sales set grand_total = 1;
+  raise exception 'expected failure';
+exception when others then
+  if sqlerrm = 'expected failure' then raise; end if;
+end $$;
+
+-- membership: invite cashier, cashier permissions ----------------------------------
+reset role;
+insert into public.tenant_invitations (tenant_id, email, role_id, all_branches, token_hash, invited_by)
+values (:'tenant_a', 'kasir.a@test.id', :'cashier_role_a', true, encode(digest('secret-token', 'sha256'), 'hex'), '00000000-0000-0000-0000-0000000000a1');
+select tst.login('00000000-0000-0000-0000-0000000000a2');
+select public.accept_invitation('secret-token') as joined \gset
+select tst.assert(:'joined' = :'tenant_a', 'cashier joined tenant A');
+select tst.assert((select count(*) = 1 from public.products), 'cashier sees products');
+select tst.assert((select count(*) = 2 from public.sales), 'cashier sees branch sales');
+-- cashier cannot manage products
+do $$ begin
+  update public.products set name = 'Hacked' where id = '10000000-0000-0000-0000-000000000001';
+  if found then raise exception 'expected no rows'; end if;
+end $$;
+select tst.assert((select name = 'Batik Tulis Parang' from public.products where id = '10000000-0000-0000-0000-000000000001'), 'product unchanged');
+-- cashier cannot escalate to owner
+do $$ begin
+  update public.tenant_users set role_id = (select id from public.roles where code = 'owner' limit 1) where user_id = auth.uid();
+  if found then raise exception 'escalation succeeded'; end if;
+end $$;
+-- invitation cannot be reused
+do $$ begin
+  perform public.accept_invitation('secret-token');
+  raise exception 'expected failure';
+exception when others then
+  if sqlerrm = 'expected failure' then raise; end if;
+end $$;
+
+-- dashboard is RLS-aware: owner sees revenue, B sees error ----------------------
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+select public.dashboard_summary(:'tenant_a', current_date - 1, current_date + 1) as dash \gset
+select tst.assert((:'dash'::jsonb ->> 'transactions')::int = 1, 'dashboard counts non-voided sales');
+select tst.assert((:'dash'::jsonb ->> 'revenue')::bigint = 1000000, 'dashboard revenue');
+select tst.login('00000000-0000-0000-0000-0000000000b1');
+do $$ begin
+  perform public.dashboard_summary(current_setting('t.a')::uuid, current_date, current_date);
+  raise exception 'expected failure';
+exception when insufficient_privilege then null;
+end $$;
+
+select tst.login(null);
+\echo '  core flows OK'
