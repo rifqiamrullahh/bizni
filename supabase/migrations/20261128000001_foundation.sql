@@ -74,14 +74,15 @@ as $$
 $$;
 
 -- True when the write is performed by the server (service_role) or inside
--- a SECURITY DEFINER function owned by postgres — never for direct
--- client writes executed as role "authenticated"/"anon".
+-- a SECURITY DEFINER function (current_user = function owner) — never for
+-- direct client writes, which always execute as "authenticated" or "anon".
+-- Deliberately does not depend on the owner's role name.
 create or replace function app.is_trusted_writer()
 returns boolean
 language sql
 stable
 as $$
-  select current_user in ('postgres', 'service_role', 'supabase_admin');
+  select current_user not in ('authenticated', 'anon');
 $$;
 
 alter default privileges in schema app grant execute on functions to authenticated, service_role;

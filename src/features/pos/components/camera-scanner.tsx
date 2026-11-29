@@ -8,14 +8,15 @@ export function CameraScanner({ open, onOpenChange, onDetected }: { open: boolea
   const videoRef = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState<string | null>(null);
   const onDetectedRef = useRef(onDetected);
-  onDetectedRef.current = onDetected;
+  useEffect(() => {
+    onDetectedRef.current = onDetected;
+  }, [onDetected]);
 
   useEffect(() => {
     if (!open) return;
     let controls: IScannerControls | null = null;
     let cancelled = false;
     let last = { code: "", at: 0 };
-    setError(null);
     void (async () => {
       try {
         const { BrowserMultiFormatReader } = await import("@zxing/browser");
@@ -42,7 +43,13 @@ export function CameraScanner({ open, onOpenChange, onDetected }: { open: boolea
   }, [open]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) setError(null);
+        onOpenChange(o);
+      }}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Scan barcode</DialogTitle>

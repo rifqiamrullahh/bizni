@@ -33,3 +33,22 @@ export async function apiFetch<T>(input: string, init: RequestInit & { json?: un
   }
   return body.data as T;
 }
+
+/** Downloads a file produced by a Route Handler (keeps auth cookies, shows errors). */
+export async function downloadFile(url: string, fallbackName: string): Promise<void> {
+  const res = await fetch(url, { credentials: "same-origin" });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+    throw new ApiClientError(res.status, "download_failed", body?.error?.message ?? "Gagal mengunduh file");
+  }
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? fallbackName;
+  const href = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(href);
+}

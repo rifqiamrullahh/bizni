@@ -1,3 +1,4 @@
+set client_min_messages = warning;
 -- Minimal emulation of the Supabase platform pieces our migrations depend on,
 -- so migrations + SQL tests can run against a plain PostgreSQL 15+/16.
 -- NOT applied on Supabase (it already provides these).
@@ -28,3 +29,20 @@ grant usage on schema public to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+
+-- Migrations run as a NON-superuser owner (like Supabase's "postgres" role,
+-- which is not a superuser) so SECURITY DEFINER + RLS behave realistically.
+do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'migrator') then
+    create role migrator nologin noinherit nobypassrls;
+  end if;
+end $$;
+grant anon, authenticated, service_role to migrator;
+grant all on schema public to migrator;
+grant create on database current_database_placeholder to migrator;
+alter table auth.users owner to migrator;
+grant usage, create on schema auth to migrator;
+-- Supabase sets these default privileges FOR the owning role.
+alter default privileges for role migrator in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges for role migrator in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges for role migrator in schema public grant execute on functions to anon, authenticated, service_role;

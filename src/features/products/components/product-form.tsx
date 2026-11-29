@@ -46,6 +46,7 @@ export function ProductForm({ productId, initial, barcodePrefix }: { productId?:
   const units = useUnits(tenant.tenantId);
   const [uploading, setUploading] = useState(false);
   const [newCategory, setNewCategory] = useState<string | null>(null);
+  const [initialSku] = useState(() => `SKU-${Date.now().toString(36).toUpperCase()}`);
 
   const form = useForm<ProductInput>({
     resolver: zodResolver(productSchema),
@@ -58,7 +59,7 @@ export function ProductForm({ productId, initial, barcodePrefix }: { productId?:
       imagePath: null,
       trackStock: true,
       status: "active",
-      variants: [emptyVariant(`SKU-${Date.now().toString(36).toUpperCase()}`)],
+      variants: [emptyVariant(initialSku)],
     },
   });
   const { fields, append, remove } = useFieldArray({ control: form.control, name: "variants" });

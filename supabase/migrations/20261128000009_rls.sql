@@ -12,8 +12,10 @@ do $$
 declare r record;
 begin
   for r in select tablename from pg_tables where schemaname = 'public' loop
+    -- ENABLE (not FORCE): clients are never table owners so RLS always applies
+    -- to them, while SECURITY DEFINER RPCs owned by the migration role keep
+    -- working regardless of whether that role has BYPASSRLS.
     execute format('alter table public.%I enable row level security', r.tablename);
-    execute format('alter table public.%I force row level security', r.tablename);
   end loop;
 end $$;
 

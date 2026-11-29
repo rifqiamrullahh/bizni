@@ -1,0 +1,14 @@
+-- KasirPro seed (local development only).
+--
+-- Reference data the app NEEDS (permission catalogue, default role
+-- templates, subscription plans) is created by the migrations, so a fresh
+-- project works without this file.
+--
+-- This project intentionally ships NO fake products, customers or sales:
+-- create a real account via /register, finish onboarding, and enter data
+-- through the app (or import products from Excel).
+--
+-- To promote your own account to platform Super Admin locally:
+--   update public.profiles set is_super_admin = true
+--   where id = (select id from auth.users where email = 'you@example.com');
+select 1;

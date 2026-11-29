@@ -13,7 +13,7 @@ import { Input, NativeSelect } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState, PageHeader } from "@/components/ui/states";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { apiFetch } from "@/lib/api/client";
+import { apiFetch, downloadFile } from "@/lib/api/client";
 import { formatQty, formatRupiah } from "@/lib/utils/money";
 import { useTenant } from "@/features/tenants/tenant-context";
 import { useCategories, useProducts, type ProductListRow } from "../queries";
@@ -75,10 +75,8 @@ export function ProductList() {
         description={`${total.toLocaleString("id-ID")} produk`}
         actions={
           <>
-            <Button variant="outline" asChild>
-              <a href="/api/products/export">
-                <Download /> Ekspor Excel
-              </a>
+            <Button variant="outline" onClick={() => void downloadFile("/api/products/export", "produk.xlsx").catch((e: Error) => toast.error(e.message))}>
+              <Download /> Ekspor Excel
             </Button>
             {canManage ? (
               <>
