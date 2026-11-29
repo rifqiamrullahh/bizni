@@ -3309,7 +3309,7 @@ export type Database = {
         Returns: string;
       };
       adjust_stock: {
-        Args: { p_tenant: string; p_actor: string; p_warehouse: string; p_variant: string; p_type: string; p_quantity: number; p_note: Database["public"]["Enums"]["stock_movement_type"]; };
+        Args: { p_tenant: string; p_actor: string; p_warehouse: string; p_variant: string; p_type: Database["public"]["Enums"]["stock_movement_type"]; p_quantity: number; p_note: string; };
         Returns: number;
       };
       commit_sale: {
@@ -3337,7 +3337,7 @@ export type Database = {
         Returns: string;
       };
       update_member_access: {
-        Args: { p_tenant: string; p_actor: string; p_tenant_user_id: string; p_role_id: string; p_status: string; p_all_branches: boolean; p_branch_ids: Database["public"]["Enums"]["member_status"][]; };
+        Args: { p_tenant: string; p_actor: string; p_tenant_user_id: string; p_role_id: string; p_status: Database["public"]["Enums"]["member_status"]; p_all_branches: boolean; p_branch_ids: string[]; };
         Returns: undefined;
       };
       void_sale: {

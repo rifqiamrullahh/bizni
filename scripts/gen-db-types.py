@@ -68,8 +68,8 @@ fks = q("""
 functions = q("""
   select p.proname as name,
          coalesce(p.proargnames, '{}') as arg_names,
-         coalesce(array(select format_type(x, null) from unnest(p.proargtypes::oid[]) x), '{}') as arg_types,
-         coalesce(array(select t.typname from unnest(p.proargtypes::oid[]) x join pg_type t on t.oid = x), '{}') as arg_udts,
+         coalesce(array(select format_type(x.t, null) from unnest(p.proargtypes::oid[]) with ordinality x(t, o) order by x.o), '{}') as arg_types,
+         coalesce(array(select ty.typname from unnest(p.proargtypes::oid[]) with ordinality x(t, o) join pg_type ty on ty.oid = x.t order by x.o), '{}') as arg_udts,
          p.pronargdefaults as n_defaults,
          format_type(p.prorettype, null) as ret_type,
          rt.typname as ret_udt,

@@ -1,4 +1,5 @@
 import type { TypedSupabaseClient } from "@/lib/supabase/client";
+import { cachePosConfig, fetchPosConfig } from "@/features/pos/pos-config";
 import { getMeta, setMeta, type CachedCustomer, type CachedPaymentMethod, type CachedStock, type CatalogItem, type KasirProDB } from "./db";
 
 const PAGE = 1000;
@@ -45,7 +46,8 @@ export async function syncCatalog(
     .maybeSingle();
   if (whError) throw new Error(whError.message);
 
-  const [catalog, branchPrices, stock, customers, methods] = await Promise.all([
+  const [config, catalog, branchPrices, stock, customers, methods] = await Promise.all([
+    fetchPosConfig(supabase, tenantId, branchId),
     fetchAll((from, to) => supabase.from("v_pos_catalog").select("*").eq("tenant_id", tenantId).order("variant_id").range(from, to)),
     fetchAll((from, to) =>
       supabase.from("branch_products").select("variant_id, sell_price, is_available").eq("tenant_id", tenantId).eq("branch_id", branchId).range(from, to),
@@ -123,6 +125,7 @@ export async function syncCatalog(
     await db.paymentMethods.bulkPut(methodRows);
     await setMeta(db, `lastCatalogSync:${tenantId}:${branchId}`, now);
     await setMeta(db, `warehouse:${tenantId}:${branchId}`, warehouse?.id ?? "");
+    await cachePosConfig(db, tenantId, branchId, config);
   });
 
   return { products: items.length, customers: customerRows.length, syncedAt: now };

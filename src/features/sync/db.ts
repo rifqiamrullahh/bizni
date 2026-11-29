@@ -68,6 +68,15 @@ export interface OutboxEntry {
   summary: { grandTotal: number; itemCount: number; tempNumber: string };
 }
 
+export interface HeldCart {
+  id: string;
+  tenantId: string;
+  branchId: string;
+  label: string;
+  createdAt: number;
+  cart: unknown; // serialised PosCart, validated on restore
+}
+
 export interface MetaEntry {
   key: string;
   value: string | number;
@@ -79,6 +88,7 @@ export class KasirProDB extends Dexie {
   customers!: EntityTable<CachedCustomer, "id">;
   paymentMethods!: EntityTable<CachedPaymentMethod, "id">;
   outbox!: EntityTable<OutboxEntry, "id">;
+  heldCarts!: EntityTable<HeldCart, "id">;
   meta!: EntityTable<MetaEntry, "key">;
 
   constructor(name = "kasirpro") {
@@ -89,6 +99,7 @@ export class KasirProDB extends Dexie {
       customers: "id, tenantId, whatsapp, memberNumber",
       paymentMethods: "id, tenantId",
       outbox: "id, tenantId, status, nextAttemptAt, createdAt",
+      heldCarts: "id, [tenantId+branchId], createdAt",
       meta: "key",
     });
   }
@@ -119,8 +130,8 @@ export async function getDeviceId(db: KasirProDB): Promise<string> {
 
 /** Wipes all local business data (logout / tenant switch). */
 export async function clearLocalData(db: KasirProDB, options: { keepOutbox: boolean }): Promise<void> {
-  await db.transaction("rw", [db.catalog, db.stock, db.customers, db.paymentMethods, db.meta, db.outbox], async () => {
-    await Promise.all([db.catalog.clear(), db.stock.clear(), db.customers.clear(), db.paymentMethods.clear()]);
+  await db.transaction("rw", [db.catalog, db.stock, db.customers, db.paymentMethods, db.meta, db.outbox, db.heldCarts], async () => {
+    await Promise.all([db.catalog.clear(), db.stock.clear(), db.customers.clear(), db.paymentMethods.clear(), db.heldCarts.clear()]);
     if (!options.keepOutbox) await db.outbox.clear();
     await db.meta.where("key").notEqual("deviceId").delete();
   });
