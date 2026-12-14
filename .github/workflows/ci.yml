@@ -37,7 +37,5 @@ jobs:
       - name: Generated DB types are up to date
         run: |
           npm run db:types
-          git status
-          git diff src/types/database.ts
           git diff --exit-code src/types/database.ts
       - run: npm run build
