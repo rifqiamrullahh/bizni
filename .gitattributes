@@ -1,0 +1,2 @@
+# Generated from the database by scripts/gen-db-types.py; keep bytes stable in CI.
+src/types/database.ts text eol=lf

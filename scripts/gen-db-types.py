@@ -15,9 +15,9 @@ import os
 import subprocess
 import sys
 
-# Keep the generated file byte-identical regardless of the host locale
-# (Windows defaults to cp1252, which cannot encode the em dash below).
-sys.stdout.reconfigure(encoding="utf-8")
+# Keep the generated file byte-identical regardless of the host locale or
+# platform: UTF-8 bytes and LF newlines on Windows, Linux and macOS.
+sys.stdout.reconfigure(encoding="utf-8", newline="\n")
 
 URL = os.environ.get("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/postgres")
 
