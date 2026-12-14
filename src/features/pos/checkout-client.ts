@@ -1,12 +1,12 @@
 "use client";
 import type { CheckoutRequestInput, CheckoutResult } from "@/features/sales/schemas";
-import { getMeta, setMeta, type KasirProDB } from "@/features/sync/db";
+import { getMeta, setMeta, type BizniDB } from "@/features/sync/db";
 import { enqueueSale, httpSubmitter, type SaleSubmitter } from "@/features/sync/outbox";
 import { classifyFailure, nextRetryDelay } from "@/features/sync/backoff";
 
 export type SubmitOutcome =
   | { kind: "online"; result: CheckoutResult }
-  | { kind: "offline"; tempNumber: string; reason: string };
+  | { kind: "offline"; tempNumber: string; reason: string; blocked?: boolean };
 
 export class CheckoutRejectedError extends Error {
   constructor(
@@ -18,7 +18,7 @@ export class CheckoutRejectedError extends Error {
   }
 }
 
-async function nextTempNumber(db: KasirProDB, deviceId: string): Promise<string> {
+async function nextTempNumber(db: BizniDB, deviceId: string): Promise<string> {
   const current = Number((await getMeta(db, "offlineSeq")) ?? 0) + 1;
   await setMeta(db, "offlineSeq", current);
   return `OFF-${deviceId.slice(4, 10).toUpperCase()}-${String(current).padStart(5, "0")}`;
@@ -33,7 +33,7 @@ async function nextTempNumber(db: KasirProDB, deviceId: string): Promise<string>
  *  4. a business rejection (4xx) => remove it and show the reason
  */
 export async function submitSale(
-  db: KasirProDB,
+  db: BizniDB,
   params: { tenantId: string; deviceId: string; payload: CheckoutRequestInput; grandTotal: number; itemCount: number },
   submit: SaleSubmitter = httpSubmitter(),
 ): Promise<SubmitOutcome> {
@@ -52,7 +52,19 @@ export async function submitSale(
     await db.outbox.update(params.payload.clientTxId, { status: "synced", syncedAt: Date.now(), result: response.result, attempts: 1 });
     return { kind: "online", result: response.result };
   }
-  const failure = classifyFailure(response.status);
+  const failure = classifyFailure(response.status, response.errorCode);
+  if (failure === "blocked") {
+    // The sale is real and already paid at the counter; only the server gate
+    // refused it. Keep it queued (never delete) so renewal can flush it.
+    await db.outbox.update(params.payload.clientTxId, {
+      status: "pending",
+      payload: offlinePayload,
+      attempts: 1,
+      nextAttemptAt: Date.now(),
+      lastError: response.errorMessage ?? "Langganan tidak aktif",
+    });
+    return { kind: "offline", tempNumber, reason: "Langganan tidak aktif", blocked: true };
+  }
   if (failure === "permanent") {
     await db.outbox.delete(params.payload.clientTxId);
     throw new CheckoutRejectedError(response.errorMessage ?? "Transaksi ditolak server", response.errorCode);

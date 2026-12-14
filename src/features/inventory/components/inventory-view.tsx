@@ -18,6 +18,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { formatQty } from "@/lib/utils/money";
 import { formatDateTime } from "@/lib/utils/dates";
 import { useTenant } from "@/features/tenants/tenant-context";
+import { CatalogNav } from "@/features/products/components/catalog-nav";
 import { MOVEMENT_LABEL, type AdjustmentInput } from "../schemas";
 
 interface Row {
@@ -94,6 +95,7 @@ export function InventoryView() {
 
   return (
     <div>
+      <CatalogNav />
       <PageHeader title="Stok" description={`Stok gudang utama ${tenant.activeBranch?.name ?? ""}. Setiap perubahan tercatat di riwayat (ledger).`} />
       <div className="mb-4 flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">

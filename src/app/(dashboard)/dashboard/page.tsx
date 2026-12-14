@@ -4,7 +4,7 @@ import { requirePageContext } from "@/lib/auth/context";
 import { can } from "@/lib/permissions/permissions";
 import { DashboardView } from "@/features/dashboard/components/dashboard-view";
 
-export const metadata: Metadata = { title: "Dashboard" };
+export const metadata: Metadata = { title: "Beranda" };
 
 export default async function DashboardPage() {
   const ctx = await requirePageContext();

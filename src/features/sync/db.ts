@@ -82,7 +82,7 @@ export interface MetaEntry {
   value: string | number;
 }
 
-export class KasirProDB extends Dexie {
+export class BizniDB extends Dexie {
   catalog!: EntityTable<CatalogItem, "variantId">;
   stock!: EntityTable<CachedStock, "key">;
   customers!: EntityTable<CachedCustomer, "id">;
@@ -105,22 +105,22 @@ export class KasirProDB extends Dexie {
   }
 }
 
-let instance: KasirProDB | null = null;
-export function getLocalDb(): KasirProDB {
-  instance ??= new KasirProDB();
+let instance: BizniDB | null = null;
+export function getLocalDb(): BizniDB {
+  instance ??= new BizniDB();
   return instance;
 }
 
-export async function getMeta(db: KasirProDB, key: string): Promise<string | number | undefined> {
+export async function getMeta(db: BizniDB, key: string): Promise<string | number | undefined> {
   return (await db.meta.get(key))?.value;
 }
 
-export async function setMeta(db: KasirProDB, key: string, value: string | number): Promise<void> {
+export async function setMeta(db: BizniDB, key: string, value: string | number): Promise<void> {
   await db.meta.put({ key, value });
 }
 
 /** Stable per-device id used for sync bookkeeping and temp invoice numbers. */
-export async function getDeviceId(db: KasirProDB): Promise<string> {
+export async function getDeviceId(db: BizniDB): Promise<string> {
   const existing = await getMeta(db, "deviceId");
   if (typeof existing === "string") return existing;
   const id = `dev-${crypto.randomUUID()}`;
@@ -129,7 +129,7 @@ export async function getDeviceId(db: KasirProDB): Promise<string> {
 }
 
 /** Wipes all local business data (logout / tenant switch). */
-export async function clearLocalData(db: KasirProDB, options: { keepOutbox: boolean }): Promise<void> {
+export async function clearLocalData(db: BizniDB, options: { keepOutbox: boolean }): Promise<void> {
   await db.transaction("rw", [db.catalog, db.stock, db.customers, db.paymentMethods, db.meta, db.outbox, db.heldCarts], async () => {
     await Promise.all([db.catalog.clear(), db.stock.clear(), db.customers.clear(), db.paymentMethods.clear(), db.heldCarts.clear()]);
     if (!options.keepOutbox) await db.outbox.clear();

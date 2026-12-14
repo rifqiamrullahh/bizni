@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { KasirProDB } from "./db";
+import { BizniDB } from "./db";
 import { enqueueSale, flushOutbox, pendingStockDeltas, type SaleSubmitter } from "./outbox";
 import { classifyFailure, nextRetryDelay } from "./backoff";
 import type { CheckoutRequestInput } from "@/features/sales/schemas";
@@ -15,9 +15,9 @@ function payload(id: string): CheckoutRequestInput {
   };
 }
 
-let db: KasirProDB;
+let db: BizniDB;
 beforeEach(async () => {
-  db = new KasirProDB(`test-${Math.random()}`);
+  db = new BizniDB(`test-${Math.random()}`);
   await db.open();
 });
 
@@ -33,6 +33,7 @@ describe("backoff", () => {
     expect(classifyFailure(503)).toBe("retry");
     expect(classifyFailure(429)).toBe("retry");
     expect(classifyFailure(401)).toBe("auth");
+    expect(classifyFailure(402, "subscription_inactive")).toBe("blocked");
     expect(classifyFailure(422)).toBe("permanent");
   });
 });
@@ -83,6 +84,56 @@ describe("outbox", () => {
     const report = await flushOutbox(db, async () => ({ ok: false, status: 422, errorMessage: "invalid" }));
     expect(report.failed).toBe(1);
     expect((await db.outbox.get(id))!.status).toBe("failed");
+  });
+
+  it("keeps subscription-blocked entries pending and stops the run", async () => {
+    const ids = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const id of ids) {
+      await enqueueSale(db, TENANT, payload(id), { grandTotal: 1, itemCount: 1, tempNumber: "T1" });
+    }
+    let calls = 0;
+    const blocked: SaleSubmitter = async () => {
+      calls += 1;
+      return {
+        ok: false,
+        status: 402,
+        errorCode: "subscription_inactive",
+        errorMessage: "Langganan tidak aktif",
+      };
+    };
+
+    const report = await flushOutbox(db, blocked);
+
+    expect(calls).toBe(1); // remaining entries are not sent while inactive
+    expect(report.blocked).toBe(1);
+    expect(report.failed).toBe(0);
+    for (const id of ids) {
+      expect((await db.outbox.get(id))!.status).toBe("pending");
+    }
+  });
+
+  it("flushes blocked entries automatically after renewal", async () => {
+    const ids = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const id of ids) {
+      await enqueueSale(db, TENANT, payload(id), { grandTotal: 1, itemCount: 1, tempNumber: "T1" });
+    }
+    await flushOutbox(db, async () => ({
+      ok: false,
+      status: 402,
+      errorCode: "subscription_inactive",
+      errorMessage: "Langganan tidak aktif",
+    }));
+
+    const report = await flushOutbox(db, async () => ({
+      ok: true,
+      status: 201,
+      result: { saleId: "s", invoiceNumber: "I", duplicate: false, needsReview: false, reviewReason: null, grandTotal: 1, changeAmount: 0, dueAmount: 0 },
+    }));
+
+    expect(report.synced).toBe(2);
+    for (const id of ids) {
+      expect((await db.outbox.get(id))!.status).toBe("synced");
+    }
   });
 
   it("concurrent flushes share one run", async () => {

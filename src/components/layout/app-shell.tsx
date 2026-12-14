@@ -2,30 +2,39 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Building2, ChevronsUpDown, LogOut, Menu, Store, UserRound, Wifi, WifiOff } from "lucide-react";
+import { Building2, ChevronsUpDown, CreditCard, LogOut, Menu, Store, UserRound, Users, Wifi, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { NativeSelect } from "@/components/ui/input";
 import { useOnlineStatus } from "@/hooks/use-online-status";
+import { APP_NAME } from "@/lib/branding";
 import { cn } from "@/lib/utils/cn";
 import { useTenant } from "@/features/tenants/tenant-context";
 import { switchBranchAction, switchTenantAction } from "@/features/tenants/actions";
+import { SubscriptionBanner } from "@/features/billing/components/subscription-banner";
 import { clearLocalData, getLocalDb } from "@/features/sync/db";
-import { NAV_ITEMS } from "./nav-items";
+import { NAV_ITEMS, resolveNavHref, type NavItem } from "./nav-items";
+
+function isActive(pathname: string, href: string, item: NavItem): boolean {
+  const matches = [href, ...(item.match ?? [])];
+  return matches.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+}
 
 function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const tenant = useTenant();
   return (
     <nav className="flex flex-col gap-1">
-      {NAV_ITEMS.filter((item) => tenant.can(item.permission)).map((item) => {
-        const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+      {NAV_ITEMS.filter((item) => item.permissions.some((permission) => tenant.can(permission))).map((item) => {
+        const href = resolveNavHref(item, tenant.can);
+        const active = isActive(pathname, href, item);
         return (
           <Link
             key={item.href}
-            href={item.href}
+            href={href}
             onClick={onNavigate}
+            aria-current={active ? "page" : undefined}
             className={cn(
               "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
               active ? "bg-accent text-accent-foreground" : "text-slate-600 hover:bg-secondary hover:text-foreground",
@@ -48,7 +57,7 @@ function Brand() {
         <Store className="size-5" aria-hidden />
       </span>
       <div className="min-w-0">
-        <p className="text-sm font-semibold leading-tight">KasirPro</p>
+        <p className="text-sm font-semibold leading-tight">{APP_NAME}</p>
         <p className="truncate text-xs text-muted-foreground">{tenant.tenantName}</p>
       </div>
     </div>
@@ -150,6 +159,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <UserRound /> Profil saya
                   </Link>
                 </DropdownMenuItem>
+                {tenant.can("users.manage") ? (
+                  <DropdownMenuItem asChild>
+                    <Link href="/team">
+                      <Users /> Karyawan
+                    </Link>
+                  </DropdownMenuItem>
+                ) : null}
+                {tenant.can("settings.manage") ? (
+                  <DropdownMenuItem asChild>
+                    <Link href="/langganan">
+                      <CreditCard /> Langganan
+                    </Link>
+                  </DropdownMenuItem>
+                ) : null}
                 {tenant.memberships.length > 1 ? (
                   <>
                     <DropdownMenuSeparator />
@@ -178,6 +201,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </DropdownMenu>
           </div>
         </header>
+        <SubscriptionBanner />
         <main className="flex-1 px-3 py-4 sm:px-5 sm:py-6">{children}</main>
       </div>
     </div>

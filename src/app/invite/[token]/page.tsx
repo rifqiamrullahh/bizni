@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth/context";
+import { APP_NAME } from "@/lib/branding";
 import { AcceptInvitation } from "@/features/team/components/accept-invitation";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -13,7 +14,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     <div className="flex min-h-dvh items-center justify-center bg-slate-50 px-4">
       <Card className="w-full max-w-md">
         <CardContent className="space-y-4 p-6 text-center">
-          <h1 className="text-lg font-semibold">Undangan bergabung ke KasirPro</h1>
+          <h1 className="text-lg font-semibold">Undangan bergabung ke {APP_NAME}</h1>
           {user ? (
             <AcceptInvitation token={token} email={user.email ?? ""} />
           ) : (

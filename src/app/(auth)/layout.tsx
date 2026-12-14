@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Store } from "lucide-react";
+import { APP_NAME } from "@/lib/branding";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -8,7 +9,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <span className="rounded-lg bg-emerald-600 p-1.5 text-white">
           <Store className="size-5" aria-hidden />
         </span>
-        KasirPro
+        {APP_NAME}
       </Link>
       <div className="w-full max-w-md">{children}</div>
     </div>

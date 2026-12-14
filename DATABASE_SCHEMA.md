@@ -1,4 +1,4 @@
-# KasirPro — Database Schema
+# Bizni — Database Schema
 
 PostgreSQL (Supabase). Migrations live in `supabase/migrations/` and are applied in filename order.
 TypeScript types in `src/types/database.ts` are generated from them (`npm run db:types`).

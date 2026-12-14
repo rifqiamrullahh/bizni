@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { TypedSupabaseClient } from "@/lib/supabase/client";
-import { getMeta, setMeta, type KasirProDB } from "@/features/sync/db";
+import { getMeta, setMeta, type BizniDB } from "@/features/sync/db";
 
 export const posConfigSchema = z.object({
   storeName: z.string(),
@@ -69,11 +69,11 @@ export async function fetchPosConfig(supabase: TypedSupabaseClient, tenantId: st
   };
 }
 
-export async function cachePosConfig(db: KasirProDB, tenantId: string, branchId: string, config: PosConfig): Promise<void> {
+export async function cachePosConfig(db: BizniDB, tenantId: string, branchId: string, config: PosConfig): Promise<void> {
   await setMeta(db, key(tenantId, branchId), JSON.stringify(config));
 }
 
-export async function loadCachedPosConfig(db: KasirProDB, tenantId: string, branchId: string): Promise<PosConfig | null> {
+export async function loadCachedPosConfig(db: BizniDB, tenantId: string, branchId: string): Promise<PosConfig | null> {
   const raw = await getMeta(db, key(tenantId, branchId));
   if (typeof raw !== "string") return null;
   try {

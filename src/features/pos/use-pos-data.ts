@@ -61,11 +61,16 @@ export function usePosData(tenantId: string, branchId: string | null) {
     [branchId, db, tenantId],
   );
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
     const report = await flushOutbox(db, httpSubmitter());
     if (report.synced > 0) toast.success(`${report.synced} transaksi offline tersinkron`);
-    if (report.failed > 0) toast.error(`${report.failed} transaksi offline ditolak server — periksa antrean sinkron`);
-    if (report.authRequired) toast.warning("Sesi login berakhir. Login ulang untuk melanjutkan sinkronisasi.");
+    if (!silent) {
+      if (report.failed > 0) toast.error(`${report.failed} transaksi offline ditolak server — periksa antrean sinkron`);
+      // Blocked entries stay queued. The message is intentionally explicit so a
+      // cashier does not think the sale was lost or already reported to the server.
+      if (report.blocked > 0) toast.warning("Langganan tidak aktif. Transaksi ditahan di perangkat dan belum tersinkron.");
+      if (report.authRequired) toast.warning("Sesi login berakhir. Login ulang untuk melanjutkan sinkronisasi.");
+    }
     if (report.synced > 0 && branchId) void refreshCatalog({ silent: true }); // refresh server stock
     await pruneSynced(db);
   }, [db, branchId, refreshCatalog]);
@@ -91,6 +96,23 @@ export function usePosData(tenantId: string, branchId: string | null) {
   }, [db, tenantId, branchId, refreshCatalog, flush]);
 
   useOnReconnect(useCallback(() => void flush(), [flush]), 30_000);
+
+  // The `locked` banner is a server-rendered snapshot. If the owner renews in
+  // another tab, this silent retry lets queued (including subscription-blocked)
+  // sales drain as soon as the server gate allows them, without a reload.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (navigator.onLine === false) return;
+      void db.outbox
+        .where("status")
+        .equals("pending")
+        .count()
+        .then((count) => {
+          if (count > 0) void flush({ silent: true });
+        });
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [db, flush]);
 
   return {
     db,

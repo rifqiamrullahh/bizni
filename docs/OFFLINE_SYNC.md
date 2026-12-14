@@ -4,6 +4,9 @@ Code: `src/features/sync/*`, `src/features/pos/checkout-client.ts`, `src/feature
 
 ## Local store (Dexie / IndexedDB, database `kasirpro`)
 
+> The IndexedDB database name and the `kasirpro-outbox` Web Lock are **intentionally unchanged**
+> after the rebrand to Bizni. Renaming them would orphan queued offline sales on existing devices.
+
 | Table | Content |
 |---|---|
 | `catalog` | sellable variants: names, SKU, barcodes (multi-entry index), prices incl. branch override, member/wholesale |

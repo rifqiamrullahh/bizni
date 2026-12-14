@@ -17,6 +17,7 @@ import { apiFetch, downloadFile } from "@/lib/api/client";
 import { formatQty, formatRupiah } from "@/lib/utils/money";
 import { useTenant } from "@/features/tenants/tenant-context";
 import { useCategories, useProducts, type ProductListRow } from "../queries";
+import { CatalogNav } from "./catalog-nav";
 
 const PAGE_SIZE = 25;
 
@@ -70,6 +71,7 @@ export function ProductList() {
 
   return (
     <div>
+      <CatalogNav />
       <PageHeader
         title="Produk"
         description={`${total.toLocaleString("id-ID")} produk`}

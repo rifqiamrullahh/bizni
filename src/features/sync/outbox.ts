@@ -1,6 +1,6 @@
 import type { CheckoutRequestInput, CheckoutResult } from "@/features/sales/schemas";
 import { classifyFailure, nextRetryDelay } from "./backoff";
-import type { KasirProDB, OutboxEntry } from "./db";
+import type { BizniDB, OutboxEntry } from "./db";
 
 export interface SubmitResponse {
   ok: boolean;
@@ -37,7 +37,7 @@ export function httpSubmitter(fetchImpl: typeof fetch = fetch, timeoutMs = 15_00
 }
 
 export async function enqueueSale(
-  db: KasirProDB,
+  db: BizniDB,
   tenantId: string,
   payload: CheckoutRequestInput,
   summary: OutboxEntry["summary"],
@@ -66,6 +66,8 @@ export interface FlushReport {
   synced: number;
   failed: number;
   retried: number;
+  /** Entries left queued because the subscription is inactive. */
+  blocked: number;
   authRequired: boolean;
 }
 
@@ -77,10 +79,10 @@ let flushing: Promise<FlushReport> | null = null;
  * Because every request carries the same clientTxId, a retry after a lost
  * response is answered with the ALREADY committed sale (duplicate: true).
  */
-export function flushOutbox(db: KasirProDB, submit: SaleSubmitter, now: () => number = Date.now): Promise<FlushReport> {
+export function flushOutbox(db: BizniDB, submit: SaleSubmitter, now: () => number = Date.now): Promise<FlushReport> {
   if (flushing) return flushing;
   const run = async (): Promise<FlushReport> => {
-    const report: FlushReport = { synced: 0, failed: 0, retried: 0, authRequired: false };
+    const report: FlushReport = { synced: 0, failed: 0, retried: 0, blocked: 0, authRequired: false };
     // Recover entries stuck in "syncing" (tab closed mid-request)
     await db.outbox.where("status").equals("syncing").modify({ status: "pending" });
     const due = (await db.outbox.where("status").equals("pending").toArray())
@@ -95,7 +97,19 @@ export function flushOutbox(db: KasirProDB, submit: SaleSubmitter, now: () => nu
         report.synced++;
         continue;
       }
-      const kind = classifyFailure(response.status);
+      const kind = classifyFailure(response.status, response.errorCode);
+      if (kind === "blocked") {
+        // Do not mark failed and do not keep hammering the server. The entry
+        // stays pending so a later mount/reconnect flushes it after renewal.
+        await db.outbox.update(entry.id, {
+          status: "pending",
+          attempts: entry.attempts + 1,
+          nextAttemptAt: now(),
+          lastError: response.errorMessage ?? "Langganan tidak aktif",
+        });
+        report.blocked++;
+        break;
+      }
       if (kind === "permanent") {
         await db.outbox.update(entry.id, { status: "failed", lastError: response.errorMessage ?? "Ditolak server", attempts: entry.attempts + 1 });
         report.failed++;
@@ -131,12 +145,12 @@ export function flushOutbox(db: KasirProDB, submit: SaleSubmitter, now: () => nu
 }
 
 /** Re-queue a failed entry after the user corrected the cause. */
-export async function retryFailed(db: KasirProDB, id: string): Promise<void> {
+export async function retryFailed(db: BizniDB, id: string): Promise<void> {
   await db.outbox.update(id, { status: "pending", nextAttemptAt: Date.now(), lastError: null });
 }
 
 /** Remove synced entries older than N days to keep storage small. */
-export async function pruneSynced(db: KasirProDB, olderThanMs = 7 * 24 * 3600_000, now = Date.now()): Promise<number> {
+export async function pruneSynced(db: BizniDB, olderThanMs = 7 * 24 * 3600_000, now = Date.now()): Promise<number> {
   return db.outbox
     .where("status")
     .equals("synced")
@@ -145,7 +159,7 @@ export async function pruneSynced(db: KasirProDB, olderThanMs = 7 * 24 * 3600_00
 }
 
 /** Units of each variant sold on this device but not yet confirmed by the server. */
-export async function pendingStockDeltas(db: KasirProDB, tenantId: string): Promise<Map<string, number>> {
+export async function pendingStockDeltas(db: BizniDB, tenantId: string): Promise<Map<string, number>> {
   const entries = await db.outbox.where("tenantId").equals(tenantId).filter((e) => e.status !== "synced").toArray();
   const deltas = new Map<string, number>();
   for (const e of entries) {

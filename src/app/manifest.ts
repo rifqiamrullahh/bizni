@@ -1,10 +1,11 @@
 import type { MetadataRoute } from "next";
+import { APP_NAME } from "@/lib/branding";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "KasirPro — Kasir & Manajemen Usaha",
-    short_name: "KasirPro",
-    description: "Point of Sale multi-cabang, online & offline",
+    name: `${APP_NAME} — Kasir & Manajemen Usaha`,
+    short_name: APP_NAME,
+    description: "Kasir dan manajemen usaha, online maupun offline",
     start_url: "/pos",
     scope: "/",
     display: "standalone",

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { APP_DESCRIPTION, APP_NAME } from "@/lib/branding";
 import { Providers } from "@/components/layout/providers";
 import "./globals.css";
 
@@ -7,10 +8,10 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "KasirPro", template: "%s · KasirPro" },
-  description: "Aplikasi kasir & manajemen usaha multi-cabang untuk UMKM Indonesia",
-  applicationName: "KasirPro",
-  appleWebApp: { capable: true, title: "KasirPro", statusBarStyle: "default" },
+  title: { default: `${APP_NAME} — Kasir & Manajemen Usaha`, template: `%s · ${APP_NAME}` },
+  description: APP_DESCRIPTION,
+  applicationName: APP_NAME,
+  appleWebApp: { capable: true, title: APP_NAME, statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

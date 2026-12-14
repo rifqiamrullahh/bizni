@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { normaliseSearch } from "@/features/sync/catalog-sync";
-import type { CachedCustomer, KasirProDB } from "@/features/sync/db";
+import type { CachedCustomer, BizniDB } from "@/features/sync/db";
 
 export function CustomerPicker({
   open,
@@ -25,7 +25,7 @@ export function CustomerPicker({
   onSelect: (id: string | null) => void;
   tenantId: string;
   canCreate: boolean;
-  db: KasirProDB;
+  db: BizniDB;
 }) {
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);

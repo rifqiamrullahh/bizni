@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * KasirPro local printing bridge (ESC/POS).
+ * Bizni local printing bridge (ESC/POS).
  *
  * Receives raw ESC/POS bytes from the browser and forwards them to a
  * thermal printer. Run it on the cashier PC / mini-PC next to the printer.
@@ -11,7 +11,7 @@
  *
  * Env:
  *   PORT            (default 9632)  — listens on 127.0.0.1 only
- *   ALLOWED_ORIGIN  (default "*")   — set to your app origin, e.g. https://kasirpro.example.com
+ *   ALLOWED_ORIGIN  (default "*")   — set to your app origin, e.g. https://bizni.example.com
  *
  * Endpoints: GET /health, POST /print (application/octet-stream, max 256 KB)
  *
@@ -25,7 +25,7 @@ import { createWriteStream } from "node:fs";
 import { Socket } from "node:net";
 
 const PORT = Number(process.env.PORT ?? 9632);
-const PRINTER = process.env.PRINTER ?? "file:///tmp/kasirpro-receipt.bin";
+const PRINTER = process.env.PRINTER ?? "file:///tmp/bizni-receipt.bin";
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN ?? "*";
 const MAX_BYTES = 256 * 1024;
 
@@ -79,5 +79,5 @@ const server = createServer((req, res) => {
 });
 
 server.listen(PORT, "127.0.0.1", () => {
-  console.log(`KasirPro print bridge on http://127.0.0.1:${PORT} -> ${PRINTER}`);
+  console.log(`Bizni print bridge on http://127.0.0.1:${PORT} -> ${PRINTER}`);
 });

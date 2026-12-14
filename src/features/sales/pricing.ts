@@ -1,5 +1,5 @@
 /**
- * KasirPro pricing engine (pure, framework-free).
+ * Bizni pricing engine (pure, framework-free).
  *
  * The SAME code runs in the browser (live cart preview, offline sales)
  * and on the server (authoritative recomputation before commit_sale).

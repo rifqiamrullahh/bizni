@@ -1,5 +1,5 @@
 /**
- * Money utilities. All money in KasirPro is an integer number of Rupiah.
+ * Money utilities. All money in Bizni is an integer number of Rupiah.
  * Intermediate multiplications use BigInt so that quantity × price never
  * loses precision, and rounding is explicit (half-up, matching
  * PostgreSQL's round() for non-negative numerics).

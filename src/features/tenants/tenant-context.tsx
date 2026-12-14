@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, useMemo } from "react";
 import { can, type Permission, type PermissionSet } from "@/lib/permissions/permissions";
+import type { SubscriptionInfo } from "@/features/billing/subscription";
 
 export interface ClientTenantContext {
   userId: string;
@@ -13,6 +14,7 @@ export interface ClientTenantContext {
   permissions: Permission[];
   branches: { id: string; name: string; code: string }[];
   activeBranchId: string | null;
+  subscription: SubscriptionInfo | null;
 }
 
 interface Value extends ClientTenantContext {

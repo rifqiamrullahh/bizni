@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { APP_NAME } from "@/lib/branding";
 import { loginSchema, safeNextPath, type LoginInput } from "../schemas";
 
 export function LoginForm() {
@@ -30,7 +31,7 @@ export function LoginForm() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-xl">Masuk ke KasirPro</CardTitle>
+        <CardTitle className="text-xl">Masuk ke {APP_NAME}</CardTitle>
         <CardDescription>Kelola toko dan transaksi Anda.</CardDescription>
       </CardHeader>
       <CardContent>

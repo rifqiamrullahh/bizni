@@ -15,5 +15,6 @@ export function toClientContext(ctx: TenantContext): ClientTenantContext {
     permissions: [...ctx.permissions.codes],
     branches: ctx.branches,
     activeBranchId: ctx.activeBranchId,
+    subscription: ctx.subscription,
   };
 }

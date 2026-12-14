@@ -1,6 +1,6 @@
 import type { TypedSupabaseClient } from "@/lib/supabase/client";
 import { cachePosConfig, fetchPosConfig } from "@/features/pos/pos-config";
-import { getMeta, setMeta, type CachedCustomer, type CachedPaymentMethod, type CachedStock, type CatalogItem, type KasirProDB } from "./db";
+import { getMeta, setMeta, type CachedCustomer, type CachedPaymentMethod, type CachedStock, type CatalogItem, type BizniDB } from "./db";
 
 const PAGE = 1000;
 
@@ -33,7 +33,7 @@ export interface CatalogSyncResult {
  */
 export async function syncCatalog(
   supabase: TypedSupabaseClient,
-  db: KasirProDB,
+  db: BizniDB,
   tenantId: string,
   branchId: string,
 ): Promise<CatalogSyncResult> {
@@ -131,7 +131,7 @@ export async function syncCatalog(
   return { products: items.length, customers: customerRows.length, syncedAt: now };
 }
 
-export async function lastCatalogSync(db: KasirProDB, tenantId: string, branchId: string): Promise<number | null> {
+export async function lastCatalogSync(db: BizniDB, tenantId: string, branchId: string): Promise<number | null> {
   const value = await getMeta(db, `lastCatalogSync:${tenantId}:${branchId}`);
   return typeof value === "number" ? value : null;
 }

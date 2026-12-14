@@ -9,6 +9,10 @@ const serverSchema = z.object({
   MIDTRANS_IS_PRODUCTION: z.enum(["true", "false"]).default("false"),
   XENDIT_SECRET_KEY: z.string().optional(),
   XENDIT_CALLBACK_TOKEN: z.string().optional(),
+  // Manual billing: bank account shown on /langganan. Leave empty to disable.
+  MANUAL_BANK_NAME: z.string().trim().optional(),
+  MANUAL_BANK_ACCOUNT: z.string().trim().optional(),
+  MANUAL_ACCOUNT_HOLDER: z.string().trim().optional(),
 });
 
 let cached: z.infer<typeof serverSchema> | null = null;
@@ -21,6 +25,9 @@ export function serverEnv(): z.infer<typeof serverSchema> {
     MIDTRANS_IS_PRODUCTION: process.env.MIDTRANS_IS_PRODUCTION || undefined,
     XENDIT_SECRET_KEY: process.env.XENDIT_SECRET_KEY || undefined,
     XENDIT_CALLBACK_TOKEN: process.env.XENDIT_CALLBACK_TOKEN || undefined,
+    MANUAL_BANK_NAME: process.env.MANUAL_BANK_NAME || undefined,
+    MANUAL_BANK_ACCOUNT: process.env.MANUAL_BANK_ACCOUNT || undefined,
+    MANUAL_ACCOUNT_HOLDER: process.env.MANUAL_ACCOUNT_HOLDER || undefined,
   });
   return cached;
 }

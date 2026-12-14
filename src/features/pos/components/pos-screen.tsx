@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   Camera,
   CloudOff,
@@ -40,6 +41,7 @@ import { retryFailed } from "@/features/sync/outbox";
 import { searchCatalog } from "@/features/sync/catalog-sync";
 import type { CatalogItem, HeldCart, OutboxEntry } from "@/features/sync/db";
 import { useTenant } from "@/features/tenants/tenant-context";
+import { subscriptionNotice } from "@/features/billing/subscription";
 import { productImageUrl } from "@/features/products/queries";
 import type { ReceiptData, ReceiptTemplate } from "@/features/printing/receipt";
 import { cartReducer, emptyCart, posCartSchema } from "../cart";
@@ -123,6 +125,11 @@ export function PosScreen() {
   const tenant = useTenant();
   const online = useOnlineStatus();
   const branchId = tenant.activeBranchId;
+  // Expired subscription: keep the catalog visible and the outbox untouched,
+  // but block new sales until the owner renews.
+  const subscription = tenant.subscription;
+  const locked = subscription !== null && !subscription.isActive;
+  const subNotice = subscriptionNotice(subscription);
   const pos = usePosData(tenant.tenantId, branchId);
   const [cart, dispatch] = useReducer(cartReducer, emptyCart);
   const [query, setQuery] = useState("");
@@ -138,6 +145,7 @@ export function PosScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<{ data: ReceiptData; template: ReceiptTemplate } | null>(null);
   const [offlineReason, setOfflineReason] = useState<string | null>(null);
+  const [offlineBlocked, setOfflineBlocked] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const catalogMap = useMemo(() => new Map((pos.catalog ?? []).map((c) => [c.variantId, c])), [pos.catalog]);
@@ -252,6 +260,10 @@ export function PosScreen() {
 
   async function checkout(payment: PaymentSubmit) {
     if (!totals || !branchId || !pos.config || !pos.deviceId) return;
+    if (locked) {
+      toast.error("Langganan tidak aktif. Transaksi baru belum bisa diproses.");
+      return;
+    }
     if (!tenant.can("sales.discount") && effectiveDiscountBp(totals) > pos.config.maxCashierDiscountBp) {
       toast.error(`Diskon melebihi batas kasir (${pos.config.maxCashierDiscountBp / 100}%)`);
       return;
@@ -298,6 +310,10 @@ export function PosScreen() {
         offline: outcome.kind === "offline",
       });
       setOfflineReason(outcome.kind === "offline" ? outcome.reason : null);
+      setOfflineBlocked(outcome.kind === "offline" && outcome.blocked === true);
+      if (outcome.kind === "offline" && outcome.blocked) {
+        toast.warning("Langganan tidak aktif. Transaksi ditahan di perangkat dan belum tersinkron.");
+      }
       if (outcome.kind === "online" && outcome.result.needsReview) toast.warning(`Transaksi ditandai untuk ditinjau: ${outcome.result.reviewReason ?? ""}`);
       setReceipt(r);
       setPayOpen(false);
@@ -410,7 +426,22 @@ export function PosScreen() {
             {totals.shippingFee > 0 ? <Row label="Ongkos kirim" value={totals.shippingFee} /> : null}
           </div>
         ) : null}
-        <Button size="xl" className="w-full justify-between" disabled={!totals || !pos.config} onClick={() => setPayOpen(true)}>
+        {locked ? (
+          <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            <p>
+              Langganan tidak aktif, transaksi baru belum bisa diproses.{" "}
+              {tenant.can("settings.manage") ? (
+                <Link href="/langganan" className="font-semibold underline underline-offset-2">
+                  Buka halaman Langganan
+                </Link>
+              ) : (
+                "Hubungi pemilik toko."
+              )}
+            </p>
+          </div>
+        ) : null}
+        <Button size="xl" className="w-full justify-between" disabled={!totals || !pos.config || locked} onClick={() => setPayOpen(true)}>
           <span>Bayar</span>
           <span className="tabular-nums">{formatRupiah(totals?.grandTotal ?? 0)}</span>
         </Button>
@@ -461,6 +492,37 @@ export function PosScreen() {
           ) : null}
         </div>
       </header>
+
+      {subNotice ? (
+        <div
+          className={cn(
+            "flex flex-col gap-2 border-b px-3 py-2 text-sm sm:flex-row sm:items-center",
+            subNotice.tone === "danger" ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-800",
+          )}
+        >
+          <div className="flex min-w-0 items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <div className="min-w-0">
+              <p className="font-medium">{subNotice.title}</p>
+              <p className="text-xs opacity-90">{subNotice.message}</p>
+              {locked && pendingCount + failedCount > 0 ? (
+                <p className="text-xs opacity-90">
+                  {pendingCount + failedCount} transaksi di antrean tetap tersimpan dan akan terkirim setelah langganan aktif.
+                </p>
+              ) : null}
+            </div>
+          </div>
+          <div className="shrink-0 sm:ml-auto">
+            {tenant.can("settings.manage") ? (
+              <Button asChild size="sm" variant="outline">
+                <Link href="/langganan">Buka Langganan</Link>
+              </Button>
+            ) : (
+              <span className="text-xs opacity-90">Hubungi pemilik toko untuk memperpanjang.</span>
+            )}
+          </div>
+        </div>
+      ) : null}
 
       <div className="flex min-h-0 flex-1">
         <section className="flex min-w-0 flex-1 flex-col">
@@ -607,9 +669,11 @@ export function PosScreen() {
       <ReceiptDialog
         receipt={receipt}
         offlineReason={offlineReason}
+        offlineBlocked={offlineBlocked}
         onClose={() => {
           setReceipt(null);
           setOfflineReason(null);
+          setOfflineBlocked(false);
           searchRef.current?.focus();
         }}
       />
@@ -683,7 +747,19 @@ export function PosScreen() {
         </DialogContent>
       </Dialog>
 
-      <SyncQueueDialog open={queueOpen} onOpenChange={setQueueOpen} entries={pos.outbox} onRetry={async (id) => { await retryFailed(pos.db, id); await pos.flush(); }} onFlush={() => void pos.flush()} lastSync={pos.lastSync} online={online} />
+      <SyncQueueDialog
+        open={queueOpen}
+        onOpenChange={setQueueOpen}
+        entries={pos.outbox}
+        onRetry={async (id) => {
+          await retryFailed(pos.db, id);
+          await pos.flush();
+        }}
+        onFlush={() => void pos.flush()}
+        lastSync={pos.lastSync}
+        online={online}
+        subscriptionLocked={locked}
+      />
     </div>
   );
 }
@@ -713,6 +789,7 @@ function SyncQueueDialog({
   onFlush,
   lastSync,
   online,
+  subscriptionLocked = false,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -721,6 +798,7 @@ function SyncQueueDialog({
   onFlush: () => void;
   lastSync: number | null;
   online: boolean;
+  subscriptionLocked?: boolean;
 }) {
   const [filter, setFilter] = useState<"all" | "pending" | "failed" | "synced">("all");
   const shown = entries.filter((e) => filter === "all" || e.status === filter || (filter === "pending" && e.status === "syncing"));
@@ -733,6 +811,11 @@ function SyncQueueDialog({
         <p className="text-sm text-muted-foreground">
           {online ? "Terhubung ke server." : "Perangkat offline."} Katalog terakhir disinkron: {lastSync ? formatDateTime(new Date(lastSync)) : "belum pernah"}.
         </p>
+        {subscriptionLocked ? (
+          <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            Langganan tidak aktif. Transaksi baru ditahan dan antrean tidak dikirim sampai langganan aktif kembali — tidak ada transaksi yang dihapus.
+          </p>
+        ) : null}
         <div className="flex gap-2">
           <NativeSelect value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} className="h-9">
             <option value="all">Semua</option>

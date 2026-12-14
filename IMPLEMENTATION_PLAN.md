@@ -1,4 +1,4 @@
-# KasirPro — Implementation Plan
+# Bizni — Implementation Plan
 
 SaaS multi-tenant Point of Sale & business management for Indonesian retail/UMKM.
 This document records the architecture decisions and the staged delivery plan,
@@ -114,6 +114,10 @@ Legend: ✅ done & tested · 🟡 foundation in place (schema/RPC), UI pending �
 ### Tahap 5 — Reports, Super Admin, subscriptions (⬜)
 - ⬜ Full reports module with Excel/PDF export
 - 🟡 Plans, subscriptions, subscription_payments tables; plan limits & subscription gating enforced in SQL
+- ✅ `/langganan`: plan, status, validity, trial days left, manual transfer instructions from env, WhatsApp confirmation, pending request (`provider = 'manual'`), payment history
+- ✅ Operator verification via `scripts/billing.mjs` (`list`, `mark-paid`, `reconcile`) — no auto-activation, no manual SQL, no direct table writes (all through `public.verify_manual_payment`)
+- ✅ B3.3 billing hardening (verified on local PostgreSQL 16.4, not yet applied to hosted staging): migrations `20261128000014_billing_evidence_helpers.sql` + `20261128000015_billing_hardening.sql` (atomic RPC, subscription-first locking, 8-field snapshot, one pending request per tenant, `plans.code` immutable, ACL lockdown); automated by `supabase/tests/20_billing_rpc.sql`, `scripts/db-test-concurrency.sh`, and the 0015 upgrade-stage test
+- ✅ POS shows an expired/locked state, blocks new sales, and pauses outbox flushing so queued offline sales are kept and sync after renewal
 - ⬜ Super Admin dashboard, payment gateway adapters (Midtrans/Xendit) with webhook verification
 - ⬜ Rate limiting store for multi-instance (Upstash adapter interface exists: `setRateLimitStore`)
 
@@ -125,7 +129,7 @@ Legend: ✅ done & tested · 🟡 foundation in place (schema/RPC), UI pending �
 npm run lint        # ESLint (Next + React Compiler rules)
 npm run typecheck   # tsc --noEmit, strict
 npm test            # Vitest unit/integration (pricing, payments, outbox, barcode, receipt, schemas…)
-npm run test:db     # applies all migrations to a throw-away PostgreSQL and runs SQL integration tests
+npm run test:db     # 2 throw-away DBs: migrations + SQL/two-session tests + 0015 upgrade stage
 npm run build
 npm run test:e2e    # needs a running app + real Supabase (see playwright.config.ts)
 ```

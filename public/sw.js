@@ -1,9 +1,9 @@
-/* KasirPro service worker.
+/* Bizni service worker.
  * - App shell & static assets: stale-while-revalidate
  * - Navigations: network first, fall back to cached page, then /offline
  * - API & Supabase calls: never cached here (offline data lives in IndexedDB)
  */
-const VERSION = "kp-v1";
+const VERSION = "bn-v1";
 const SHELL_CACHE = `${VERSION}-shell`;
 const STATIC_CACHE = `${VERSION}-static`;
 const PRECACHE = ["/offline", "/pos", "/manifest.webmanifest", "/icons/icon.svg"];

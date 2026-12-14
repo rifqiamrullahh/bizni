@@ -1,4 +1,4 @@
--- KasirPro seed (local development only).
+-- Bizni seed (local development only).
 --
 -- Reference data the app NEEDS (permission catalogue, default role
 -- templates, subscription plans) is created by the migrations, so a fresh

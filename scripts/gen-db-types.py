@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
 Generate src/types/database.ts (supabase-js compatible `Database` type)
-from a PostgreSQL database that has the KasirPro migrations applied.
+from a PostgreSQL database that has the Bizni migrations applied.
 
 Usage:
-  DATABASE_URL=postgres://postgres:postgres@localhost:5432/kasirpro_types \
+  DATABASE_URL=postgres://postgres:postgres@localhost:5432/bizni_types \
     python3 scripts/gen-db-types.py > src/types/database.ts
 
 On a real Supabase project you can use the official CLI instead:
@@ -15,12 +15,16 @@ import os
 import subprocess
 import sys
 
+# Keep the generated file byte-identical regardless of the host locale
+# (Windows defaults to cp1252, which cannot encode the em dash below).
+sys.stdout.reconfigure(encoding="utf-8")
+
 URL = os.environ.get("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/postgres")
 
 
 def q(sql: str):
     out = subprocess.run(
-        ["psql", URL, "-qAtX", "-c", f"select coalesce(json_agg(t), '[]') from ({sql}) t"],
+        ["psql", "-qAtX", "-d", URL, "-c", f"select coalesce(json_agg(t), '[]') from ({sql}) t"],
         check=True, capture_output=True, text=True,
     ).stdout.strip()
     return json.loads(out or "[]")

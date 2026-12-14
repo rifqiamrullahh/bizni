@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { requireApiContext } from "@/lib/auth/context";
+import { APP_NAME } from "@/lib/branding";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { apiHandler } from "@/lib/utils/http";
 import { EXCEL_COLUMNS, type ExcelRow } from "@/features/products/excel";
@@ -47,7 +48,7 @@ export const GET = apiHandler(async () => {
   }
 
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "KasirPro";
+  workbook.creator = APP_NAME;
   const sheet = workbook.addWorksheet("Produk");
   sheet.columns = EXCEL_COLUMNS.map((c) => ({ key: c.key, header: c.header, width: c.width }));
   sheet.getRow(1).font = { bold: true };

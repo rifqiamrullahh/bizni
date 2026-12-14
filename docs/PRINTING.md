@@ -20,7 +20,7 @@ Works on Windows/macOS/ChromeOS/Android (with a print service app).
 
 ## Mode 2 — ESC/POS via local printing bridge
 
-Browsers cannot open raw USB/TCP printer connections reliably, so KasirPro posts the ESC/POS bytes to a
+Browsers cannot open raw USB/TCP printer connections reliably, so Bizni posts the ESC/POS bytes to a
 small bridge running on the cashier machine:
 
 ```bash

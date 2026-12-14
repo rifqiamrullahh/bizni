@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { can, isPermission, type Permission, type PermissionSet } from "@/lib/permissions/permissions";
+import { summarizeSubscription, type SubscriptionInfo } from "@/features/billing/subscription";
 import { HttpError } from "@/lib/utils/http";
 
 export const TENANT_COOKIE = "kp_tenant";
@@ -31,6 +32,15 @@ export interface TenantContext {
   permissions: PermissionSet;
   branches: BranchSummary[];
   activeBranchId: string | null;
+  /** Null when the tenant has no subscription row yet (legacy data). */
+  subscription: SubscriptionInfo | null;
+}
+
+/** A many-to-one embed may arrive as an object or a single-item array. */
+function planFromEmbed(value: unknown): { code?: string; name?: string } | null {
+  const row = Array.isArray(value) ? value[0] : value;
+  if (!row || typeof row !== "object") return null;
+  return row as { code?: string; name?: string };
 }
 
 /** Verified user (validates JWT with Supabase Auth). */
@@ -67,9 +77,14 @@ async function loadContext(requestedTenantId?: string | null): Promise<TenantCon
   const wanted = requestedTenantId ?? cookieStore.get(TENANT_COOKIE)?.value;
   const active = memberships.find((m) => m.tenantId === wanted) ?? memberships[0]!;
 
-  const [{ data: perms, error: permError }, { data: branchRows, error: branchError }] = await Promise.all([
+  const [{ data: perms, error: permError }, { data: branchRows, error: branchError }, { data: subRow }] = await Promise.all([
     supabase.rpc("my_permissions", { p_tenant_id: active.tenantId }),
     supabase.from("branches").select("id, name, code, status").eq("tenant_id", active.tenantId).eq("status", "active").order("name"),
+    supabase
+      .from("subscriptions")
+      .select("status, current_period_end, plans(code, name)")
+      .eq("tenant_id", active.tenantId)
+      .maybeSingle(),
   ]);
   if (permError) throw permError;
   if (branchError) throw branchError;
@@ -94,6 +109,17 @@ async function loadContext(requestedTenantId?: string | null): Promise<TenantCon
   const wantedBranch = cookieStore.get(BRANCH_COOKIE)?.value;
   const activeBranchId = branches.find((b) => b.id === wantedBranch)?.id ?? branches[0]?.id ?? null;
 
+  // Subscription is a hint for the UI; the SQL gate remains the source of truth.
+  const plan = planFromEmbed(subRow?.plans);
+  const subscription = subRow?.current_period_end
+    ? summarizeSubscription({
+        status: subRow.status,
+        periodEnd: subRow.current_period_end,
+        planCode: plan?.code,
+        planName: plan?.name,
+      })
+    : null;
+
   return {
     user,
     tenantId: active.tenantId,
@@ -102,6 +128,7 @@ async function loadContext(requestedTenantId?: string | null): Promise<TenantCon
     permissions,
     branches,
     activeBranchId,
+    subscription,
   };
 }
 

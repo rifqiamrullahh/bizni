@@ -1,4 +1,4 @@
-# KasirPro
+# Bizni
 
 SaaS multi-tenant **Point of Sale & business management** for Indonesian retail and UMKM — retail,
 minimarket, batik, oleh-oleh, fashion, elektronik, kelontong, multi-branch chains. Works **online and
@@ -55,6 +55,22 @@ Supabase Auth settings: add `http://localhost:3000/auth/callback` (and your prod
 | `npm run db:types` | Regenerates `src/types/database.ts` from the migrations |
 | `npm run test:e2e` | Playwright against a running app + real Supabase (`E2E_*` env) |
 
+### Manual subscription billing
+
+`/langganan` shows the current plan, validity and remaining trial/active days. Owners create a
+**pending** payment request ("Saya sudah transfer"), transfer to the account configured with
+`MANUAL_BANK_NAME` / `MANUAL_BANK_ACCOUNT` / `MANUAL_ACCOUNT_HOLDER`, and confirm via WhatsApp.
+
+Nothing activates automatically. An operator verifies the transfer and extends the subscription with
+the service-role CLI (see `docs/BILLING.md`):
+
+```bash
+node --env-file=.env.local scripts/billing.mjs list
+node --env-file=.env.local scripts/billing.mjs mark-paid <payment-id>
+```
+
+Without those env variables the page hides the bank details and asks the owner to contact the admin.
+
 ## Environment variables
 
 See [`.env.example`](.env.example).
@@ -66,6 +82,8 @@ See [`.env.example`](.env.example).
 | `NEXT_PUBLIC_APP_URL` | public | yes in prod | Base URL for invitation & auth redirect links |
 | `NEXT_PUBLIC_PRINT_BRIDGE_URL` | public | no | Default ESC/POS bridge URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | **server** | yes | Bypasses RLS; used only after server-side permission checks |
+| `MANUAL_BANK_NAME`, `MANUAL_BANK_ACCOUNT`, `MANUAL_ACCOUNT_HOLDER` | server | no | Manual transfer account shown on `/langganan`; leave empty to disable |
+| `NEXT_PUBLIC_SUPPORT_WHATSAPP` | public | no | Support/operator WhatsApp for payment confirmation (international or local format) |
 | `PAYMENT_PROVIDER`, `MIDTRANS_*`, `XENDIT_*` | server | no | Reserved for Tahap 5 subscription billing |
 | `DATABASE_ADMIN_URL` | tooling | for `test:db` | Superuser URL of a scratch PostgreSQL |
 | `E2E_BASE_URL`, `E2E_OWNER_EMAIL`, `E2E_OWNER_PASSWORD` | tooling | for E2E | Verified owner account that finished onboarding |

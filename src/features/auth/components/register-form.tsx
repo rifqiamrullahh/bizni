@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { APP_NAME } from "@/lib/branding";
 import { registerSchema, type RegisterInput } from "../schemas";
 
 export function RegisterForm() {
@@ -56,7 +57,7 @@ export function RegisterForm() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-xl">Daftar KasirPro</CardTitle>
+        <CardTitle className="text-xl">Daftar {APP_NAME}</CardTitle>
         <CardDescription>Gratis 14 hari, tanpa kartu kredit.</CardDescription>
       </CardHeader>
       <CardContent>
