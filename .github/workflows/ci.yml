@@ -35,5 +35,9 @@ jobs:
       - name: Database migrations + RLS/integration tests
         run: npm run test:db
       - name: Generated DB types are up to date
-        run: npm run db:types && git diff --exit-code src/types/database.ts
+        run: |
+          npm run db:types
+          git status
+          git diff src/types/database.ts
+          git diff --exit-code src/types/database.ts
       - run: npm run build
