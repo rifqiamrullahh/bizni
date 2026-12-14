@@ -117,12 +117,12 @@ def ts_type(fmt: str, udt: str) -> str:
 
 tables: dict = {}
 views: dict = {}
-for c in columns:
+for c in sorted(columns, key=lambda x: (x["table"], x["num"])):
     bucket = tables if c["kind"] == "r" else views
     bucket.setdefault(c["table"], []).append(c)
 
 rels: dict = {}
-for fk in fks:
+for fk in sorted(fks, key=lambda x: (x["table"], x["name"])):
     rels.setdefault(fk["table"], []).append(fk)
 
 
@@ -152,7 +152,8 @@ w("export type Database = {")
 w("  __InternalSupabase: { PostgrestVersion: \"12\" };")
 w("  public: {")
 w("    Tables: {")
-for name, cols in tables.items():
+for name in sorted(tables.keys()):
+    cols = tables[name]
     w(f"      {name}: {{")
     w("        Row: {")
     for c in cols:
@@ -180,7 +181,8 @@ for name, cols in tables.items():
     w("      };")
 w("    };")
 w("    Views: {")
-for name, cols in views.items():
+for name in sorted(views.keys()):
+    cols = views[name]
     w(f"      {name}: {{")
     w("        Row: {")
     for c in cols:
@@ -191,9 +193,9 @@ for name, cols in views.items():
 w("    };")
 w("    Functions: {")
 outs: dict = {}
-for oc in table_out_cols:
+for oc in sorted(table_out_cols, key=lambda x: (x["name"], x["idx"])):
     outs.setdefault(oc["name"], []).append(oc)
-for f in functions:
+for f in sorted(functions, key=lambda x: x["name"]):
     if f["ret_type"] == "trigger":
         continue
     n_in = len(f["arg_types"])
@@ -215,7 +217,7 @@ for f in functions:
     w("      };")
 w("    };")
 w("    Enums: {")
-for e in enums:
+for e in sorted(enums, key=lambda x: x["name"]):
     w(f"      {e['name']}: {' | '.join(json.dumps(l) for l in e['labels'])};")
 w("    };")
 w("    CompositeTypes: Record<PropertyKey, never>;")
