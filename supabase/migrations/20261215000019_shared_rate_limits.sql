@@ -43,7 +43,7 @@ begin
           else current_bucket.hit_count + 1
         end,
         updated_at = v_now
-  returning public.rate_limit_buckets.window_started_at, public.rate_limit_buckets.hit_count
+  returning current_bucket.window_started_at, current_bucket.hit_count
     into v_started, v_hits;
 
   return query select v_hits, v_started + v_window;
