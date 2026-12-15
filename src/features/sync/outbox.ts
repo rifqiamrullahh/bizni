@@ -159,8 +159,12 @@ export async function pruneSynced(db: BizniDB, olderThanMs = 7 * 24 * 3600_000, 
 }
 
 /** Units of each variant sold on this device but not yet confirmed by the server. */
-export async function pendingStockDeltas(db: BizniDB, tenantId: string): Promise<Map<string, number>> {
-  const entries = await db.outbox.where("tenantId").equals(tenantId).filter((e) => e.status !== "synced").toArray();
+export async function pendingStockDeltas(db: BizniDB, tenantId: string, branchId: string): Promise<Map<string, number>> {
+  const entries = await db.outbox
+    .where("tenantId")
+    .equals(tenantId)
+    .filter((e) => e.status !== "synced" && e.payload.branchId === branchId)
+    .toArray();
   const deltas = new Map<string, number>();
   for (const e of entries) {
     for (const line of e.payload.lines) {

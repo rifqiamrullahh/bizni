@@ -4,6 +4,7 @@ import type { CheckoutRequestInput, CheckoutResult } from "@/features/sales/sche
 export interface CatalogItem {
   variantId: string;
   tenantId: string;
+  branchId: string;
   productId: string;
   productName: string;
   variantName: string;
@@ -83,7 +84,7 @@ export interface MetaEntry {
 }
 
 export class BizniDB extends Dexie {
-  catalog!: EntityTable<CatalogItem, "variantId">;
+  catalog!: EntityTable<CatalogItem, [string, string, string]>;
   stock!: EntityTable<CachedStock, "key">;
   customers!: EntityTable<CachedCustomer, "id">;
   paymentMethods!: EntityTable<CachedPaymentMethod, "id">;
@@ -102,6 +103,12 @@ export class BizniDB extends Dexie {
       heldCarts: "id, [tenantId+branchId], createdAt",
       meta: "key",
     });
+    // Old cache entries have no reliable branch owner; clear them during upgrade.
+    this.version(2)
+      .stores({
+        catalog: "[tenantId+branchId+variantId], [tenantId+branchId], tenantId, branchId, *barcodes, sku, productName",
+      })
+      .upgrade((tx) => tx.table("catalog").clear());
   }
 }
 
