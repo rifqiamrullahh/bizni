@@ -53,6 +53,68 @@ alter table public.purchase_returns alter column client_tx_id set default gen_ra
 alter table public.purchase_returns alter column client_tx_id set not null;
 alter table public.purchase_returns add constraint uq_purchase_returns_client_tx unique (tenant_id, client_tx_id);
 
+-- Purchasing records are branch-scoped. Original tenant-only policies could
+-- expose documents from branches outside a member's assignment.
+drop policy if exists purchases_select on public.purchases;
+create policy purchases_select on public.purchases for select to authenticated
+  using (app.has_permission(tenant_id, 'purchases.view') and app.can_access_branch(tenant_id, branch_id));
+
+drop policy if exists purchases_insert on public.purchases;
+create policy purchases_insert on public.purchases for insert to authenticated
+  with check (app.has_permission(tenant_id, 'purchases.manage')
+    and app.can_access_branch(tenant_id, branch_id) and status in ('draft', 'ordered') and paid_amount = 0);
+
+drop policy if exists purchases_update on public.purchases;
+create policy purchases_update on public.purchases for update to authenticated
+  using (app.has_permission(tenant_id, 'purchases.manage')
+    and app.can_access_branch(tenant_id, branch_id) and status in ('draft', 'ordered'))
+  with check (app.has_permission(tenant_id, 'purchases.manage')
+    and app.can_access_branch(tenant_id, branch_id)
+    and status in ('draft', 'ordered', 'canceled') and received_at is null);
+
+drop policy if exists purchase_items_select on public.purchase_items;
+create policy purchase_items_select on public.purchase_items for select to authenticated
+  using (app.has_permission(tenant_id, 'purchases.view') and exists (
+    select 1 from public.purchases p where p.tenant_id = purchase_items.tenant_id
+      and p.id = purchase_items.purchase_id and app.can_access_branch(p.tenant_id, p.branch_id)
+  ));
+
+drop policy if exists purchase_items_write on public.purchase_items;
+create policy purchase_items_write on public.purchase_items for all to authenticated
+  using (app.has_permission(tenant_id, 'purchases.manage') and exists (
+    select 1 from public.purchases p where p.tenant_id = purchase_items.tenant_id
+      and p.id = purchase_items.purchase_id and p.status in ('draft', 'ordered')
+      and app.can_access_branch(p.tenant_id, p.branch_id)
+  ))
+  with check (app.has_permission(tenant_id, 'purchases.manage') and received_quantity = 0 and exists (
+    select 1 from public.purchases p where p.tenant_id = purchase_items.tenant_id
+      and p.id = purchase_items.purchase_id and p.status in ('draft', 'ordered')
+      and app.can_access_branch(p.tenant_id, p.branch_id)
+  ));
+
+drop policy if exists purchase_payments_select on public.purchase_payments;
+create policy purchase_payments_select on public.purchase_payments for select to authenticated
+  using (app.has_permission(tenant_id, 'purchases.view') and exists (
+    select 1 from public.purchases p where p.tenant_id = purchase_payments.tenant_id
+      and p.id = purchase_payments.purchase_id and app.can_access_branch(p.tenant_id, p.branch_id)
+  ));
+
+drop policy if exists purchase_returns_select on public.purchase_returns;
+create policy purchase_returns_select on public.purchase_returns for select to authenticated
+  using (app.has_permission(tenant_id, 'purchases.view') and exists (
+    select 1 from public.purchases p where p.tenant_id = purchase_returns.tenant_id
+      and p.id = purchase_returns.purchase_id and app.can_access_branch(p.tenant_id, p.branch_id)
+  ));
+
+drop policy if exists purchase_return_items_select on public.purchase_return_items;
+create policy purchase_return_items_select on public.purchase_return_items for select to authenticated
+  using (app.has_permission(tenant_id, 'purchases.view') and exists (
+    select 1 from public.purchase_returns r join public.purchases p
+      on p.tenant_id = r.tenant_id and p.id = r.purchase_id
+    where r.tenant_id = purchase_return_items.tenant_id and r.id = purchase_return_items.purchase_return_id
+      and app.can_access_branch(p.tenant_id, p.branch_id)
+  ));
+
 alter table public.purchase_receipts enable row level security;
 alter table public.purchase_receipt_items enable row level security;
 create policy purchase_receipts_select on public.purchase_receipts for select to authenticated
