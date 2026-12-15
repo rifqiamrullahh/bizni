@@ -67,6 +67,8 @@ select public.return_purchase(:'tenant_id', '00000000-0000-0000-0000-0000000000a
   jsonb_build_array(jsonb_build_object('purchase_item_id', :'purchase_item_id', 'quantity', 1)), 'Barang cacat') as ret1 \gset
 select tst.assert((:'ret1'::jsonb ->> 'total_amount')::bigint = 10000, 'return amount calculated');
 select tst.assert((select quantity = 3 from public.stock_balances where warehouse_id = :'warehouse_id' and variant_id = :'variant_id'), 'return reduces stock');
+select tst.assert((select returned_amount = 10000 and supplier_credit_amount = 10000 and balance = 0 and payment_status = 'paid'
+  from public.purchases where id = :'purchase_id'), 'return creates supplier credit after full payment');
 select public.return_purchase(:'tenant_id', '00000000-0000-0000-0000-0000000000a1',
   :'purchase_id', '50000000-0000-0000-0000-000000000005',
   jsonb_build_array(jsonb_build_object('purchase_item_id', :'purchase_item_id', 'quantity', 1)), 'Retry') as ret_retry \gset
@@ -75,7 +77,7 @@ select tst.assert((select count(*) = 1 from public.purchase_returns where purcha
 
 do $$ begin
   perform public.return_purchase(
-    current_setting('t.a')::uuid, '00000000-0000-0000-0000-0000000000a1',
+    (select id from public.tenants where slug = 'toko-batik-a'), '00000000-0000-0000-0000-0000000000a1',
     (select id from public.purchases where po_number = 'PO-TEST-001'),
     '50000000-0000-0000-0000-000000000006',
     jsonb_build_array(jsonb_build_object('purchase_item_id',
