@@ -6,6 +6,9 @@ set client_min_messages = warning;
 reset role;
 set role service_role;
 
+-- The test fixture needs one additional branch beyond the default trial cap.
+update public.plans set max_branches = 2 where code = 'trial';
+
 insert into public.branches (id, tenant_id, code, name)
 select
   '50000000-0000-0000-0000-0000000000b2',
