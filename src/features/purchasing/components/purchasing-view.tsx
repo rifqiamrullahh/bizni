@@ -95,10 +95,20 @@ export function PurchasingView() {
     onError: (error: Error) => toast.error(error.message),
   });
   const returnGoods = useMutation({
-    mutationFn: ({ purchase, item }: { purchase: Purchase; item: PurchaseItem }) => apiFetch(`/api/purchases/${purchase.id}/returns`, {
-      method: "POST", json: { clientTxId: txKey(`return:${purchase.id}:${item.id}`), reason: returnReason[item.id] ?? "", items: [{ purchaseItemId: item.id, quantity: Number(returnQty[item.id]) }] } },
-    }),
-    onSuccess: (_result, variables) => { txKeys.current.delete(`return:${variables.purchase.id}:${variables.item.id}`); toast.success("Retur supplier dicatat dan stok dikurangi"); invalidate(); },
+    mutationFn: ({ purchase, item }: { purchase: Purchase; item: PurchaseItem }) =>
+      apiFetch(`/api/purchases/${purchase.id}/returns`, {
+        method: "POST",
+        json: {
+          clientTxId: txKey(`return:${purchase.id}:${item.id}`),
+          reason: returnReason[item.id] ?? "",
+          items: [{ purchaseItemId: item.id, quantity: Number(returnQty[item.id]) }],
+        },
+      }),
+    onSuccess: (_result, variables) => {
+      txKeys.current.delete(`return:${variables.purchase.id}:${variables.item.id}`);
+      toast.success("Retur supplier dicatat dan stok dikurangi");
+      invalidate();
+    },
     onError: (error: Error) => toast.error(error.message),
   });
 
