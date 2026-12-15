@@ -21,5 +21,6 @@ export const POST = apiHandler(async (request: Request, context: { params: Promi
     p_note: input.note ?? null,
   });
   if (error) throw mapDatabaseError(error);
-  return NextResponse.json({ data }, { status: data?.duplicate ? 200 : 201 });
+  const duplicate = typeof data === "object" && data !== null && "duplicate" in data && data.duplicate === true;
+  return NextResponse.json({ data }, { status: duplicate ? 200 : 201 });
 });
