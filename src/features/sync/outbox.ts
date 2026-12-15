@@ -81,7 +81,7 @@ let flushing: Promise<FlushReport> | null = null;
  */
 export function flushOutbox(db: BizniDB, submit: SaleSubmitter, now: () => number = Date.now): Promise<FlushReport> {
   if (flushing) return flushing;
-  const run = async (): Promise<FlushReport> => {
+  const run = async (renewLock?: () => Promise<boolean>): Promise<FlushReport> => {
     const report: FlushReport = { synced: 0, failed: 0, retried: 0, blocked: 0, authRequired: false };
     // Recover entries stuck in "syncing" (tab closed mid-request)
     await db.outbox.where("status").equals("syncing").modify({ status: "pending" });
@@ -90,6 +90,7 @@ export function flushOutbox(db: BizniDB, submit: SaleSubmitter, now: () => numbe
       .sort((a, b) => a.createdAt - b.createdAt);
 
     for (const entry of due) {
+      if (renewLock && !(await renewLock())) break;
       await db.outbox.update(entry.id, { status: "syncing" });
       const response = await submit(entry.tenantId, entry.payload);
       if (response.ok && response.result) {
@@ -136,7 +137,44 @@ export function flushOutbox(db: BizniDB, submit: SaleSubmitter, now: () => numbe
     if (typeof navigator !== "undefined" && "locks" in navigator && navigator.locks) {
       return navigator.locks.request("kasirpro-outbox", run);
     }
-    return run();
+
+    // IndexedDB read/write transactions serialize across tabs even where the
+    // Web Locks API is unavailable. The lease is renewed before each request.
+    const lockKey = "outbox-sync-lock";
+    const owner =
+      globalThis.crypto?.randomUUID?.() ??
+      `${now()}-${Math.random().toString(36).slice(2)}`;
+    const leaseMs = 120_000;
+    const acquired = await db.transaction("rw", db.meta, async () => {
+      const current = await db.meta.get(lockKey);
+      const lease = current?.value as { owner?: string; expiresAt?: number } | undefined;
+      if (lease?.expiresAt && lease.expiresAt > now()) return false;
+      await db.meta.put({ key: lockKey, value: { owner, expiresAt: now() + leaseMs } });
+      return true;
+    });
+
+    if (!acquired) {
+      return { synced: 0, failed: 0, retried: 0, blocked: 0, authRequired: false };
+    }
+
+    const renewLock = () =>
+      db.transaction("rw", db.meta, async () => {
+        const current = await db.meta.get(lockKey);
+        const lease = current?.value as { owner?: string; expiresAt?: number } | undefined;
+        if (lease?.owner !== owner) return false;
+        await db.meta.put({ key: lockKey, value: { owner, expiresAt: now() + leaseMs } });
+        return true;
+      });
+
+    try {
+      return await run(renewLock);
+    } finally {
+      await db.transaction("rw", db.meta, async () => {
+        const current = await db.meta.get(lockKey);
+        const lease = current?.value as { owner?: string } | undefined;
+        if (lease?.owner === owner) await db.meta.delete(lockKey);
+      });
+    }
   };
   flushing = locked().finally(() => {
     flushing = null;
