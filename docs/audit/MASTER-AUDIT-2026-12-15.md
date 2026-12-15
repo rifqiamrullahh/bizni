@@ -32,7 +32,7 @@ Remediasi utama sudah digabung ke `main` melalui [PR #3](https://github.com/rifq
 | A-04 Cache offline lintas cabang | CI pass; browser multi-tab cache E2E pending |
 | A-05 Produk + stok awal atomik | CI pass; rollback regression passed |
 | A-06 Validasi pajak SQL | CI pass; tax rejection regression passed |
-| A-07 Workflow stock opname/transfer | Stock opname: implementasi backend + UI pada branch follow-up, menunggu CI; transfer masih Open |
+| A-07 Workflow stock opname/transfer | Implementasi backend + UI untuk opname dan transfer ada di branch follow-up; CI pending |
 | A-08 Workflow penerimaan/pembayaran/retur pembelian | Open |
 | A-09 Integritas item retur pembelian | CI pass; wrong-purchase-item regression passed |
 | A-10 UI laporan dan pelanggan | Open |
@@ -47,7 +47,9 @@ Remediasi utama sudah digabung ke `main` melalui [PR #3](https://github.com/rifq
 | A-19 Claim outbox lintas tab | CI pass; real multi-tab browser E2E pending |
 | A-20 Respons idempotency memakai data tersimpan | Implemented; concurrent duplicate regression pending |
 
-PR #3 sudah merged. Temuan Open tetap memerlukan implementasi lanjutan; status tiap temuan tidak otomatis berubah hanya karena hardening utama sudah masuk ke `main`.
+PR #3 sudah merged. Stock opname memakai snapshot awal, menyimpan hasil hitung melalui RPC, lalu mengunci saldo terkini dan merebase selisih sebelum membuat ledger movement. Transfer stok mengurangi saldo saat pengiriman, mendukung penerimaan parsial kumulatif yang aman di-retry, dan hanya mengubah status menjadi received setelah seluruh jumlah diterima. Kedua workflow masih menunggu CI follow-up sebelum dinyatakan selesai.
+
+Temuan Open lain tetap memerlukan implementasi lanjutan; status tiap temuan tidak otomatis berubah hanya karena hardening utama sudah masuk ke `main`.
 
 ## 3. Daftar temuan dan prioritas
 
