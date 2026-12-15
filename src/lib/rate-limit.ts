@@ -1,5 +1,4 @@
 import { HttpError } from "@/lib/utils/http";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 /**
  * Fixed-window rate limiter.
@@ -32,6 +31,7 @@ class MemoryStore implements RateLimitStore {
 
 class SupabaseRateLimitStore implements RateLimitStore {
   async increment(key: string, windowMs: number): Promise<{ count: number; resetAt: number }> {
+    const { createSupabaseAdminClient } = await import("@/lib/supabase/admin");
     const admin = createSupabaseAdminClient();
     const rpc = admin.rpc as unknown as (
       name: string,
