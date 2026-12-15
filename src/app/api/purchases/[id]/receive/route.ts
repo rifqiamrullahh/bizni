@@ -18,7 +18,7 @@ export const POST = apiHandler(async (request: Request, context: { params: Promi
   const { data, error } = await admin.rpc("receive_purchase", {
     p_tenant: ctx.tenantId, p_actor: ctx.user.id, p_purchase_id: id, p_client_tx_id: input.clientTxId,
     p_items: input.items.map((item) => ({ purchase_item_id: item.purchaseItemId, quantity: item.quantity })),
-    p_note: input.note ?? null,
+    p_note: input.note ?? undefined,
   });
   if (error) throw mapDatabaseError(error);
   const duplicate = typeof data === "object" && data !== null && "duplicate" in data && data.duplicate === true;
