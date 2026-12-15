@@ -310,7 +310,7 @@ begin
   from public.stock_opname_items where tenant_id = v_tenant and opname_id = v_opname limit 1;
   if v_variant is null then raise exception 'expected at least one stock opname item'; end if;
 
-  select quantity into v_before from public.stock_balances
+  select coalesce(quantity, 0) into v_before from public.stock_balances
   where tenant_id = v_tenant and warehouse_id = v_warehouse and variant_id = v_variant;
 
   perform public.update_stock_opname_counts(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_opname,
