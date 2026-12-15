@@ -5,6 +5,6 @@ import { StockOpnameView } from "@/features/inventory/components/stock-opname-vi
 export const metadata: Metadata = { title: "Stok Opname" };
 
 export default async function StockOpnamePage() {
-  await requirePageContext("inventory.manage");
+  await requirePageContext("inventory.view");
   return <StockOpnameView />;
 }
