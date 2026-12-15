@@ -3,7 +3,7 @@
 - Tanggal audit: 15 Desember 2026
 - Repository: `rifqiamrullahh/bizni`
 - Baseline audit: `main` pada commit `13a45cb99786953ef5b61c7ec6c741a42293b436`
-- Remediasi utama: commit `723d3a818b6c6fdc71e8a84a4d49e9076cceb40d` di `main`
+- Remediasi utama: PR #3 dan PR #5 sudah merged ke `main` (terbaru `27e6e2c10da56b55c9b3693af68749f91e92d395`)
 - PR utama: [#3](https://github.com/rifqiamrullahh/bizni/pull/3) (merged)
 - Jenis pemeriksaan: static code review terhadap file aplikasi, migrasi SQL, RLS, dan sebagian pengujian.
 - Status: temuan audit; **belum merupakan daftar bug yang sudah diperbaiki**.
@@ -32,7 +32,7 @@ Remediasi utama sudah digabung ke `main` melalui [PR #3](https://github.com/rifq
 | A-04 Cache offline lintas cabang | CI pass; browser multi-tab cache E2E pending |
 | A-05 Produk + stok awal atomik | CI pass; rollback regression passed |
 | A-06 Validasi pajak SQL | CI pass; tax rejection regression passed |
-| A-07 Workflow stock opname/transfer | Implementasi backend + UI untuk opname dan transfer ada di branch follow-up; CI pending |
+| A-07 Workflow stock opname/transfer | Merged melalui [PR #5](https://github.com/rifqiamrullahh/bizni/pull/5); CI pass |
 | A-08 Workflow penerimaan/pembayaran/retur pembelian | Open |
 | A-09 Integritas item retur pembelian | CI pass; wrong-purchase-item regression passed |
 | A-10 UI laporan dan pelanggan | Open |
@@ -47,7 +47,7 @@ Remediasi utama sudah digabung ke `main` melalui [PR #3](https://github.com/rifq
 | A-19 Claim outbox lintas tab | CI pass; real multi-tab browser E2E pending |
 | A-20 Respons idempotency memakai data tersimpan | Implemented; concurrent duplicate regression pending |
 
-PR #3 sudah merged. Stock opname memakai snapshot awal, menyimpan hasil hitung melalui RPC, lalu mengunci saldo terkini dan merebase selisih sebelum membuat ledger movement. Transfer stok mengurangi saldo saat pengiriman, mendukung penerimaan parsial kumulatif yang aman di-retry, dan hanya mengubah status menjadi received setelah seluruh jumlah diterima. Kedua workflow masih menunggu CI follow-up sebelum dinyatakan selesai.
+PR #3 sudah merged. Stock opname memakai snapshot awal, menyimpan hasil hitung melalui RPC, lalu mengunci saldo terkini dan merebase selisih sebelum membuat ledger movement. Transfer stok mengurangi saldo saat pengiriman, mendukung penerimaan parsial kumulatif yang aman di-retry, dan hanya mengubah status menjadi received setelah seluruh jumlah diterima. Kedua workflow sudah merged melalui PR #5; CI run [49581644637](https://github.com/rifqiamrullahh/bizni/actions/runs/49581644637) lulus untuk lint, typecheck, 139 unit test, migrasi + database integration test, generated DB types, dan build.
 
 Temuan Open lain tetap memerlukan implementasi lanjutan; status tiap temuan tidak otomatis berubah hanya karena hardening utama sudah masuk ke `main`.
 
