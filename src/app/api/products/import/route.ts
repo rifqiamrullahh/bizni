@@ -11,7 +11,45 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_REQUEST_BYTES = MAX_BYTES + 128 * 1024; // multipart boundaries and form fields
 const MAX_ROWS = 2000;
+
+async function boundedMultipartRequest(request: Request, maxBytes: number): Promise<Request> {
+  const contentLength = request.headers.get("content-length");
+  if (contentLength !== null) {
+    if (!/^\\d+$/.test(contentLength)) throw new HttpError(400, "invalid_content_length", "Ukuran request tidak valid");
+    if (Number(contentLength) > maxBytes) throw new HttpError(413, "request_too_large", "Ukuran request terlalu besar");
+  }
+
+  const reader = request.body?.getReader();
+  if (!reader) throw new HttpError(400, "no_file", "File Excel wajib diunggah");
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new HttpError(413, "request_too_large", "Ukuran request terlalu besar");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const headers = new Headers(request.headers);
+  headers.delete("content-length");
+  return new Request(request.url, { method: "POST", headers, body: new Blob([bytes]) });
+}
 
 function cellValue(value: ExcelJS.CellValue): string | number | null {
   if (value === null || value === undefined) return null;
@@ -27,7 +65,8 @@ function cellValue(value: ExcelJS.CellValue): string | number | null {
 export const POST = apiHandler(async (request: Request) => {
   const ctx = await requireApiContext("products.manage");
   await rateLimit(`import:${ctx.user.id}`, 5, 60_000);
-  const form = await request.formData();
+  const boundedRequest = await boundedMultipartRequest(request, MAX_REQUEST_BYTES);
+  const form = await boundedRequest.formData();
   const file = form.get("file");
   if (!(file instanceof File)) throw new HttpError(400, "no_file", "File Excel wajib diunggah");
   if (file.size > MAX_BYTES) throw new HttpError(413, "file_too_large", "Ukuran file maksimal 5 MB");

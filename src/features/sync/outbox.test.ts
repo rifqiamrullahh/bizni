@@ -149,10 +149,14 @@ describe("outbox", () => {
     expect(calls).toBe(1);
   });
 
-  it("computes pending stock deltas from unsynced sales", async () => {
-    await enqueueSale(db, TENANT, payload(crypto.randomUUID()), { grandTotal: 1, itemCount: 1, tempNumber: "T1" });
-    await enqueueSale(db, TENANT, payload(crypto.randomUUID()), { grandTotal: 1, itemCount: 1, tempNumber: "T2" });
-    const deltas = await pendingStockDeltas(db, TENANT);
-    expect(deltas.get("00000000-0000-0000-0000-0000000000f1")).toBe(4);
+  it("computes pending stock deltas only for the requested branch", async () => {
+    const branchA = payload(crypto.randomUUID());
+    const branchB = { ...payload(crypto.randomUUID()), branchId: "00000000-0000-0000-0000-0000000000b2" };
+    await enqueueSale(db, TENANT, branchA, { grandTotal: 1, itemCount: 1, tempNumber: "T1" });
+    await enqueueSale(db, TENANT, branchB, { grandTotal: 1, itemCount: 1, tempNumber: "T2" });
+    const deltasA = await pendingStockDeltas(db, TENANT, "00000000-0000-0000-0000-0000000000b1");
+    const deltasB = await pendingStockDeltas(db, TENANT, "00000000-0000-0000-0000-0000000000b2");
+    expect(deltasA.get("00000000-0000-0000-0000-0000000000f1")).toBe(2);
+    expect(deltasB.get("00000000-0000-0000-0000-0000000000f1")).toBe(2);
   });
 });

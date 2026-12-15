@@ -1433,6 +1433,27 @@ export type Database = {
           },
         ];
       };
+      rate_limit_buckets: {
+        Row: {
+          key: string;
+          window_started_at: string;
+          hit_count: number;
+          updated_at: string;
+        };
+        Insert: {
+          key: string;
+          window_started_at: string;
+          hit_count: number;
+          updated_at?: string;
+        };
+        Update: {
+          key?: string;
+          window_started_at?: string;
+          hit_count?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       receipt_templates: {
         Row: {
           id: string;
@@ -3316,6 +3337,10 @@ export type Database = {
         Args: { p: Json; };
         Returns: Json;
       };
+      consume_rate_limit: {
+        Args: { p_key: string; p_window_ms: number; };
+        Returns: { hit_count: number; reset_at: string }[];
+      };
       create_tenant: {
         Args: { p_name: string; p_slug: string; p_business_type: string; p_branch_name: string; p_phone?: string; p_address?: string; };
         Returns: string;
@@ -3334,6 +3359,10 @@ export type Database = {
       };
       save_product: {
         Args: { p: Json; };
+        Returns: string;
+      };
+      save_product_with_initial_stock: {
+        Args: { p_product: Json; p_branch?: string; p_initial_stock?: Json; };
         Returns: string;
       };
       update_member_access: {

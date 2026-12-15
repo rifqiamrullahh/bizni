@@ -1,9 +1,10 @@
-import Dexie, { type EntityTable } from "dexie";
+import Dexie, { type EntityTable, type Table } from "dexie";
 import type { CheckoutRequestInput, CheckoutResult } from "@/features/sales/schemas";
 
 export interface CatalogItem {
   variantId: string;
   tenantId: string;
+  branchId: string;
   productId: string;
   productName: string;
   variantName: string;
@@ -26,6 +27,7 @@ export interface CatalogItem {
 export interface CachedStock {
   key: string; // `${warehouseId}:${variantId}`
   tenantId: string;
+  branchId: string;
   warehouseId: string;
   variantId: string;
   quantity: number; // last known SERVER balance (not global truth while offline)
@@ -63,6 +65,7 @@ export interface OutboxEntry {
   lastError: string | null;
   createdAt: number;
   syncedAt: number | null;
+  syncStartedAt: number | null;
   result: CheckoutResult | null;
   /** Display copy for offline receipts / queue UI */
   summary: { grandTotal: number; itemCount: number; tempNumber: string };
@@ -83,7 +86,7 @@ export interface MetaEntry {
 }
 
 export class BizniDB extends Dexie {
-  catalog!: EntityTable<CatalogItem, "variantId">;
+  catalog!: Table<CatalogItem, [string, string, string]>;
   stock!: EntityTable<CachedStock, "key">;
   customers!: EntityTable<CachedCustomer, "id">;
   paymentMethods!: EntityTable<CachedPaymentMethod, "id">;
@@ -101,6 +104,33 @@ export class BizniDB extends Dexie {
       outbox: "id, tenantId, status, nextAttemptAt, createdAt",
       heldCarts: "id, [tenantId+branchId], createdAt",
       meta: "key",
+    });
+    this.version(2).stores({
+      catalog: "[tenantId+branchId+variantId], [tenantId+branchId], tenantId, *barcodes, sku, productName",
+      stock: "key, tenantId, branchId, [tenantId+branchId], [warehouseId+variantId]",
+      customers: "id, tenantId, whatsapp, memberNumber",
+      paymentMethods: "id, tenantId",
+      outbox: "id, tenantId, status, nextAttemptAt, createdAt",
+      heldCarts: "id, [tenantId+branchId], createdAt",
+      meta: "key",
+    }).upgrade(async (tx) => {
+      // Old catalog rows had no branch scope. Discard them and require a fresh sync.
+      await tx.table("catalog").clear();
+      await tx.table("stock").clear();
+    });
+    this.version(3).stores({
+      catalog: "[tenantId+branchId+variantId], [tenantId+branchId], tenantId, *barcodes, sku, productName",
+      stock: "key, tenantId, branchId, [tenantId+branchId], [warehouseId+variantId]",
+      customers: "id, tenantId, whatsapp, memberNumber",
+      paymentMethods: "id, tenantId",
+      outbox: "id, tenantId, status, nextAttemptAt, createdAt",
+      heldCarts: "id, [tenantId+branchId], createdAt",
+      meta: "key",
+    }).upgrade(async (tx) => {
+      await tx.table("outbox").toCollection().modify((entry: OutboxEntry) => {
+        entry.syncStartedAt = null;
+        if (entry.status === "syncing") entry.status = "pending";
+      });
     });
   }
 }

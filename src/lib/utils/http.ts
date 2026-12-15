@@ -88,10 +88,45 @@ export function apiHandler<Args extends unknown[]>(fn: (...args: Args) => Promis
 }
 
 export async function readJson(request: Request, maxBytes = 512 * 1024): Promise<unknown> {
-  const length = Number(request.headers.get("content-length") ?? "0");
-  if (length > maxBytes) throw new HttpError(413, "payload_too_large", "Data terlalu besar");
-  const text = await request.text();
-  if (text.length > maxBytes) throw new HttpError(413, "payload_too_large", "Data terlalu besar");
+  const contentLength = request.headers.get("content-length");
+  if (contentLength !== null) {
+    if (!/^\\d+$/.test(contentLength)) throw new HttpError(400, "invalid_content_length", "Ukuran request tidak valid");
+    if (Number(contentLength) > maxBytes) throw new HttpError(413, "payload_too_large", "Data terlalu besar");
+  }
+
+  const reader = request.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  if (reader) {
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => undefined);
+          throw new HttpError(413, "payload_too_large", "Data terlalu besar");
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new HttpError(400, "invalid_json", "Format JSON tidak valid");
+  }
   try {
     return JSON.parse(text) as unknown;
   } catch {

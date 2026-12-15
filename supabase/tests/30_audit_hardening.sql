@@ -1,0 +1,294 @@
+-- Regression coverage for the audit remediation migrations.
+\set ON_ERROR_STOP 1
+set client_min_messages = warning;
+
+-- Create a second branch with stock data, then restrict the cashier to branch A.
+reset role;
+set role service_role;
+
+-- The test fixture needs one additional branch beyond the default trial cap.
+update public.plans set max_branches = 2 where code = 'trial';
+
+insert into public.branches (id, tenant_id, code, name)
+select
+  '50000000-0000-0000-0000-0000000000b2',
+  t.id,
+  'BR-B',
+  'Cabang B'
+from public.tenants t
+where t.slug = 'toko-batik-a';
+
+insert into public.warehouses (id, tenant_id, branch_id, code, name, is_default)
+select
+  '50000000-0000-0000-0000-0000000000b3',
+  t.id,
+  b.id,
+  'WH-B',
+  'Gudang Cabang B',
+  true
+from public.tenants t
+join public.branches b on b.tenant_id = t.id and b.id = '50000000-0000-0000-0000-0000000000b2'
+where t.slug = 'toko-batik-a';
+
+insert into public.stock_balances (tenant_id, warehouse_id, variant_id, quantity)
+select t.id, w.id, '20000000-0000-0000-0000-000000000001', 999
+from public.tenants t
+join public.warehouses w on w.tenant_id = t.id and w.id = '50000000-0000-0000-0000-0000000000b3'
+where t.slug = 'toko-batik-a';
+
+update public.tenant_users
+set all_branches = false
+where tenant_id = (select id from public.tenants where slug = 'toko-batik-a')
+  and user_id = '00000000-0000-0000-0000-0000000000a2';
+
+delete from public.tenant_user_branches
+where tenant_id = (select id from public.tenants where slug = 'toko-batik-a')
+  and tenant_user_id = (
+    select id from public.tenant_users
+    where tenant_id = (select id from public.tenants where slug = 'toko-batik-a')
+      and user_id = '00000000-0000-0000-0000-0000000000a2'
+  );
+
+insert into public.tenant_user_branches (tenant_id, tenant_user_id, branch_id)
+select tu.tenant_id, tu.id, b.id
+from public.tenant_users tu
+join public.branches b on b.tenant_id = tu.tenant_id and b.code = 'PST'
+where tu.tenant_id = (select id from public.tenants where slug = 'toko-batik-a')
+  and tu.user_id = '00000000-0000-0000-0000-0000000000a2';
+
+-- Give the cashier read permissions needed to exercise branch scoping, but
+-- deliberately do not grant sales.discount.
+insert into public.role_permissions (tenant_id, role_id, permission_code)
+select tu.tenant_id, tu.role_id, p.code
+from public.tenant_users tu
+cross join public.permissions p
+where tu.tenant_id = (select id from public.tenants where slug = 'toko-batik-a')
+  and tu.user_id = '00000000-0000-0000-0000-0000000000a2'
+  and p.code in ('inventory.view', 'purchases.view')
+on conflict do nothing;
+
+reset role;
+
+-- Owner sees stock in both branches; branch-restricted cashier sees only A.
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+select tst.assert(
+  (select count(*) = 1 from public.stock_balances where warehouse_id = '50000000-0000-0000-0000-0000000000b3'),
+  'owner can read branch B stock'
+);
+
+select tst.login('00000000-0000-0000-0000-0000000000a2');
+select tst.assert(
+  (select count(*) = 0 from public.stock_balances where warehouse_id = '50000000-0000-0000-0000-0000000000b3'),
+  'branch A cashier cannot read branch B stock'
+);
+select tst.assert(
+  (select count(*) = 1 from public.stock_balances where warehouse_id = (select id from public.warehouses where code = 'GD-PST' and tenant_id = (select id from public.tenants where slug = 'toko-batik-a'))),
+  'branch A cashier can read branch A stock'
+);
+
+-- Arbitrary-user authorization helpers are not executable by authenticated.
+select tst.assert(
+  not has_function_privilege('authenticated', 'app.user_has_permission(uuid,uuid,text)', 'execute'),
+  'authenticated cannot query arbitrary-user permissions'
+);
+select tst.assert(
+  not has_function_privilege('authenticated', 'app.user_can_access_branch(uuid,uuid,uuid)', 'execute'),
+  'authenticated cannot query arbitrary-user branch access'
+);
+select tst.assert(
+  has_column_privilege('authenticated', 'public.notifications', 'read_at', 'update')
+  and not has_column_privilege('authenticated', 'public.notifications', 'title', 'update'),
+  'notification updates are restricted to read_at'
+);
+
+-- Purchase return item must belong to the purchase referenced by the return.
+reset role;
+set role service_role;
+insert into public.suppliers (id, tenant_id, name)
+select '60000000-0000-0000-0000-0000000000a1', id, 'Supplier Audit'
+from public.tenants where slug = 'toko-batik-a';
+
+insert into public.purchases (id, tenant_id, supplier_id, branch_id, warehouse_id, po_number, grand_total)
+select '60000000-0000-0000-0000-0000000000a2', t.id, s.id, b.id, w.id, 'PO-AUDIT-1', 100
+from public.tenants t
+join public.suppliers s on s.tenant_id = t.id and s.id = '60000000-0000-0000-0000-0000000000a1'
+join public.branches b on b.tenant_id = t.id and b.code = 'PST'
+join public.warehouses w on w.tenant_id = t.id and w.branch_id = b.id and w.is_default
+where t.slug = 'toko-batik-a';
+
+insert into public.purchases (id, tenant_id, supplier_id, branch_id, warehouse_id, po_number, grand_total)
+select '60000000-0000-0000-0000-0000000000a3', t.id, s.id, b.id, w.id, 'PO-AUDIT-2', 100
+from public.tenants t
+join public.suppliers s on s.tenant_id = t.id and s.id = '60000000-0000-0000-0000-0000000000a1'
+join public.branches b on b.tenant_id = t.id and b.code = 'PST'
+join public.warehouses w on w.tenant_id = t.id and w.branch_id = b.id and w.is_default
+where t.slug = 'toko-batik-a';
+
+insert into public.purchase_items (id, tenant_id, purchase_id, variant_id, quantity, unit_cost, line_total)
+select '60000000-0000-0000-0000-0000000000a4', t.id, '60000000-0000-0000-0000-0000000000a2',
+       '20000000-0000-0000-0000-000000000001', 1, 100, 100
+from public.tenants t where t.slug = 'toko-batik-a';
+
+insert into public.purchase_items (id, tenant_id, purchase_id, variant_id, quantity, unit_cost, line_total)
+select '60000000-0000-0000-0000-0000000000a5', t.id, '60000000-0000-0000-0000-0000000000a3',
+       '20000000-0000-0000-0000-000000000001', 1, 100, 100
+from public.tenants t where t.slug = 'toko-batik-a';
+
+insert into public.purchase_returns (id, tenant_id, purchase_id, return_number, warehouse_id, total_amount, reason)
+select '60000000-0000-0000-0000-0000000000a6', t.id, '60000000-0000-0000-0000-0000000000a2',
+       'RET-AUDIT-1', w.id, 100, 'Regression test'
+from public.tenants t
+join public.branches b on b.tenant_id = t.id and b.code = 'PST'
+join public.warehouses w on w.tenant_id = t.id and w.branch_id = b.id and w.is_default
+where t.slug = 'toko-batik-a';
+
+do $$
+begin
+  insert into public.purchase_return_items (tenant_id, purchase_return_id, purchase_item_id, variant_id, quantity, amount)
+  select t.id, '60000000-0000-0000-0000-0000000000a6',
+         '60000000-0000-0000-0000-0000000000a5',
+         '20000000-0000-0000-0000-000000000001', 1, 100
+  from public.tenants t where t.slug = 'toko-batik-a';
+  raise exception 'expected purchase return integrity failure';
+exception when sqlstate '23514' then null;
+end $$;
+
+-- Offline source cannot bypass the cashier discount ceiling.
+set role service_role;
+do $$
+begin
+  perform public.commit_sale(jsonb_build_object(
+    'tenant_id', (select id from public.tenants where slug = 'toko-batik-a'),
+    'user_id', '00000000-0000-0000-0000-0000000000a2',
+    'branch_id', (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'PST'),
+    'client_tx_id', '70000000-0000-0000-0000-0000000000a1',
+    'source', 'offline',
+    'items', jsonb_build_array(jsonb_build_object(
+      'variant_id', '20000000-0000-0000-0000-000000000001',
+      'quantity', 1,
+      'unit_price', 250000,
+      'line_subtotal', 250000,
+      'discount_amount', 50000,
+      'discount_kind', 'amount',
+      'discount_value', 50000,
+      'line_total', 200000
+    )),
+    'subtotal', 250000,
+    'item_discount_total', 50000,
+    'transaction_discount', 0,
+    'taxable_amount', 200000,
+    'tax_rate_bp', 0,
+    'tax_inclusive', false,
+    'tax_amount', 0,
+    'shipping_fee', 0,
+    'grand_total', 200000,
+    'due_amount', 0,
+    'change_amount', 0,
+    'payments', jsonb_build_array(jsonb_build_object(
+      'payment_method_id', (select id from public.payment_methods where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and type = 'cash'),
+      'type', 'cash',
+      'amount', 200000,
+      'tendered', 200000
+    ))
+  ));
+  raise exception 'expected cashier discount rejection';
+exception when insufficient_privilege then null;
+end $$;
+
+-- Shared Postgres rate-limit counter increments atomically.
+reset role;
+set role service_role;
+select tst.assert(
+  (select hit_count = 1 from public.consume_rate_limit('audit-rate-limit-test', 10000)),
+  'first shared rate limit hit is one'
+);
+select tst.assert(
+  (select hit_count = 2 from public.consume_rate_limit('audit-rate-limit-test', 10000)),
+  'shared rate limit counter increments'
+);
+
+-- Product and initial stock are one transaction: invalid initial stock
+-- must roll back the product and its variants as well.
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+do $$
+begin
+  perform public.save_product_with_initial_stock(
+    jsonb_build_object(
+      'tenant_id', (select id from public.tenants where slug = 'toko-batik-a'),
+      'id', null,
+      'name', 'Atomic Initial Stock Failure',
+      'track_stock', true,
+      'status', 'active',
+      'variants', jsonb_build_array(jsonb_build_object(
+        'id', null,
+        'sku', 'ATOMIC-FAIL-001',
+        'name', '',
+        'cost_price', 100,
+        'sell_price', 200,
+        'wholesale_price', null,
+        'wholesale_min_qty', null,
+        'member_price', null,
+        'min_stock', 0,
+        'barcode', null,
+        'barcode_format', 'CODE128',
+        'status', 'active'
+      ))
+    ),
+    (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'PST'),
+    jsonb_build_array(jsonb_build_object('sku', 'SKU-DOES-NOT-EXIST', 'quantity', 1))
+  );
+  raise exception 'expected invalid initial stock failure';
+exception when sqlstate '22023' then null;
+end $$;
+select tst.assert(
+  (select count(*) = 0 from public.products where name = 'Atomic Initial Stock Failure'),
+  'failed initial stock rolls back product creation'
+);
+
+-- Database independently recomputes tax instead of trusting the caller.
+reset role;
+set role service_role;
+update public.store_settings
+set tax_enabled = true, tax_rate_bp = 1000, tax_inclusive = false
+where tenant_id = (select id from public.tenants where slug = 'toko-batik-a');
+
+do $$
+begin
+  perform public.commit_sale(jsonb_build_object(
+    'tenant_id', (select id from public.tenants where slug = 'toko-batik-a'),
+    'user_id', '00000000-0000-0000-0000-0000000000a1',
+    'branch_id', (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'PST'),
+    'client_tx_id', '70000000-0000-0000-0000-0000000000a2',
+    'source', 'online',
+    'items', jsonb_build_array(jsonb_build_object(
+      'variant_id', '20000000-0000-0000-0000-000000000001',
+      'quantity', 1,
+      'unit_price', 250000,
+      'line_subtotal', 250000,
+      'discount_amount', 0,
+      'line_total', 250000
+    )),
+    'subtotal', 250000,
+    'item_discount_total', 0,
+    'transaction_discount', 0,
+    'taxable_amount', 250000,
+    'tax_rate_bp', 1000,
+    'tax_inclusive', false,
+    'tax_amount', 0,
+    'shipping_fee', 0,
+    'grand_total', 250000,
+    'due_amount', 0,
+    'change_amount', 0,
+    'payments', jsonb_build_array(jsonb_build_object(
+      'payment_method_id', (select id from public.payment_methods where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and type = 'cash'),
+      'type', 'cash',
+      'amount', 250000,
+      'tendered', 250000
+    ))
+  ));
+  raise exception 'expected tax calculation rejection';
+exception when check_violation then null;
+end $$;
+
+reset role;
+\echo '  audit hardening OK'
