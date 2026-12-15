@@ -81,7 +81,20 @@ select public.return_purchase(:'tenant_id', '00000000-0000-0000-0000-0000000000a
 select tst.assert((:'ret_retry'::jsonb ->> 'duplicate')::boolean, 'return retry is duplicate');
 select tst.assert((select count(*) = 1 from public.purchase_returns where purchase_id = :'purchase_id'), 'return retry does not create another return');
 
-do $$ begin
+select public.create_purchase(:'tenant_id', '00000000-0000-0000-0000-0000000000a1',
+  '50000000-0000-0000-0000-000000000007', :'supplier_id', :'branch_id', :'warehouse_id',
+  jsonb_build_array(jsonb_build_object('variant_id', :'variant_id', 'quantity', 2, 'unit_cost', 10000)),
+  null, 'Pesanan melalui RPC') as created_order \gset
+select tst.assert((:'created_order'::jsonb ->> 'duplicate')::boolean = false, 'new purchase order created');
+select tst.assert((select status = 'ordered' and grand_total = 20000 from public.purchases
+  where id = (:'created_order'::jsonb ->> 'purchase_id')::uuid), 'purchase order total and status');
+select public.create_purchase(:'tenant_id', '00000000-0000-0000-0000-0000000000a1',
+  '50000000-0000-0000-0000-000000000007', :'supplier_id', :'branch_id', :'warehouse_id',
+  jsonb_build_array(jsonb_build_object('variant_id', :'variant_id', 'quantity', 2, 'unit_cost', 10000)),
+  null, 'Retry') as created_retry \gset
+select tst.assert((:'created_retry'::jsonb ->> 'duplicate')::boolean = true, 'purchase creation retry is idempotent');
+
+do $ begin
   perform public.return_purchase(
     (select id from public.tenants where slug = 'toko-batik-a'), '00000000-0000-0000-0000-0000000000a1',
     (select id from public.purchases where po_number = 'PO-TEST-001'),
