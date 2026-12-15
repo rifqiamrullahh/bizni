@@ -426,6 +426,14 @@ begin
 
   update public.purchase_returns set total_amount = v_total
   where tenant_id = p_tenant and id = v_return_id;
+  update public.purchases
+  set returned_amount = returned_amount + v_total,
+      payment_status = case
+        when paid_amount + returned_amount + v_total >= grand_total then 'paid'::public.payment_status
+        when paid_amount + returned_amount + v_total > 0 then 'partial'::public.payment_status
+        else 'unpaid'::public.payment_status
+      end
+  where tenant_id = p_tenant and id = p_purchase_id;
   return jsonb_build_object('return_id', v_return_id, 'duplicate', false, 'total_amount', v_total, 'items_returned', v_count);
 end;
 $$;
