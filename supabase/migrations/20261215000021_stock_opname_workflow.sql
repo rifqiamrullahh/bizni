@@ -3,6 +3,13 @@
 -- Snapshot creation and confirmation are server-validated and atomic.
 -- =====================================================================
 
+-- Draft state is mutated only through the validated server RPCs below.
+-- Remove broad client-side draft write policies inherited from migration 0009.
+drop policy if exists stock_opnames_insert on public.stock_opnames;
+drop policy if exists stock_opnames_update on public.stock_opnames;
+drop policy if exists stock_opname_items_write on public.stock_opname_items;
+
+
 create or replace function public.create_stock_opname(
   p_tenant uuid,
   p_actor uuid,
