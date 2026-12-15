@@ -30,7 +30,7 @@ export const POST = apiHandler(async (request: Request) => {
     p_tenant: ctx.tenantId, p_actor: ctx.user.id,
     p_from_branch: input.fromBranchId, p_from_warehouse: input.fromWarehouseId,
     p_to_branch: input.toBranchId, p_to_warehouse: input.toWarehouseId,
-    p_code: code, p_items: input.items, p_note: input.note ?? null,
+    p_code: code, p_items: input.items, ...(input.note ? { p_note: input.note } : {}),
   });
   if (error) throw mapDatabaseError(error);
   return NextResponse.json({ data: { id: data, code } }, { status: 201 });
