@@ -290,5 +290,51 @@ begin
 exception when check_violation then null;
 end $$;
 
+-- Stock opname snapshots physical counts and applies deltas exactly once.
+reset role;
+set role service_role;
+do $
+declare
+  v_tenant uuid := (select id from public.tenants where slug = 'toko-batik-a');
+  v_branch uuid := (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'PST');
+  v_warehouse uuid := (select id from public.warehouses where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'GD-PST');
+  v_opname uuid;
+  v_variant uuid;
+  v_system numeric(14,3);
+  v_before numeric(14,3);
+  v_after numeric(14,3);
+  v_movements integer;
+begin
+  v_opname := public.create_stock_opname(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_branch, v_warehouse, 'OPN-AUDIT-001', 'Test opname');
+  select variant_id, system_qty into v_variant, v_system
+  from public.stock_opname_items where tenant_id = v_tenant and opname_id = v_opname limit 1;
+  if v_variant is null then raise exception 'expected at least one stock opname item'; end if;
+
+  select quantity into v_before from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_warehouse and variant_id = v_variant;
+
+  perform public.update_stock_opname_counts(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_opname,
+    jsonb_build_array(jsonb_build_object('variantId', v_variant, 'countedQty', v_system + 1)));
+  v_movements := public.confirm_stock_opname(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_opname);
+
+  select quantity into v_after from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_warehouse and variant_id = v_variant;
+
+  if v_after is distinct from v_before + 1 then
+    raise exception 'stock opname delta was not applied atomically: before %, after %', v_before, v_after;
+  end if;
+  if (select status <> 'completed' from public.stock_opnames where id = v_opname) then
+    raise exception 'stock opname was not completed';
+  end if;
+  if not exists (select 1 from public.stock_movements where reference_type = 'opname' and reference_id = v_opname and quantity = 1) then
+    raise exception 'stock opname movement not written';
+  end if;
+  begin
+    perform public.confirm_stock_opname(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_opname);
+    raise exception 'expected second confirmation to fail';
+  exception when sqlstate '55000' then null;
+  end;
+end $;
+
 reset role;
 \echo '  audit hardening OK'
