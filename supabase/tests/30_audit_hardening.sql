@@ -79,7 +79,7 @@ select tst.assert(
   'branch A cashier cannot read branch B stock'
 );
 select tst.assert(
-  (select count(*) = 1 from public.stock_balances where warehouse_id = (select id from public.warehouses where code = 'PST-WH' and tenant_id = (select id from public.tenants where slug = 'toko-batik-a'))),
+  (select count(*) = 1 from public.stock_balances where warehouse_id = (select id from public.warehouses where code = 'GD-PST' and tenant_id = (select id from public.tenants where slug = 'toko-batik-a'))),
   'branch A cashier can read branch A stock'
 );
 
