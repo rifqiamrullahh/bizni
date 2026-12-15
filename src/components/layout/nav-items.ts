@@ -1,4 +1,4 @@
-import { BarChart3, LayoutDashboard, Package, Settings, ShoppingCart, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, LayoutDashboard, Package, Settings, ShoppingCart, Truck, Users, type LucideIcon } from "lucide-react";
 import type { Permission } from "@/lib/permissions/permissions";
 
 export interface NavItem {
@@ -18,7 +18,7 @@ export interface NavItem {
 }
 
 /**
- * Primary navigation — intentionally six entries. Anything else belongs inside
+ * Primary navigation. Anything else belongs inside
  * Pengaturan or behind a permission, not in the main menu.
  */
 export const NAV_ITEMS: NavItem[] = [
@@ -32,6 +32,7 @@ export const NAV_ITEMS: NavItem[] = [
     match: ["/inventory"],
     fallback: { href: "/inventory", require: "products.view" },
   },
+  { href: "/purchases", label: "Pembelian", icon: Truck, permissions: ["purchases.view"] },
   { href: "/laporan", label: "Laporan", icon: BarChart3, permissions: ["reports.view"], match: ["/sales"] },
   { href: "/pelanggan", label: "Pelanggan", icon: Users, permissions: ["customers.create", "customers.manage"] },
   { href: "/settings", label: "Pengaturan", icon: Settings, permissions: ["settings.manage"] },
