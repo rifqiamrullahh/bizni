@@ -223,7 +223,7 @@ begin
   v_paid := v_purchase.paid_amount + p_amount;
   update public.purchases
   set paid_amount = v_paid,
-      payment_status = case when v_paid = grand_total then 'paid'::public.payment_status
+      payment_status = case when v_paid + returned_amount >= grand_total then 'paid'::public.payment_status
                             when v_paid > 0 then 'partial'::public.payment_status
                             else 'unpaid'::public.payment_status end
   where tenant_id = p_tenant and id = p_purchase_id;
@@ -258,7 +258,7 @@ declare
   v_branch uuid;
   v_count integer := 0;
 begin
-  if p_client_tx_id is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0
+  if p_client_tx_id is null or coalesce(jsonb_typeof(p_items), '') <> 'array' or jsonb_array_length(p_items) = 0
      or p_reason is null or char_length(trim(p_reason)) < 3 then
     raise exception 'Kunci transaksi, barang, dan alasan retur wajib diisi' using errcode = '22023';
   end if;
@@ -295,7 +295,7 @@ begin
     order by (value ->> 'purchase_item_id')::uuid
   loop
     v_qty := (v_item ->> 'quantity')::numeric;
-    if v_qty <= 0 or v_qty > 1000000 then
+    if v_qty is null or v_qty <= 0 or v_qty > 1000000 then
       raise exception 'Kuantitas retur tidak valid' using errcode = '22023';
     end if;
     select * into v_pi from public.purchase_items
