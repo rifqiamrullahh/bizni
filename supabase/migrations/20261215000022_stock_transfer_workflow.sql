@@ -177,6 +177,7 @@ declare
   v_transfer_item public.stock_transfer_items%rowtype;
   v_variant uuid;
   v_quantity numeric;
+  v_delta numeric;
   v_total integer := 0;
   v_complete boolean;
   v_cost bigint;
@@ -219,8 +220,13 @@ begin
     if not found then
       raise exception 'Varian tidak termasuk dalam transfer' using errcode = '22023';
     end if;
-    if coalesce(v_transfer_item.received_quantity, 0) + v_quantity > v_transfer_item.quantity then
-      raise exception 'Jumlah diterima melebihi jumlah yang dikirim untuk varian %', v_variant using errcode = '23514';
+    if v_quantity < coalesce(v_transfer_item.received_quantity, 0)
+       or v_quantity > v_transfer_item.quantity then
+      raise exception 'Jumlah diterima harus kumulatif dan tidak melebihi jumlah yang dikirim untuk varian %', v_variant using errcode = '23514';
+    end if;
+    v_delta := v_quantity - coalesce(v_transfer_item.received_quantity, 0);
+    if v_delta = 0 then
+      continue;
     end if;
 
     select cost_price into v_cost from public.product_variants
@@ -233,11 +239,11 @@ begin
       quantity, unit_cost, reference_type, reference_id, note, created_by
     ) values (
       p_tenant, v_doc.to_branch_id, v_doc.to_warehouse_id, v_variant,
-      'transfer_in', v_quantity, v_cost, 'transfer', p_transfer,
+      'transfer_in', v_delta, v_cost, 'transfer', p_transfer,
       left(coalesce(v_doc.note, 'Transfer ' || v_doc.code), 300), p_actor
     );
     update public.stock_transfer_items
-    set received_quantity = coalesce(received_quantity, 0) + v_quantity
+    set received_quantity = v_quantity
     where tenant_id = p_tenant and transfer_id = p_transfer and variant_id = v_variant;
     v_total := v_total + 1;
   end loop;
