@@ -419,6 +419,13 @@ begin
     jsonb_build_array(jsonb_build_object('variantId', v_variant, 'receivedQuantity', 2)));
   if not (v_result ->> 'completed')::boolean then raise exception 'full receipt did not complete transfer'; end if;
 
+  -- Retry after the transfer is fully received must also return success.
+  v_result := public.receive_stock_transfer(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_transfer,
+    jsonb_build_array(jsonb_build_object('variantId', v_variant, 'receivedQuantity', 2)));
+  if not (v_result ->> 'completed')::boolean or (v_result ->> 'received_items')::integer <> 0 then
+    raise exception 'completed transfer retry was not idempotent';
+  end if;
+
   select quantity into v_after_b from public.stock_balances
   where tenant_id = v_tenant and warehouse_id = v_wh_b and variant_id = v_variant;
   if v_after_b is distinct from v_before_b + 2 then
