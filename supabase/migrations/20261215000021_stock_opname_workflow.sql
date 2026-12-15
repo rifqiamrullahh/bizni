@@ -69,7 +69,7 @@ declare
   v_quantity numeric;
   v_count integer := 0;
 begin
-  if jsonb_typeof(p_counts) <> 'array' or jsonb_array_length(p_counts) > 5000 then
+  if p_counts is null or jsonb_typeof(p_counts) is distinct from 'array' or jsonb_array_length(p_counts) > 5000 then
     raise exception 'Daftar hitung stok tidak valid' using errcode = '22023';
   end if;
   if (select count(*) <> count(distinct value ->> 'variantId') from jsonb_array_elements(p_counts)) then
