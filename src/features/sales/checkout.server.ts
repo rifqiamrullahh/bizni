@@ -23,10 +23,13 @@ export async function processCheckout(ctx: TenantContext, req: CheckoutRequest):
   // Fast idempotent path: already committed (e.g. retry after timeout)
   const { data: existing } = await admin
     .from("sales")
-    .select("id, invoice_number, grand_total, change_amount, due_amount, needs_review, review_reason")
+    .select("id, branch_id, invoice_number, grand_total, change_amount, due_amount, needs_review, review_reason")
     .eq("tenant_id", tenantId)
     .eq("client_tx_id", req.clientTxId)
     .maybeSingle();
+  if (existing && existing.branch_id !== req.branchId) {
+    throw new HttpError(409, "idempotency_branch_conflict", "ID transaksi ini sudah digunakan pada cabang lain");
+  }
   if (existing) {
     return {
       saleId: existing.id,
@@ -111,11 +114,10 @@ export async function processCheckout(ctx: TenantContext, req: CheckoutRequest):
     });
   }
 
-  // Cashier discount limit
+  // The discount policy applies to every sale source. A client-provided
+  // "offline" flag must never bypass the cashier discount ceiling.
   if (!can(ctx.permissions, "sales.discount") && effectiveDiscountBp(totals) > settings.max_cashier_discount_bp) {
-    if (!isOffline) {
-      throw new HttpError(403, "discount_limit", `Diskon melebihi batas kasir (${settings.max_cashier_discount_bp / 100}%)`);
-    }
+    throw new HttpError(403, "discount_limit", `Diskon melebihi batas kasir (${settings.max_cashier_discount_bp / 100}%)`);
   }
 
   const methodType = new Map((methodsRes.data ?? []).map((m) => [m.id, m]));
@@ -183,10 +185,35 @@ export async function processCheckout(ctx: TenantContext, req: CheckoutRequest):
   if (error) throw mapDatabaseError(error);
   const result = data as { sale_id: string; invoice_number: string; duplicate: boolean; needs_review?: boolean; review_reason?: string | null };
 
+  // A concurrent retry may win the unique idempotency race inside the RPC.
+  // Always return the persisted sale values for duplicate responses.
+  if (result.duplicate) {
+    const { data: committed, error: committedError } = await admin
+      .from("sales")
+      .select("branch_id, grand_total, change_amount, due_amount, needs_review, review_reason")
+      .eq("tenant_id", tenantId)
+      .eq("id", result.sale_id)
+      .maybeSingle();
+    if (committedError) throw committedError;
+    if (!committed || committed.branch_id !== req.branchId) {
+      throw new HttpError(409, "idempotency_branch_conflict", "ID transaksi ini sudah digunakan pada cabang lain");
+    }
+    return {
+      saleId: result.sale_id,
+      invoiceNumber: result.invoice_number,
+      duplicate: true,
+      needsReview: committed.needs_review,
+      reviewReason: committed.review_reason,
+      grandTotal: committed.grand_total,
+      changeAmount: committed.change_amount,
+      dueAmount: committed.due_amount,
+    };
+  }
+
   return {
     saleId: result.sale_id,
     invoiceNumber: result.invoice_number,
-    duplicate: result.duplicate,
+    duplicate: false,
     needsReview: result.needs_review ?? false,
     reviewReason: result.review_reason ?? null,
     grandTotal: totals.grandTotal,
