@@ -3336,6 +3336,10 @@ export type Database = {
         Args: { p: Json; };
         Returns: string;
       };
+      save_product_with_initial_stock: {
+        Args: { p_product: Json; p_branch: string | null; p_initial_stock?: Json; };
+        Returns: string;
+      };
       update_member_access: {
         Args: { p_tenant: string; p_actor: string; p_tenant_user_id: string; p_role_id: string; p_status: Database["public"]["Enums"]["member_status"]; p_all_branches: boolean; p_branch_ids: string[]; };
         Returns: undefined;
