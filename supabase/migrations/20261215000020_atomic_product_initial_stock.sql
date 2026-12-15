@@ -24,6 +24,7 @@ declare
   v_quantity numeric(14,3);
   v_variant uuid;
 begin
+  p_initial_stock := coalesce(p_initial_stock, '[]'::jsonb);
   if v_uid is null then
     raise exception 'Anda harus login' using errcode = '28000';
   end if;
