@@ -21,7 +21,7 @@ declare
   v_warehouse uuid;
   v_item jsonb;
   v_sku text;
-  v_quantity numeric(14,3);
+  v_quantity numeric;
   v_variant uuid;
 begin
   p_initial_stock := coalesce(p_initial_stock, '[]'::jsonb);
