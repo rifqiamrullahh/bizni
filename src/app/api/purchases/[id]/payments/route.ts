@@ -20,5 +20,6 @@ export const POST = apiHandler(async (request: Request, context: { params: Promi
     p_payment_method_id: input.paymentMethodId, p_amount: input.amount, p_reference: input.reference ?? null,
   });
   if (error) throw mapDatabaseError(error);
-  return NextResponse.json({ data }, { status: data?.duplicate ? 200 : 201 });
+  const duplicate = typeof data === "object" && data !== null && "duplicate" in data && data.duplicate === true;
+  return NextResponse.json({ data }, { status: duplicate ? 200 : 201 });
 });
