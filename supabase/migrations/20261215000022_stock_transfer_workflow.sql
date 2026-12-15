@@ -197,6 +197,20 @@ begin
   if not found then
     raise exception 'Dokumen transfer tidak ditemukan' using errcode = 'P0002';
   end if;
+  if v_doc.status = 'received' then
+    -- A lost response after the final receipt can be retried safely.
+    for v_item in select * from jsonb_array_elements(p_received) loop
+      v_variant := (v_item ->> 'variantId')::uuid;
+      v_quantity := (v_item ->> 'receivedQuantity')::numeric;
+      select * into v_transfer_item
+      from public.stock_transfer_items
+      where tenant_id = p_tenant and transfer_id = p_transfer and variant_id = v_variant;
+      if not found or v_quantity is distinct from v_transfer_item.received_quantity then
+        raise exception 'Transfer sudah selesai dengan jumlah penerimaan berbeda' using errcode = '55000';
+      end if;
+    end loop;
+    return jsonb_build_object('received_items', 0, 'completed', true);
+  end if;
   if v_doc.status <> 'in_transit' then
     raise exception 'Transfer belum dikirim atau sudah selesai' using errcode = '55000';
   end if;
