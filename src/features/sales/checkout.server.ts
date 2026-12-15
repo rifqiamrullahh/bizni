@@ -21,13 +21,17 @@ export async function processCheckout(ctx: TenantContext, req: CheckoutRequest):
   const tenantId = ctx.tenantId;
 
   // Fast idempotent path: already committed (e.g. retry after timeout)
-  const { data: existing } = await admin
+  const { data: existing, error: existingError } = await admin
     .from("sales")
-    .select("id, invoice_number, grand_total, change_amount, due_amount, needs_review, review_reason")
+    .select("id, branch_id, invoice_number, grand_total, change_amount, due_amount, needs_review, review_reason")
     .eq("tenant_id", tenantId)
     .eq("client_tx_id", req.clientTxId)
     .maybeSingle();
+  if (existingError) throw existingError;
   if (existing) {
+    if (existing.branch_id !== req.branchId) {
+      throw new HttpError(409, "idempotency_conflict", "ID transaksi sudah digunakan pada transaksi lain");
+    }
     return {
       saleId: existing.id,
       invoiceNumber: existing.invoice_number,
@@ -181,16 +185,27 @@ export async function processCheckout(ctx: TenantContext, req: CheckoutRequest):
 
   const { data, error } = await admin.rpc("commit_sale", { p: payload });
   if (error) throw mapDatabaseError(error);
-  const result = data as { sale_id: string; invoice_number: string; duplicate: boolean; needs_review?: boolean; review_reason?: string | null };
+  const result = data as { sale_id: string; invoice_number: string; duplicate: boolean };
+  const { data: persisted, error: persistedError } = await admin
+    .from("sales")
+    .select("id, invoice_number, grand_total, change_amount, due_amount, needs_review, review_reason")
+    .eq("tenant_id", tenantId)
+    .eq("id", result.sale_id)
+    .eq("branch_id", req.branchId)
+    .maybeSingle();
+  if (persistedError) throw persistedError;
+  if (!persisted) {
+    throw new HttpError(409, "idempotency_conflict", "ID transaksi sudah digunakan pada transaksi lain");
+  }
 
   return {
-    saleId: result.sale_id,
-    invoiceNumber: result.invoice_number,
+    saleId: persisted.id,
+    invoiceNumber: persisted.invoice_number,
     duplicate: result.duplicate,
-    needsReview: result.needs_review ?? false,
-    reviewReason: result.review_reason ?? null,
-    grandTotal: totals.grandTotal,
-    changeAmount: settlement.changeAmount,
-    dueAmount: settlement.dueAmount,
+    needsReview: persisted.needs_review,
+    reviewReason: persisted.review_reason,
+    grandTotal: persisted.grand_total,
+    changeAmount: persisted.change_amount,
+    dueAmount: persisted.due_amount,
   };
 }
