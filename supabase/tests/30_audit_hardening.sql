@@ -1,0 +1,154 @@
+-- Regression coverage for the audit remediation migrations.
+\set ON_ERROR_STOP 1
+set client_min_messages = warning;
+
+-- Create a second branch with stock data, then restrict the cashier to branch A.
+reset role;
+set role service_role;
+
+insert into public.branches (id, tenant_id, code, name)
+select
+  '50000000-0000-0000-0000-0000000000b2',
+  t.id,
+  'BR-B',
+  'Cabang B'
+from public.tenants t
+where t.slug = 'toko-batik-a';
+
+insert into public.warehouses (id, tenant_id, branch_id, code, name, is_default)
+select
+  '50000000-0000-0000-0000-0000000000b3',
+  t.id,
+  b.id,
+  'WH-B',
+  'Gudang Cabang B',
+  true
+from public.tenants t
+join public.branches b on b.tenant_id = t.id and b.id = '50000000-0000-0000-0000-0000000000b2'
+where t.slug = 'toko-batik-a';
+
+insert into public.stock_balances (tenant_id, warehouse_id, variant_id, quantity)
+select t.id, w.id, '20000000-0000-0000-0000-000000000001', 999
+from public.tenants t
+join public.warehouses w on w.tenant_id = t.id and w.id = '50000000-0000-0000-0000-0000000000b3'
+where t.slug = 'toko-batik-a';
+
+update public.tenant_users
+set all_branches = false
+where tenant_id = (select id from public.tenants where slug = 'toko-batik-a')
+  and user_id = '00000000-0000-0000-0000-0000000000a2';
+
+delete from public.tenant_user_branches
+where tenant_id = (select id from public.tenants where slug = 'toko-batik-a')
+  and tenant_user_id = (
+    select id from public.tenant_users
+    where tenant_id = (select id from public.tenants where slug = 'toko-batik-a')
+      and user_id = '00000000-0000-0000-0000-0000000000a2'
+  );
+
+insert into public.tenant_user_branches (tenant_id, tenant_user_id, branch_id)
+select tu.tenant_id, tu.id, b.id
+from public.tenant_users tu
+join public.branches b on b.tenant_id = tu.tenant_id and b.code = 'PST'
+where tu.tenant_id = (select id from public.tenants where slug = 'toko-batik-a')
+  and tu.user_id = '00000000-0000-0000-0000-0000000000a2';
+
+-- Give the cashier read permissions needed to exercise branch scoping, but
+-- deliberately do not grant sales.discount.
+insert into public.role_permissions (tenant_id, role_id, permission_code)
+select tu.tenant_id, tu.role_id, p.code
+from public.tenant_users tu
+cross join public.permissions p
+where tu.tenant_id = (select id from public.tenants where slug = 'toko-batik-a')
+  and tu.user_id = '00000000-0000-0000-0000-0000000000a2'
+  and p.code in ('inventory.view', 'purchases.view')
+on conflict do nothing;
+
+reset role;
+
+-- Owner sees stock in both branches; branch-restricted cashier sees only A.
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+select tst.assert(
+  (select count(*) = 1 from public.stock_balances where warehouse_id = '50000000-0000-0000-0000-0000000000b3'),
+  'owner can read branch B stock'
+);
+
+select tst.login('00000000-0000-0000-0000-0000000000a2');
+select tst.assert(
+  (select count(*) = 0 from public.stock_balances where warehouse_id = '50000000-0000-0000-0000-0000000000b3'),
+  'branch A cashier cannot read branch B stock'
+);
+select tst.assert(
+  (select count(*) = 1 from public.stock_balances where warehouse_id = (select id from public.warehouses where code = 'PST-WH' and tenant_id = (select id from public.tenants where slug = 'toko-batik-a'))),
+  'branch A cashier can read branch A stock'
+);
+
+-- Arbitrary-user authorization helpers are not executable by authenticated.
+select tst.assert(
+  not has_function_privilege('authenticated', 'app.user_has_permission(uuid,uuid,text)', 'execute'),
+  'authenticated cannot query arbitrary-user permissions'
+);
+select tst.assert(
+  not has_function_privilege('authenticated', 'app.user_can_access_branch(uuid,uuid,uuid)', 'execute'),
+  'authenticated cannot query arbitrary-user branch access'
+);
+select tst.assert(
+  has_column_privilege('authenticated', 'public.notifications', 'read_at', 'update')
+  and not has_column_privilege('authenticated', 'public.notifications', 'title', 'update'),
+  'notification updates are restricted to read_at'
+);
+
+-- Purchase return item must belong to the purchase referenced by the return.
+reset role;
+set role service_role;
+insert into public.suppliers (id, tenant_id, name)
+select '60000000-0000-0000-0000-0000000000a1', id, 'Supplier Audit'
+from public.tenants where slug = 'toko-batik-a';
+
+insert into public.purchases (id, tenant_id, supplier_id, branch_id, warehouse_id, po_number, grand_total)
+select '60000000-0000-0000-0000-0000000000a2', t.id, s.id, b.id, w.id, 'PO-AUDIT-1', 100
+from public.tenants t
+join public.suppliers s on s.tenant_id = t.id and s.id = '60000000-0000-0000-0000-0000000000a1'
+join public.branches b on b.tenant_id = t.id and b.code = 'PST'
+join public.warehouses w on w.tenant_id = t.id and w.branch_id = b.id and w.is_default
+where t.slug = 'toko-batik-a';
+
+insert into public.purchases (id, tenant_id, supplier_id, branch_id, warehouse_id, po_number, grand_total)
+select '60000000-0000-0000-0000-0000000000a3', t.id, s.id, b.id, w.id, 'PO-AUDIT-2', 100
+from public.tenants t
+join public.suppliers s on s.tenant_id = t.id and s.id = '60000000-0000-0000-0000-0000000000a1'
+join public.branches b on b.tenant_id = t.id and b.code = 'PST'
+join public.warehouses w on w.tenant_id = t.id and w.branch_id = b.id and w.is_default
+where t.slug = 'toko-batik-a';
+
+insert into public.purchase_items (id, tenant_id, purchase_id, variant_id, quantity, unit_cost, line_total)
+select '60000000-0000-0000-0000-0000000000a4', t.id, '60000000-0000-0000-0000-0000000000a2',
+       '20000000-0000-0000-0000-000000000001', 1, 100, 100
+from public.tenants t where t.slug = 'toko-batik-a';
+
+insert into public.purchase_items (id, tenant_id, purchase_id, variant_id, quantity, unit_cost, line_total)
+select '60000000-0000-0000-0000-0000000000a5', t.id, '60000000-0000-0000-0000-0000000000a3',
+       '20000000-0000-0000-0000-000000000001', 1, 100, 100
+from public.tenants t where t.slug = 'toko-batik-a';
+
+insert into public.purchase_returns (id, tenant_id, purchase_id, return_number, warehouse_id, total_amount, reason)
+select '60000000-0000-0000-0000-0000000000a6', t.id, '60000000-0000-0000-0000-0000000000a2',
+       'RET-AUDIT-1', w.id, 100, 'Regression test'
+from public.tenants t
+join public.branches b on b.tenant_id = t.id and b.code = 'PST'
+join public.warehouses w on w.tenant_id = t.id and w.branch_id = b.id and w.is_default
+where t.slug = 'toko-batik-a';
+
+do $$
+begin
+  insert into public.purchase_return_items (tenant_id, purchase_return_id, purchase_item_id, variant_id, quantity, amount)
+  select t.id, '60000000-0000-0000-0000-0000000000a6',
+         '60000000-0000-0000-0000-0000000000a5',
+         '20000000-0000-0000-0000-000000000001', 1, 100
+  from public.tenants t where t.slug = 'toko-batik-a';
+  raise exception 'expected purchase return integrity failure';
+exception when sqlstate '23514' then null;
+end $$;
+
+reset role;
+\echo '  audit hardening OK'
