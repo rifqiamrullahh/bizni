@@ -82,7 +82,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 declare
   v_supplier public.suppliers;
   v_warehouse public.warehouses;
@@ -159,7 +159,7 @@ begin
 
   return jsonb_build_object('purchase_id', v_purchase_id, 'po_number', v_po, 'duplicate', false);
 end;
-$;
+$$;
 
 -- Receive all/part of an order in one transaction. Repeated client_tx_id
 -- returns the original receipt and never applies stock twice.
