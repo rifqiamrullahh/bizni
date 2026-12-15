@@ -95,6 +95,9 @@ select public.create_purchase(:'tenant_id', '00000000-0000-0000-0000-0000000000a
 select tst.assert((:'created_retry'::jsonb ->> 'duplicate')::boolean = true, 'purchase creation retry is idempotent');
 
 -- Reusing an idempotency key from another branch must never disclose its order.
+-- This test needs one extra fixture branch; keep the cap change isolated to the
+-- disposable CI database so the purchase test does not depend on other tests.
+update public.plans set max_branches = greatest(max_branches, 3) where code = 'trial';
 insert into public.branches(tenant_id, code, name)
 select :'tenant_id', 'BR-SEC', 'Cabang Uji Keamanan' returning id as branch_b \gset
 insert into public.warehouses(tenant_id, branch_id, code, name)
