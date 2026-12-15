@@ -11,6 +11,11 @@ import { toSaveProductPayload, type ProductData } from "./schemas";
  * then records initial stock as ledger movements (requires inventory.manage).
  */
 export async function saveProduct(ctx: TenantContext, data: ProductData, productId?: string): Promise<{ id: string; stockApplied: number }> {
+  const withStock = data.variants.filter((v) => (v.initialStock ?? 0) > 0);
+  if (!productId && withStock.length > 0 && data.trackStock && ctx.activeBranchId && !can(ctx.permissions, "inventory.manage")) {
+    throw new HttpError(403, "forbidden", "Anda tidak memiliki izin mengisi stok awal");
+  }
+
   const supabase = await createSupabaseServerClient();
   const { data: id, error } = await supabase.rpc("save_product", { p: toSaveProductPayload(ctx.tenantId, data, productId) });
   if (error) {
@@ -20,11 +25,7 @@ export async function saveProduct(ctx: TenantContext, data: ProductData, product
   if (!id) throw new HttpError(500, "save_failed", "Gagal menyimpan produk");
 
   let stockApplied = 0;
-  const withStock = data.variants.filter((v) => (v.initialStock ?? 0) > 0);
   if (!productId && withStock.length > 0 && data.trackStock && ctx.activeBranchId) {
-    if (!can(ctx.permissions, "inventory.manage")) {
-      throw new HttpError(403, "forbidden", "Produk tersimpan, tetapi Anda tidak memiliki izin mengisi stok awal");
-    }
     const admin = createSupabaseAdminClient();
     const { data: wh } = await admin
       .from("warehouses")
