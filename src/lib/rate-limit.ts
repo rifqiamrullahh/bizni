@@ -1,4 +1,5 @@
 import { HttpError } from "@/lib/utils/http";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
 /**
  * Fixed-window rate limiter.
@@ -29,7 +30,24 @@ class MemoryStore implements RateLimitStore {
   }
 }
 
-let store: RateLimitStore = new MemoryStore();
+class SupabaseRateLimitStore implements RateLimitStore {
+  async increment(key: string, windowMs: number): Promise<{ count: number; resetAt: number }> {
+    const admin = createSupabaseAdminClient();
+    const rpc = admin.rpc as unknown as (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: Array<{ hit_count: number; reset_at: string }> | null; error: { message: string } | null }>;
+    const { data, error } = await rpc("consume_rate_limit", { p_key: key, p_window_ms: windowMs });
+    if (error) throw new Error(`Rate limiter database error: ${error.message}`);
+    const row = data?.[0];
+    if (!row) throw new Error("Rate limiter returned no counter");
+    return { count: Number(row.hit_count), resetAt: Date.parse(row.reset_at) };
+  }
+}
+
+// Tests stay isolated/in-memory. Deployed server instances share one atomic
+// Postgres counter so horizontal scaling does not multiply the configured limit.
+let store: RateLimitStore = process.env.NODE_ENV === "test" ? new MemoryStore() : new SupabaseRateLimitStore();
 
 export function setRateLimitStore(custom: RateLimitStore): void {
   store = custom;
