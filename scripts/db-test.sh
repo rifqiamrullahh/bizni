@@ -41,7 +41,7 @@ apply_migrations() {
     fi
     # The upgrade fixture intentionally starts at 0014, seeds legacy billing
     # rows, then applies 0015 before exercising all later migrations.
-    if [ "$label" = "upgrade db" ] && [[ "$name" > "20261128000014" ]]; then
+    if [ "$label" = "upgrade db" ] && [[ "$name" == 202612* ]]; then
       continue
     fi
     echo "migrate: $name${label:+ ($label)}"
