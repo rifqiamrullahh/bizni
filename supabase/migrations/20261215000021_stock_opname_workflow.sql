@@ -51,6 +51,61 @@ begin
 end;
 $$;
 
+create or replace function public.update_stock_opname_counts(
+  p_tenant uuid,
+  p_actor uuid,
+  p_opname uuid,
+  p_counts jsonb
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $
+declare
+  v_doc public.stock_opnames%rowtype;
+  v_item jsonb;
+  v_variant uuid;
+  v_quantity numeric(14,3);
+  v_count integer := 0;
+begin
+  if jsonb_typeof(p_counts) <> 'array' or jsonb_array_length(p_counts) > 5000 then
+    raise exception 'Daftar hitung stok tidak valid' using errcode = '22023';
+  end if;
+  select * into v_doc
+  from public.stock_opnames
+  where tenant_id = p_tenant and id = p_opname
+  for update;
+  if not found then
+    raise exception 'Dokumen stok opname tidak ditemukan' using errcode = 'P0002';
+  end if;
+  if v_doc.status <> 'draft' then
+    raise exception 'Stok opname tidak lagi dapat diedit' using errcode = '55000';
+  end if;
+  if not app.user_has_permission(p_actor, p_tenant, 'inventory.manage')
+     or not app.user_can_access_branch(p_actor, p_tenant, v_doc.branch_id) then
+    raise exception 'Tidak memiliki izin mengubah stok opname' using errcode = '42501';
+  end if;
+
+  for v_item in select * from jsonb_array_elements(p_counts) loop
+    v_variant := (v_item ->> 'variantId')::uuid;
+    v_quantity := (v_item ->> 'countedQty')::numeric;
+    if v_quantity is null or v_quantity < 0 or v_quantity > 1000000
+       or v_quantity <> round(v_quantity, 3) then
+      raise exception 'Jumlah hitung harus 0 sampai 1.000.000 dengan maksimal 3 desimal' using errcode = '22023';
+    end if;
+    update public.stock_opname_items
+    set counted_qty = v_quantity
+    where tenant_id = p_tenant and opname_id = p_opname and variant_id = v_variant;
+    if not found then
+      raise exception 'Varian tidak termasuk dalam dokumen opname' using errcode = '22023';
+    end if;
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end;
+$;
+
 create or replace function public.confirm_stock_opname(
   p_tenant uuid,
   p_actor uuid,
@@ -119,5 +174,7 @@ $$;
 
 revoke all on function public.create_stock_opname(uuid, uuid, uuid, uuid, text, text) from public, anon, authenticated;
 revoke all on function public.confirm_stock_opname(uuid, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.update_stock_opname_counts(uuid, uuid, uuid, jsonb) from public, anon, authenticated;
 grant execute on function public.create_stock_opname(uuid, uuid, uuid, uuid, text, text) to service_role;
 grant execute on function public.confirm_stock_opname(uuid, uuid, uuid) to service_role;
+grant execute on function public.update_stock_opname_counts(uuid, uuid, uuid, jsonb) to service_role;
