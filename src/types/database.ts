@@ -3337,13 +3337,13 @@ export type Database = {
         Args: { p: Json; };
         Returns: Json;
       };
-      consume_rate_limit: {
-        Args: { p_key: string; p_window_ms: number; };
-        Returns: { hit_count: number; reset_at: string }[];
-      };
       confirm_stock_opname: {
         Args: { p_tenant: string; p_actor: string; p_opname: string; };
         Returns: number;
+      };
+      consume_rate_limit: {
+        Args: { p_key: string; p_window_ms: number; };
+        Returns: { hit_count: number; reset_at: string }[];
       };
       create_stock_opname: {
         Args: { p_tenant: string; p_actor: string; p_branch: string; p_warehouse: string; p_code: string; p_note?: string; };
