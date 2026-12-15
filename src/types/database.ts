@@ -3333,6 +3333,10 @@ export type Database = {
         Args: { p: Json; };
         Returns: Json;
       };
+      consume_rate_limit: {
+        Args: { p_key_hash: string; p_window_ms: number; };
+        Returns: { hit_count: number; reset_at: string }[];
+      };
       create_tenant: {
         Args: { p_name: string; p_slug: string; p_business_type: string; p_branch_name: string; p_phone?: string; p_address?: string; };
         Returns: string;
