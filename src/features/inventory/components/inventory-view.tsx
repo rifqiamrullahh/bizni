@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClipboardList, History, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowRightLeft, ClipboardList, History, Search, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -99,7 +99,7 @@ export function InventoryView() {
       <CatalogNav />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <PageHeader title="Stok" description={`Stok gudang utama ${tenant.activeBranch?.name ?? ""}. Setiap perubahan tercatat di riwayat (ledger).`} />
-        {canManage ? <Button asChild variant="outline"><Link href="/inventory/opname"><ClipboardList className="mr-2 size-4" /> Stok opname</Link></Button> : null}
+        {canManage ? <div className="flex flex-wrap gap-2"><Button asChild variant="outline"><Link href="/inventory/opname"><ClipboardList className="mr-2 size-4" /> Stok opname</Link></Button><Button asChild variant="outline"><Link href="/inventory/transfers"><ArrowRightLeft className="mr-2 size-4" /> Transfer stok</Link></Button></div> : null}
       </div>
       <div className="mb-4 flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
