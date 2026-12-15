@@ -94,7 +94,7 @@ select public.create_purchase(:'tenant_id', '00000000-0000-0000-0000-0000000000a
   null, 'Retry') as created_retry \gset
 select tst.assert((:'created_retry'::jsonb ->> 'duplicate')::boolean = true, 'purchase creation retry is idempotent');
 
-do $ begin
+do $$ begin
   perform public.return_purchase(
     (select id from public.tenants where slug = 'toko-batik-a'), '00000000-0000-0000-0000-0000000000a1',
     (select id from public.purchases where po_number = 'PO-TEST-001'),
