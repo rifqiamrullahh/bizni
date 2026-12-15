@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2, Truck, Wallet, RotateCcw, PackageCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -46,6 +46,8 @@ export function PurchasingView() {
   const [payMethods, setPayMethods] = useState<Record<string, string>>({});
   const [returnQty, setReturnQty] = useState<Record<string, string>>({});
   const [returnReason, setReturnReason] = useState<Record<string, string>>({});
+  const txKeys = useRef(new Map<string, string>());
+  const txKey = (key: string) => { const current = txKeys.current.get(key); if (current) return current; const next = crypto.randomUUID(); txKeys.current.set(key, next); return next; };
 
   const options = useQuery({
     queryKey: ["purchase-options", tenant.tenantId, branchId],
@@ -65,12 +67,12 @@ export function PurchasingView() {
   const create = useMutation({
     mutationFn: () => apiFetch<{ purchase_id: string; po_number: string }>("/api/purchases", {
       method: "POST", json: {
-        clientTxId: crypto.randomUUID(), supplierId, branchId, warehouseId,
+        clientTxId: txKey("create"), supplierId, branchId, warehouseId,
         dueDate: dueDate || null, note,
         items: lines.map((line) => ({ variantId: line.variantId, quantity: Number(line.quantity), unitCost: Number(line.unitCost) })),
       },
     }),
-    onSuccess: (result) => { toast.success(`Pesanan ${result.po_number} dibuat`); setLines([{ variantId: "", quantity: "1", unitCost: "0" }]); setNote(""); setDueDate(""); invalidate(); },
+    onSuccess: (result) => { txKeys.current.delete("create"); toast.success(`Pesanan ${result.po_number} dibuat`); setLines([{ variantId: "", quantity: "1", unitCost: "0" }]); setNote(""); setDueDate(""); invalidate(); },
     onError: (error: Error) => toast.error(error.message),
   });
   const addSupplier = useMutation({
@@ -80,22 +82,22 @@ export function PurchasingView() {
   });
   const receive = useMutation({
     mutationFn: ({ purchase, item, quantity }: { purchase: Purchase; item: PurchaseItem; quantity: number }) =>
-      apiFetch(`/api/purchases/${purchase.id}/receive`, { method: "POST", json: { clientTxId: crypto.randomUUID(), items: [{ purchaseItemId: item.id, quantity }], note: "Penerimaan melalui aplikasi" } }),
-    onSuccess: () => { toast.success("Penerimaan barang dicatat dan stok diperbarui"); invalidate(); },
+      apiFetch(`/api/purchases/${purchase.id}/receive`, { method: "POST", json: { clientTxId: txKey(`receive:${purchase.id}:${item.id}`), items: [{ purchaseItemId: item.id, quantity }], note: "Penerimaan melalui aplikasi" } }),
+    onSuccess: (_result, variables) => { txKeys.current.delete(`receive:${variables.purchase.id}:${variables.item.id}`); toast.success("Penerimaan barang dicatat dan stok diperbarui"); invalidate(); },
     onError: (error: Error) => toast.error(error.message),
   });
   const pay = useMutation({
     mutationFn: ({ purchase }: { purchase: Purchase }) => apiFetch(`/api/purchases/${purchase.id}/payments`, {
-      method: "POST", json: { clientTxId: crypto.randomUUID(), paymentMethodId: payMethods[purchase.id], amount: Number(payAmounts[purchase.id]), reference: null },
+      method: "POST", json: { clientTxId: txKey(`pay:${purchase.id}`), paymentMethodId: payMethods[purchase.id], amount: Number(payAmounts[purchase.id]), reference: null },
     }),
-    onSuccess: () => { toast.success("Pembayaran supplier dicatat"); invalidate(); },
+    onSuccess: (_result, variables) => { txKeys.current.delete(`pay:${variables.purchase.id}`); toast.success("Pembayaran supplier dicatat"); invalidate(); },
     onError: (error: Error) => toast.error(error.message),
   });
   const returnGoods = useMutation({
     mutationFn: ({ purchase, item }: { purchase: Purchase; item: PurchaseItem }) => apiFetch(`/api/purchases/${purchase.id}/returns`, {
-      method: "POST", json: { clientTxId: crypto.randomUUID(), reason: returnReason[item.id] ?? "", items: [{ purchaseItemId: item.id, quantity: Number(returnQty[item.id])] } },
+      method: "POST", json: { clientTxId: txKey(`return:${purchase.id}:${item.id}`), reason: returnReason[item.id] ?? "", items: [{ purchaseItemId: item.id, quantity: Number(returnQty[item.id])] } },
     }),
-    onSuccess: () => { toast.success("Retur supplier dicatat dan stok dikurangi"); invalidate(); },
+    onSuccess: (_result, variables) => { txKeys.current.delete(`return:${variables.purchase.id}:${variables.item.id}`); toast.success("Retur supplier dicatat dan stok dikurangi"); invalidate(); },
     onError: (error: Error) => toast.error(error.message),
   });
 
