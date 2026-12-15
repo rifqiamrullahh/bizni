@@ -183,6 +183,15 @@ using (
 );
 
 -- Held carts are explicitly documented as per-cashier carts.
+drop policy if exists held_sales_select on public.held_sales;
+create policy held_sales_select on public.held_sales
+for select to authenticated
+using (
+  app.has_permission(tenant_id, 'pos.access')
+  and app.can_access_branch(tenant_id, branch_id)
+  and (cashier_id = auth.uid() or app.has_permission(tenant_id, 'cash.manage'))
+);
+
 drop policy if exists held_sales_delete on public.held_sales;
 create policy held_sales_delete on public.held_sales
 for delete to authenticated
