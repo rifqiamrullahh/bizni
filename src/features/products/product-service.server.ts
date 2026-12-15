@@ -14,7 +14,7 @@ export async function saveProduct(ctx: TenantContext, data: ProductData, product
   const supabase = await createSupabaseServerClient();
   const { data: id, error } = await supabase.rpc("save_product_with_initial_stock", {
     p_product: toSaveProductPayload(ctx.tenantId, data, productId),
-    p_branch: ctx.activeBranchId,
+    ...(ctx.activeBranchId ? { p_branch: ctx.activeBranchId } : {}),
     p_initial_stock: initialStock,
   });
   if (error) {
