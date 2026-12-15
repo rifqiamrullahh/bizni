@@ -271,7 +271,8 @@ Perubahan berikut telah dibuat pada branch `fix/security-p0-remediation` dan Pul
 
 ### Batas status
 
-- CI pada commit `c2a78d7` telah lulus lint, typecheck, unit test, migrasi/integration tests, generated DB types, dan build.
-- Setelah itu masih ada perubahan tambahan untuk pembatasan notifikasi dan regression test RLS cabang; hasil CI untuk HEAD terbaru harus menjadi penentu akhir.
+- CI pada HEAD `78c35c6` telah lulus lint, typecheck, unit test, migrasi/RLS integration tests, generated DB types, dan production build (dua workflow run sukses).
+- Regression test tambahan membuktikan kasir hanya dapat membaca saldo stok cabang yang ditugaskan, sekaligus tetap dapat melihat stok pada POS tanpa permission inventory.view.
+- Pull Request #2 siap ditinjau, tetapi belum digabung ke `main`.
 - Migrasi SQL belum diterapkan ke database produksi.
 - A-07, A-08, A-10, A-12, dan A-13 tetap menjadi pekerjaan fitur yang belum selesai. Jangan menyatakan Bizni siap operasional penuh sebelum lima area tersebut diselesaikan dan diuji.
