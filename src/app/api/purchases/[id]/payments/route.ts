@@ -17,7 +17,7 @@ export const POST = apiHandler(async (request: Request, context: { params: Promi
   assertBranchAccess(ctx, purchase.branch_id);
   const { data, error } = await admin.rpc("pay_purchase", {
     p_tenant: ctx.tenantId, p_actor: ctx.user.id, p_purchase_id: id, p_client_tx_id: input.clientTxId,
-    p_payment_method_id: input.paymentMethodId, p_amount: input.amount, p_reference: input.reference ?? null,
+    p_payment_method_id: input.paymentMethodId, p_amount: input.amount, p_reference: input.reference ?? undefined,
   });
   if (error) throw mapDatabaseError(error);
   const duplicate = typeof data === "object" && data !== null && "duplicate" in data && data.duplicate === true;
