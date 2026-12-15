@@ -49,7 +49,7 @@ export async function submitSale(
   await db.outbox.update(params.payload.clientTxId, { status: "syncing" });
   const response = await submit(params.tenantId, { ...params.payload, source: "online" });
   if (response.ok && response.result) {
-    await db.outbox.update(params.payload.clientTxId, { status: "synced", syncedAt: Date.now(), result: response.result, attempts: 1 });
+    await db.outbox.update(params.payload.clientTxId, { status: "synced", syncedAt: Date.now(), syncStartedAt: null, result: response.result, attempts: 1 });
     return { kind: "online", result: response.result };
   }
   const failure = classifyFailure(response.status, response.errorCode);
@@ -58,6 +58,7 @@ export async function submitSale(
     // refused it. Keep it queued (never delete) so renewal can flush it.
     await db.outbox.update(params.payload.clientTxId, {
       status: "pending",
+      syncStartedAt: null,
       payload: offlinePayload,
       attempts: 1,
       nextAttemptAt: Date.now(),
@@ -73,6 +74,7 @@ export async function submitSale(
   // clientTxId is safe either way.
   await db.outbox.update(params.payload.clientTxId, {
     status: "pending",
+    syncStartedAt: null,
     payload: offlinePayload,
     attempts: 1,
     nextAttemptAt: Date.now() + nextRetryDelay(1),
