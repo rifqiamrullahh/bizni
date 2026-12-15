@@ -195,5 +195,43 @@ begin
 exception when insufficient_privilege then null;
 end $;
 
+-- Product and initial stock are one transaction: invalid initial stock
+-- must roll back the product and its variants as well.
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+do $
+begin
+  perform public.save_product_with_initial_stock(
+    jsonb_build_object(
+      'tenant_id', (select id from public.tenants where slug = 'toko-batik-a'),
+      'id', null,
+      'name', 'Atomic Initial Stock Failure',
+      'track_stock', true,
+      'status', 'active',
+      'variants', jsonb_build_array(jsonb_build_object(
+        'id', null,
+        'sku', 'ATOMIC-FAIL-001',
+        'name', '',
+        'cost_price', 100,
+        'sell_price', 200,
+        'wholesale_price', null,
+        'wholesale_min_qty', null,
+        'member_price', null,
+        'min_stock', 0,
+        'barcode', null,
+        'barcode_format', 'CODE128',
+        'status', 'active'
+      ))
+    ),
+    (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'PST'),
+    jsonb_build_array(jsonb_build_object('sku', 'SKU-DOES-NOT-EXIST', 'quantity', 1))
+  );
+  raise exception 'expected invalid initial stock failure';
+exception when sqlstate '22023' then null;
+end $;
+select tst.assert(
+  (select count(*) = 0 from public.products where name = 'Atomic Initial Stock Failure'),
+  'failed initial stock rolls back product creation'
+);
+
 reset role;
 \echo '  audit hardening OK'
