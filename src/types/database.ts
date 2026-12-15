@@ -2,7 +2,7 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type Database = {
-  __InternalSupabase: { PostgrestVersion: "12" };
+  __InternalSupabase: { PostgrestVersion: "17.1" };
   public: {
     Tables: {
       audit_logs: {
