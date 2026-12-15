@@ -313,3 +313,88 @@ select tst.assert((select deleted_at is not null from public.products where id =
 select tst.assert((select count(*) = 0 from public.v_pos_catalog where product_id = :'kaos'), 'hidden from POS');
 select tst.login(null);
 \echo '  product flows OK'
+
+
+-- P0 regression: offline cashier discount above policy must be flagged.
+select tst.login(null);
+set role service_role;
+select public.commit_sale(jsonb_build_object(
+  'tenant_id', :'tenant_a',
+  'user_id', '00000000-0000-0000-0000-0000000000a2',
+  'branch_id', :'branch_a',
+  'client_tx_id', gen_random_uuid(),
+  'source', 'offline',
+  'device_id', 'device-discount-test',
+  'items', jsonb_build_array(jsonb_build_object(
+    'variant_id', '20000000-0000-0000-0000-000000000001',
+    'quantity', 1,
+    'unit_price', 250000,
+    'line_subtotal', 250000,
+    'discount_amount', 50000,
+    'discount_kind', 'percent',
+    'discount_value', 2000,
+    'line_total', 200000
+  )),
+  'subtotal', 250000,
+  'item_discount_total', 50000,
+  'transaction_discount', 0,
+  'taxable_amount', 200000,
+  'tax_rate_bp', 0,
+  'tax_inclusive', false,
+  'tax_amount', 0,
+  'shipping_fee', 0,
+  'grand_total', 200000,
+  'due_amount', 0,
+  'change_amount', 0,
+  'payments', jsonb_build_array(jsonb_build_object(
+    'payment_method_id', :'pm_qris_a',
+    'type', 'qris',
+    'amount', 200000,
+    'tendered', 200000
+  ))
+)) as offline_discount_result \gset
+select tst.assert(
+  (select needs_review and review_reason like '%Diskon offline melebihi batas kasir%'
+   from public.sales where client_tx_id = (:'offline_discount_result'::jsonb ->> 'sale_id')::uuid),
+  'offline cashier discount over limit is persisted as needs_review'
+);
+
+-- The same over-limit discount must be rejected for an online cashier sale.
+do $$ begin
+  perform public.commit_sale(jsonb_build_object(
+    'tenant_id', current_setting('t.a')::uuid,
+    'user_id', '00000000-0000-0000-0000-0000000000a2',
+    'branch_id', (select id from public.branches b where b.tenant_id = current_setting('t.a')::uuid),
+    'client_tx_id', gen_random_uuid(),
+    'source', 'online',
+    'items', jsonb_build_array(jsonb_build_object(
+      'variant_id', '20000000-0000-0000-0000-000000000001',
+      'quantity', 1,
+      'unit_price', 250000,
+      'line_subtotal', 250000,
+      'discount_amount', 50000,
+      'line_total', 200000
+    )),
+    'subtotal', 250000,
+    'item_discount_total', 50000,
+    'transaction_discount', 0,
+    'taxable_amount', 200000,
+    'tax_rate_bp', 0,
+    'tax_inclusive', false,
+    'tax_amount', 0,
+    'shipping_fee', 0,
+    'grand_total', 200000,
+    'due_amount', 0,
+    'change_amount', 0,
+    'payments', jsonb_build_array(jsonb_build_object(
+      'payment_method_id', (select id from public.payment_methods where tenant_id = current_setting('t.a')::uuid and type = 'qris'),
+      'type', 'qris',
+      'amount', 200000,
+      'tendered', 200000
+    ))
+  ));
+  raise exception 'expected cashier discount rejection';
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+\echo '  P0 discount policy OK'
