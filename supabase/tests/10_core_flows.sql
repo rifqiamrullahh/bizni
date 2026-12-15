@@ -467,3 +467,28 @@ set tax_enabled = false, tax_rate_bp = 0, tax_inclusive = false
 where tenant_id = :'tenant_a';
 reset role;
 \echo '  tax database validation OK'
+
+
+-- P1 regression: product and initial stock are committed atomically.
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+select public.save_product_with_initial_stock(jsonb_build_object(
+  'tenant_id', :'tenant_a',
+  'branch_id', :'branch_a',
+  'name', 'Produk Stok Atomik',
+  'track_stock', true,
+  'variants', jsonb_build_array(jsonb_build_object(
+    'sku', 'ATOMIK-1',
+    'name', 'Satu',
+    'cost_price', 10000,
+    'sell_price', 20000,
+    'initial_stock', 7
+  ))
+)) as atomic_product_id \gset
+select tst.assert(
+  (select sb.quantity = 7
+   from public.stock_balances sb
+   join public.product_variants pv on pv.id = sb.variant_id and pv.tenant_id = sb.tenant_id
+   where pv.product_id = :'atomic_product_id'),
+  'atomic product creation applies initial stock in same transaction'
+);
+\echo '  atomic product + initial stock OK'
