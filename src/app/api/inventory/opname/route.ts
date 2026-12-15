@@ -24,7 +24,7 @@ export const POST = apiHandler(async (request: Request) => {
   const code = `OPN-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${randomUUID().slice(0, 8).toUpperCase()}`;
   const { data, error } = await admin.rpc("create_stock_opname", {
     p_tenant: ctx.tenantId, p_actor: ctx.user.id, p_branch: input.branchId,
-    p_warehouse: warehouse.id, p_code: code, p_note: input.note ?? null,
+    p_warehouse: warehouse.id, p_code: code, ...(input.note ? { p_note: input.note } : {}),
   });
   if (error) throw mapDatabaseError(error);
   return NextResponse.json({ data: { id: data, code } }, { status: 201 });
