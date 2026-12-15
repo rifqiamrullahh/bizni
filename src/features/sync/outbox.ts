@@ -54,6 +54,7 @@ export async function enqueueSale(
     lastError: null,
     createdAt: now,
     syncedAt: null,
+    syncStartedAt: null,
     result: null,
     summary,
   };
@@ -83,17 +84,26 @@ export function flushOutbox(db: BizniDB, submit: SaleSubmitter, now: () => numbe
   if (flushing) return flushing;
   const run = async (): Promise<FlushReport> => {
     const report: FlushReport = { synced: 0, failed: 0, retried: 0, blocked: 0, authRequired: false };
-    // Recover entries stuck in "syncing" (tab closed mid-request)
-    await db.outbox.where("status").equals("syncing").modify({ status: "pending" });
+    // Recover only expired claims. A fresh "syncing" entry may belong to another tab.
+    const staleBefore = now() - 60_000;
+    await db.outbox.where("status").equals("syncing").filter((e) => !e.syncStartedAt || e.syncStartedAt <= staleBefore)
+      .modify({ status: "pending", syncStartedAt: null });
     const due = (await db.outbox.where("status").equals("pending").toArray())
       .filter((e) => e.nextAttemptAt <= now())
       .sort((a, b) => a.createdAt - b.createdAt);
 
     for (const entry of due) {
-      await db.outbox.update(entry.id, { status: "syncing" });
-      const response = await submit(entry.tenantId, entry.payload);
+      // IndexedDB read+write transaction is the cross-tab fallback lock.
+      const claimed = await db.transaction("rw", db.outbox, async () => {
+        const current = await db.outbox.get(entry.id);
+        if (!current || current.status !== "pending" || current.nextAttemptAt > now()) return null;
+        await db.outbox.update(entry.id, { status: "syncing", syncStartedAt: now() });
+        return current;
+      });
+      if (!claimed) continue;
+      const response = await submit(claimed.tenantId, claimed.payload);
       if (response.ok && response.result) {
-        await db.outbox.update(entry.id, { status: "synced", syncedAt: now(), result: response.result, lastError: null, attempts: entry.attempts + 1 });
+        await db.outbox.update(entry.id, { status: "synced", syncedAt: now(), syncStartedAt: null, result: response.result, lastError: null, attempts: claimed.attempts + 1 });
         report.synced++;
         continue;
       }
@@ -103,7 +113,8 @@ export function flushOutbox(db: BizniDB, submit: SaleSubmitter, now: () => numbe
         // stays pending so a later mount/reconnect flushes it after renewal.
         await db.outbox.update(entry.id, {
           status: "pending",
-          attempts: entry.attempts + 1,
+          syncStartedAt: null,
+          attempts: claimed.attempts + 1,
           nextAttemptAt: now(),
           lastError: response.errorMessage ?? "Langganan tidak aktif",
         });
@@ -111,13 +122,14 @@ export function flushOutbox(db: BizniDB, submit: SaleSubmitter, now: () => numbe
         break;
       }
       if (kind === "permanent") {
-        await db.outbox.update(entry.id, { status: "failed", lastError: response.errorMessage ?? "Ditolak server", attempts: entry.attempts + 1 });
+        await db.outbox.update(entry.id, { status: "failed", syncStartedAt: null, lastError: response.errorMessage ?? "Ditolak server", attempts: claimed.attempts + 1 });
         report.failed++;
         continue;
       }
-      const attempts = entry.attempts + 1;
+      const attempts = claimed.attempts + 1;
       await db.outbox.update(entry.id, {
         status: "pending",
+        syncStartedAt: null,
         attempts,
         nextAttemptAt: now() + nextRetryDelay(attempts),
         lastError: response.errorMessage ?? "Gagal terhubung",
@@ -146,7 +158,7 @@ export function flushOutbox(db: BizniDB, submit: SaleSubmitter, now: () => numbe
 
 /** Re-queue a failed entry after the user corrected the cause. */
 export async function retryFailed(db: BizniDB, id: string): Promise<void> {
-  await db.outbox.update(id, { status: "pending", nextAttemptAt: Date.now(), lastError: null });
+  await db.outbox.update(id, { status: "pending", syncStartedAt: null, nextAttemptAt: Date.now(), lastError: null });
 }
 
 /** Remove synced entries older than N days to keep storage small. */
