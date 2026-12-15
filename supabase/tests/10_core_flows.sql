@@ -546,7 +546,7 @@ reset role;
 
 -- P0 regression: stock balances are visible to POS only in assigned branches.
 select tst.login(null);
-set role service_role;
+set role postgres;
 update public.subscriptions
 set plan_id = (select id from public.plans where code = 'pro')
 where tenant_id = :'tenant_a';
