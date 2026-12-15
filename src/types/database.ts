@@ -3346,7 +3346,7 @@ export type Database = {
         Returns: number;
       };
       create_stock_opname: {
-        Args: { p_tenant: string; p_actor: string; p_branch: string; p_warehouse: string; p_code: string; p_note?: string | null; };
+        Args: { p_tenant: string; p_actor: string; p_branch: string; p_warehouse: string; p_code: string; p_note?: string; };
         Returns: string;
       };
       create_stock_transfer: {
