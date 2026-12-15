@@ -1,0 +1,123 @@
+-- =====================================================================
+-- Bizni — 0021 Stock opname workflow
+-- Snapshot creation and confirmation are server-validated and atomic.
+-- =====================================================================
+
+create or replace function public.create_stock_opname(
+  p_tenant uuid,
+  p_actor uuid,
+  p_branch uuid,
+  p_warehouse uuid,
+  p_code text,
+  p_note text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_opname uuid;
+begin
+  if p_code is null or char_length(trim(p_code)) not between 1 and 40 then
+    raise exception 'Kode stok opname tidak valid' using errcode = '22023';
+  end if;
+  if not app.user_has_permission(p_actor, p_tenant, 'inventory.manage')
+     or not app.user_can_access_branch(p_actor, p_tenant, p_branch) then
+    raise exception 'Tidak memiliki izin membuat stok opname' using errcode = '42501';
+  end if;
+  if not exists (
+    select 1 from public.warehouses
+    where tenant_id = p_tenant and id = p_warehouse and branch_id = p_branch and status = 'active'
+  ) then
+    raise exception 'Gudang tidak ditemukan pada cabang ini' using errcode = '22023';
+  end if;
+
+  insert into public.stock_opnames (tenant_id, branch_id, warehouse_id, code, note, created_by)
+  values (p_tenant, p_branch, p_warehouse, trim(p_code), nullif(trim(p_note), ''), p_actor)
+  returning id into v_opname;
+
+  insert into public.stock_opname_items (tenant_id, opname_id, variant_id, system_qty, counted_qty)
+  select p_tenant, v_opname, pv.id,
+         coalesce(sb.quantity, 0), coalesce(sb.quantity, 0)
+  from public.product_variants pv
+  join public.products p on p.tenant_id = pv.tenant_id and p.id = pv.product_id
+  left join public.stock_balances sb
+    on sb.tenant_id = p_tenant and sb.warehouse_id = p_warehouse and sb.variant_id = pv.id
+  where pv.tenant_id = p_tenant and pv.deleted_at is null
+    and p.deleted_at is null and p.track_stock and p.status = 'active';
+
+  return v_opname;
+end;
+$$;
+
+create or replace function public.confirm_stock_opname(
+  p_tenant uuid,
+  p_actor uuid,
+  p_opname uuid
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_doc public.stock_opnames%rowtype;
+  v_item record;
+  v_cost bigint;
+  v_count integer := 0;
+begin
+  select * into v_doc
+  from public.stock_opnames
+  where tenant_id = p_tenant and id = p_opname
+  for update;
+
+  if not found then
+    raise exception 'Dokumen stok opname tidak ditemukan' using errcode = 'P0002';
+  end if;
+  if v_doc.status <> 'draft' then
+    raise exception 'Stok opname sudah diproses' using errcode = '55000';
+  end if;
+  if not app.user_has_permission(p_actor, p_tenant, 'inventory.manage')
+     or not app.user_can_access_branch(p_actor, p_tenant, v_doc.branch_id) then
+    raise exception 'Tidak memiliki izin mengonfirmasi stok opname' using errcode = '42501';
+  end if;
+
+  for v_item in
+    select oi.variant_id, oi.difference
+    from public.stock_opname_items oi
+    where oi.tenant_id = p_tenant and oi.opname_id = p_opname
+    order by oi.variant_id
+  loop
+    if v_item.difference <> 0 then
+      select cost_price into v_cost
+      from public.product_variants
+      where tenant_id = p_tenant and id = v_item.variant_id and deleted_at is null;
+      if not found then
+        raise exception 'Varian produk pada opname sudah tidak tersedia' using errcode = '22023';
+      end if;
+
+      insert into public.stock_movements (
+        tenant_id, branch_id, warehouse_id, variant_id, movement_type,
+        quantity, unit_cost, reference_type, reference_id, note, created_by
+      ) values (
+        p_tenant, v_doc.branch_id, v_doc.warehouse_id, v_item.variant_id, 'opname',
+        v_item.difference, v_cost, 'opname', p_opname,
+        left(coalesce(v_doc.note, 'Stok opname ' || v_doc.code), 300), p_actor
+      );
+      v_count := v_count + 1;
+    end if;
+  end loop;
+
+  update public.stock_opnames
+  set status = 'completed', confirmed_by = p_actor, confirmed_at = now()
+  where tenant_id = p_tenant and id = p_opname;
+
+  return v_count;
+end;
+$$;
+
+revoke all on function public.create_stock_opname(uuid, uuid, uuid, uuid, text, text) from public, anon, authenticated;
+revoke all on function public.confirm_stock_opname(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.create_stock_opname(uuid, uuid, uuid, uuid, text, text) to service_role;
+grant execute on function public.confirm_stock_opname(uuid, uuid, uuid) to service_role;
