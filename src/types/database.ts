@@ -983,27 +983,6 @@ export type Database = {
           },
         ];
       };
-      rate_limit_buckets: {
-        Row: {
-          key: string;
-          window_started_at: string;
-          hit_count: number;
-          updated_at: string;
-        };
-        Insert: {
-          key: string;
-          window_started_at: string;
-          hit_count: number;
-          updated_at?: string;
-        };
-        Update: {
-          key?: string;
-          window_started_at?: string;
-          hit_count?: number;
-          updated_at?: string;
-        };
-        Relationships: [];
-      };
       products: {
         Row: {
           id: string;
@@ -1453,6 +1432,27 @@ export type Database = {
             referencedColumns: ["tenant_id", "id"]
           },
         ];
+      };
+      rate_limit_buckets: {
+        Row: {
+          key: string;
+          window_started_at: string;
+          hit_count: number;
+          updated_at: string;
+        };
+        Insert: {
+          key: string;
+          window_started_at: string;
+          hit_count: number;
+          updated_at?: string;
+        };
+        Update: {
+          key?: string;
+          window_started_at?: string;
+          hit_count?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
       };
       receipt_templates: {
         Row: {
