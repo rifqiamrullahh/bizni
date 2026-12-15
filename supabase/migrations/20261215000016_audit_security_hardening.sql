@@ -226,8 +226,8 @@ grant update (read_at) on public.notifications to authenticated;
 -- Do not expose arbitrary-user permission/branch lookup helpers as an
 -- authenticated oracle. RLS-facing wrappers continue to use auth.uid().
 -- ---------------------------------------------------------------------
-revoke execute on function app.user_has_permission(uuid, uuid, text) from authenticated;
-revoke execute on function app.user_can_access_branch(uuid, uuid, uuid) from authenticated;
+revoke execute on function app.user_has_permission(uuid, uuid, text) from public, anon, authenticated;
+revoke execute on function app.user_can_access_branch(uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function app.has_permission(uuid, text) to authenticated;
 grant execute on function app.can_access_branch(uuid, uuid) to authenticated;
 grant execute on function app.is_tenant_member(uuid) to authenticated;
