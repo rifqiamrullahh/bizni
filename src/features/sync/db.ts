@@ -128,11 +128,13 @@ export async function setMeta(db: BizniDB, key: string, value: string | number):
 
 /** Stable per-device id used for sync bookkeeping and temp invoice numbers. */
 export async function getDeviceId(db: BizniDB): Promise<string> {
-  const existing = await getMeta(db, "deviceId");
-  if (typeof existing === "string") return existing;
-  const id = `dev-${crypto.randomUUID()}`;
-  await setMeta(db, "deviceId", id);
-  return id;
+  return db.transaction("rw", db.meta, async () => {
+    const existing = await db.meta.get("deviceId");
+    if (typeof existing?.value === "string") return existing.value;
+    const id = `dev-${crypto.randomUUID()}`;
+    await db.meta.put({ key: "deviceId", value: id });
+    return id;
+  });
 }
 
 /** Wipes all local business data (logout / tenant switch). */
