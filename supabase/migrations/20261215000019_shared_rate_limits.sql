@@ -9,6 +9,7 @@ create table public.rate_limit_buckets (
   updated_at timestamptz not null default now()
 );
 
+alter table public.rate_limit_buckets enable row level security;
 revoke all on public.rate_limit_buckets from public, anon, authenticated;
 grant select, insert, update, delete on public.rate_limit_buckets to service_role;
 
