@@ -42,6 +42,7 @@ export function PurchasingView() {
   const [note, setNote] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [newSupplier, setNewSupplier] = useState("");
+  const [receiveQty, setReceiveQty] = useState<Record<string, string>>({});
   const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
   const [payMethods, setPayMethods] = useState<Record<string, string>>({});
   const [returnQty, setReturnQty] = useState<Record<string, string>>({});
@@ -168,7 +169,7 @@ export function PurchasingView() {
                 const remaining = Number(item.quantity) - Number(item.received_quantity);
                 return <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                   <span className="min-w-0 flex-1">{variantOptions.find((v) => v.id === item.variant_id)?.name ?? item.variant_id.slice(0, 8)} · diterima {item.received_quantity}/{item.quantity}</span>
-                  {canManage && remaining > 0 && purchase.status !== "canceled" ? <Button size="sm" variant="outline" disabled={receive.isPending} onClick={() => receive.mutate({ purchase, item, quantity: remaining })}><PackageCheck className="size-4" /> Terima sisa</Button> : null}
+                  {canManage && remaining > 0 && purchase.status !== "canceled" ? <div className="flex items-center gap-1"><Input className="h-8 w-20" inputMode="decimal" placeholder={String(remaining)} value={receiveQty[item.id] ?? ""} onChange={(e) => setReceiveQty((old) => ({ ...old, [item.id]: e.target.value }))} /><Button size="sm" variant="outline" disabled={receive.isPending || Number(receiveQty[item.id] || remaining) <= 0 || Number(receiveQty[item.id] || remaining) > remaining} onClick={() => receive.mutate({ purchase, item, quantity: Number(receiveQty[item.id] || remaining) })}><PackageCheck className="size-4" /> Terima</Button></div> : null}
                   {canManage && item.received_quantity > 0 && purchase.status !== "canceled" ? <div className="flex flex-wrap items-center gap-1">
                     <Input className="h-8 w-20" inputMode="decimal" placeholder="Qty" value={returnQty[item.id] ?? ""} onChange={(e) => setReturnQty((old) => ({ ...old, [item.id]: e.target.value }))} />
                     <Input className="h-8 w-32" placeholder="Alasan retur" value={returnReason[item.id] ?? ""} onChange={(e) => setReturnReason((old) => ({ ...old, [item.id]: e.target.value }))} />
