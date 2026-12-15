@@ -44,8 +44,18 @@ alter table public.purchase_returns add constraint uq_purchase_returns_client_tx
 
 alter table public.purchase_receipts enable row level security;
 alter table public.purchase_receipt_items enable row level security;
-select app.create_member_read_policy('purchase_receipts', 'purchases.view');
-select app.create_member_read_policy('purchase_receipt_items', 'purchases.view');
+create policy purchase_receipts_select on public.purchase_receipts for select to authenticated
+  using (app.has_permission(tenant_id, 'purchases.view') and exists (
+    select 1 from public.purchases p where p.tenant_id = purchase_receipts.tenant_id
+      and p.id = purchase_receipts.purchase_id and app.can_access_branch(p.tenant_id, p.branch_id)
+  ));
+create policy purchase_receipt_items_select on public.purchase_receipt_items for select to authenticated
+  using (app.has_permission(tenant_id, 'purchases.view') and exists (
+    select 1 from public.purchase_receipts r join public.purchases p
+      on p.tenant_id = r.tenant_id and p.id = r.purchase_id
+    where r.tenant_id = purchase_receipt_items.tenant_id and r.id = purchase_receipt_items.receipt_id
+      and app.can_access_branch(p.tenant_id, p.branch_id)
+  ));
 
 -- Receive all/part of an order in one transaction. Repeated client_tx_id
 -- returns the original receipt and never applies stock twice.
@@ -69,7 +79,7 @@ declare
   v_complete boolean;
   v_count integer := 0;
 begin
-  if p_client_tx_id is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+  if p_client_tx_id is null or coalesce(jsonb_typeof(p_items), '') <> 'array' or jsonb_array_length(p_items) = 0 then
     raise exception 'Kunci transaksi dan daftar barang wajib diisi' using errcode = '22023';
   end if;
 
@@ -105,7 +115,7 @@ begin
       raise exception 'Item pembelian tidak valid' using errcode = '22023';
     end if;
     v_qty := (v_item ->> 'quantity')::numeric;
-    if v_qty <= 0 or v_qty > 1000000 then
+    if v_qty is null or v_qty <= 0 or v_qty > 1000000 then
       raise exception 'Kuantitas penerimaan tidak valid' using errcode = '22023';
     end if;
     select * into v_pi from public.purchase_items
