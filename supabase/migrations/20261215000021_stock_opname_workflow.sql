@@ -61,7 +61,7 @@ returns integer
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 declare
   v_doc public.stock_opnames%rowtype;
   v_item jsonb;
@@ -107,7 +107,7 @@ begin
   end loop;
   return v_count;
 end;
-$;
+$$;
 
 create or replace function public.confirm_stock_opname(
   p_tenant uuid,
