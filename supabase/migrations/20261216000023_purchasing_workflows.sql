@@ -170,6 +170,9 @@ begin
   select * into v_existing from public.purchases
     where tenant_id = p_tenant and client_tx_id = p_client_tx_id;
   if found then
+    if v_existing.branch_id <> p_branch_id then
+      raise exception 'Kunci transaksi sudah digunakan di cabang lain' using errcode = '23505';
+    end if;
     return jsonb_build_object('purchase_id', v_existing.id, 'po_number', v_existing.po_number, 'duplicate', true);
   end if;
   select * into v_supplier from public.suppliers
@@ -205,11 +208,23 @@ begin
     v_subtotal := v_subtotal + v_line;
   end loop;
 
-  insert into public.purchases(id, tenant_id, supplier_id, branch_id, warehouse_id,
-    po_number, status, due_date, subtotal, grand_total, created_by, client_tx_id, note)
-  values(v_purchase_id, p_tenant, p_supplier_id, p_branch_id, p_warehouse_id,
-    v_po, 'ordered', p_due_date, v_subtotal, v_subtotal, p_actor, p_client_tx_id,
-    left(nullif(trim(p_note), ''), 500));
+  begin
+    insert into public.purchases(id, tenant_id, supplier_id, branch_id, warehouse_id,
+      po_number, status, due_date, subtotal, grand_total, created_by, client_tx_id, note)
+    values(v_purchase_id, p_tenant, p_supplier_id, p_branch_id, p_warehouse_id,
+      v_po, 'ordered', p_due_date, v_subtotal, v_subtotal, p_actor, p_client_tx_id,
+      left(nullif(trim(p_note), ''), 500));
+  exception when unique_violation then
+    -- Concurrent retry: return the already committed order, but never disclose
+    -- a purchase from another branch in the same tenant.
+    select * into v_existing from public.purchases
+      where tenant_id = p_tenant and client_tx_id = p_client_tx_id;
+    if not found then raise; end if;
+    if v_existing.branch_id <> p_branch_id then
+      raise exception 'Kunci transaksi sudah digunakan di cabang lain' using errcode = '23505';
+    end if;
+    return jsonb_build_object('purchase_id', v_existing.id, 'po_number', v_existing.po_number, 'duplicate', true);
+  end;
 
   for v_item in select value from jsonb_array_elements(p_items) loop
     v_qty := (v_item ->> 'quantity')::numeric;
