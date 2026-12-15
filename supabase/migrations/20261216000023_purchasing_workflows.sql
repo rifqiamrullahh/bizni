@@ -31,6 +31,13 @@ create table public.purchase_receipt_items (
   foreign key (tenant_id, purchase_item_id) references public.purchase_items(tenant_id, id)
 );
 
+-- Track supplier credit created by returns, so payable balances remain correct
+-- even when the supplier is paid before goods are returned.
+alter table public.purchases
+  add column returned_amount bigint not null default 0 check (returned_amount >= 0 and returned_amount <= grand_total),
+  add column supplier_credit_amount bigint generated always as (greatest(paid_amount + returned_amount - grand_total, 0)) stored,
+  add column balance bigint generated always as (greatest(grand_total - paid_amount - returned_amount, 0)) stored;
+
 -- Add idempotency keys to append-only payment and return ledgers.
 alter table public.purchase_payments add column client_tx_id uuid;
 update public.purchase_payments set client_tx_id = gen_random_uuid() where client_tx_id is null;
@@ -204,7 +211,7 @@ begin
   if not found or v_method.type = 'credit' then
     raise exception 'Metode pembayaran supplier tidak valid' using errcode = '22023';
   end if;
-  if v_purchase.paid_amount + p_amount > v_purchase.grand_total then
+  if v_purchase.paid_amount + p_amount + v_purchase.returned_amount > v_purchase.grand_total then
     raise exception 'Pembayaran melebihi sisa tagihan supplier' using errcode = '22023';
   end if;
 
@@ -220,7 +227,7 @@ begin
   where tenant_id = p_tenant and id = p_purchase_id;
 
   return jsonb_build_object('payment_id', v_payment_id, 'duplicate', false, 'paid_amount', v_paid,
-    'balance', v_purchase.grand_total - v_paid);
+    'balance', greatest(v_purchase.grand_total - v_paid - v_purchase.returned_amount, 0));
 end;
 $$;
 
