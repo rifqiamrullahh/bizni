@@ -1218,6 +1218,7 @@ export type Database = {
           variant_id: string;
           quantity: number;
           amount: number;
+          purchase_id: string;
         };
         Insert: {
           id?: string;
@@ -1227,6 +1228,7 @@ export type Database = {
           variant_id: string;
           quantity: number;
           amount: number;
+          purchase_id: string;
         };
         Update: {
           id?: string;
@@ -1236,8 +1238,23 @@ export type Database = {
           variant_id?: string;
           quantity?: number;
           amount?: number;
+          purchase_id?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "purchase_return_items_parent_purchase_fk"
+            columns: ["tenant_id", "purchase_return_id", "purchase_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_returns"
+            referencedColumns: ["tenant_id", "id", "purchase_id"]
+          },
+          {
+            foreignKeyName: "purchase_return_items_purchase_item_scope_fk"
+            columns: ["tenant_id", "purchase_item_id", "purchase_id", "variant_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_items"
+            referencedColumns: ["tenant_id", "id", "purchase_id", "variant_id"]
+          },
           {
             foreignKeyName: "purchase_return_items_tenant_id_purchase_item_id_fkey"
             columns: ["tenant_id", "purchase_item_id"]
@@ -3333,6 +3350,10 @@ export type Database = {
         Returns: { permission_code: string; is_owner: boolean }[];
       };
       save_product: {
+        Args: { p: Json; };
+        Returns: string;
+      };
+      save_product_with_initial_stock: {
         Args: { p: Json; };
         Returns: string;
       };
