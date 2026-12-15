@@ -101,6 +101,16 @@ select tst.assert(
   'notification updates are restricted to read_at'
 );
 
+select tst.assert(
+  not exists (
+    select 1 from pg_policies
+    where schemaname = 'public'
+      and tablename in ('stock_opnames', 'stock_opname_items', 'stock_transfers', 'stock_transfer_items')
+      and cmd in ('INSERT', 'UPDATE', 'ALL')
+  ),
+  'stock opname and transfer writes require validated server RPCs'
+);
+
 -- Purchase return item must belong to the purchase referenced by the return.
 reset role;
 set role service_role;
@@ -288,6 +298,145 @@ begin
   ));
   raise exception 'expected tax calculation rejection';
 exception when check_violation then null;
+end $$;
+
+-- Stock opname snapshots physical counts and applies deltas exactly once.
+reset role;
+set role service_role;
+do $$
+declare
+  v_tenant uuid := (select id from public.tenants where slug = 'toko-batik-a');
+  v_branch uuid := (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'PST');
+  v_warehouse uuid := (select id from public.warehouses where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'GD-PST');
+  v_opname uuid;
+  v_variant uuid;
+  v_system numeric(14,3);
+  v_before numeric(14,3);
+  v_after numeric(14,3);
+  v_movements integer;
+begin
+  v_opname := public.create_stock_opname(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_branch, v_warehouse, 'OPN-AUDIT-001', 'Test opname');
+  select variant_id, system_qty into v_variant, v_system
+  from public.stock_opname_items where tenant_id = v_tenant and opname_id = v_opname limit 1;
+  if v_variant is null then raise exception 'expected at least one stock opname item'; end if;
+
+  select coalesce(quantity, 0) into v_before from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_warehouse and variant_id = v_variant;
+
+  perform public.update_stock_opname_counts(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_opname,
+    jsonb_build_array(jsonb_build_object('variantId', v_variant, 'countedQty', v_system + 1)));
+
+  -- Simulate a stock receipt after the snapshot/count was recorded. Confirm
+  -- must rebase against this live balance so final quantity equals physical count.
+  insert into public.stock_movements (
+    tenant_id, branch_id, warehouse_id, variant_id, movement_type,
+    quantity, reference_type, reference_id, note, created_by
+  ) values (
+    v_tenant, v_branch, v_warehouse, v_variant, 'adjustment_in',
+    2, 'audit', gen_random_uuid(), 'Concurrent stock receipt', '00000000-0000-0000-0000-0000000000a1'
+  );
+
+  v_movements := public.confirm_stock_opname(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_opname);
+
+  select quantity into v_after from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_warehouse and variant_id = v_variant;
+
+  if v_after is distinct from v_before + 1 then
+    raise exception 'stock opname delta was not applied atomically: before %, after %', v_before, v_after;
+  end if;
+  if (select status <> 'completed' from public.stock_opnames where id = v_opname) then
+    raise exception 'stock opname was not completed';
+  end if;
+  if not exists (select 1 from public.stock_movements where reference_type = 'opname' and reference_id = v_opname and quantity = -1) then
+    raise exception 'stock opname movement not written';
+  end if;
+  begin
+    perform public.confirm_stock_opname(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_opname);
+    raise exception 'expected second confirmation to fail';
+  exception when sqlstate '55000' then null;
+  end;
+end $$;
+
+-- Stock transfers deduct at send, receive partial quantities, and are retry-safe.
+reset role;
+set role service_role;
+do $$
+declare
+  v_tenant uuid := (select id from public.tenants where slug = 'toko-batik-a');
+  v_branch_a uuid := (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'PST');
+  v_branch_b uuid := (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'BR-B');
+  v_wh_a uuid := (select id from public.warehouses where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'GD-PST');
+  v_wh_b uuid := '50000000-0000-0000-0000-0000000000b3';
+  v_variant uuid := '20000000-0000-0000-0000-000000000001';
+  v_before_a numeric(14,3);
+  v_before_b numeric(14,3);
+  v_after_a numeric(14,3);
+  v_after_b numeric(14,3);
+  v_transfer uuid;
+  v_result jsonb;
+begin
+  insert into public.stock_movements (
+    tenant_id, branch_id, warehouse_id, variant_id, movement_type,
+    quantity, reference_type, reference_id, note, created_by
+  ) values (
+    v_tenant, v_branch_a, v_wh_a, v_variant, 'initial',
+    10, 'audit', gen_random_uuid(), 'Seed transfer stock', '00000000-0000-0000-0000-0000000000a1'
+  );
+  select quantity into v_before_a from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_wh_a and variant_id = v_variant;
+  select quantity into v_before_b from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_wh_b and variant_id = v_variant;
+
+  v_transfer := public.create_stock_transfer(
+    v_tenant, '00000000-0000-0000-0000-0000000000a1',
+    v_branch_a, v_wh_a, v_branch_b, v_wh_b, 'TRF-AUDIT-001',
+    jsonb_build_array(jsonb_build_object('variantId', v_variant, 'quantity', 2)),
+    'Test transfer'
+  );
+  perform public.send_stock_transfer(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_transfer);
+
+  select quantity into v_after_a from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_wh_a and variant_id = v_variant;
+  if v_after_a is distinct from v_before_a - 2 then
+    raise exception 'transfer send did not deduct source stock';
+  end if;
+
+  v_result := public.receive_stock_transfer(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_transfer,
+    jsonb_build_array(jsonb_build_object('variantId', v_variant, 'receivedQuantity', 1)));
+  if (v_result ->> 'completed')::boolean then raise exception 'partial receipt marked complete'; end if;
+
+  -- Retrying the same cumulative receipt must not create another movement.
+  perform public.receive_stock_transfer(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_transfer,
+    jsonb_build_array(jsonb_build_object('variantId', v_variant, 'receivedQuantity', 1)));
+
+  select quantity into v_after_b from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_wh_b and variant_id = v_variant;
+  if v_after_b is distinct from v_before_b + 1 then
+    raise exception 'retry duplicated a partial transfer receipt';
+  end if;
+
+  v_result := public.receive_stock_transfer(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_transfer,
+    jsonb_build_array(jsonb_build_object('variantId', v_variant, 'receivedQuantity', 2)));
+  if not (v_result ->> 'completed')::boolean then raise exception 'full receipt did not complete transfer'; end if;
+
+  -- Retry after the transfer is fully received must also return success.
+  v_result := public.receive_stock_transfer(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_transfer,
+    jsonb_build_array(jsonb_build_object('variantId', v_variant, 'receivedQuantity', 2)));
+  if not (v_result ->> 'completed')::boolean or (v_result ->> 'received_items')::integer <> 0 then
+    raise exception 'completed transfer retry was not idempotent';
+  end if;
+
+  select quantity into v_after_b from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_wh_b and variant_id = v_variant;
+  if v_after_b is distinct from v_before_b + 2 then
+    raise exception 'transfer receipt total is incorrect';
+  end if;
+  if (select status <> 'received' from public.stock_transfers where id = v_transfer) then
+    raise exception 'transfer status did not become received';
+  end if;
+  if (select count(*) <> 2 from public.stock_movements where reference_type = 'transfer' and reference_id = v_transfer and movement_type = 'transfer_in') then
+    raise exception 'transfer receipt retry created duplicate movements';
+  end if;
 end $$;
 
 reset role;
