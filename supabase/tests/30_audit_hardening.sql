@@ -245,5 +245,50 @@ select tst.assert(
   'failed initial stock rolls back product creation'
 );
 
+-- Database independently recomputes tax instead of trusting the caller.
+reset role;
+set role service_role;
+update public.store_settings
+set tax_enabled = true, tax_rate_bp = 1000, tax_inclusive = false
+where tenant_id = (select id from public.tenants where slug = 'toko-batik-a');
+
+do $
+begin
+  perform public.commit_sale(jsonb_build_object(
+    'tenant_id', (select id from public.tenants where slug = 'toko-batik-a'),
+    'user_id', '00000000-0000-0000-0000-0000000000a1',
+    'branch_id', (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'PST'),
+    'client_tx_id', '70000000-0000-0000-0000-0000000000a2',
+    'source', 'online',
+    'items', jsonb_build_array(jsonb_build_object(
+      'variant_id', '20000000-0000-0000-0000-000000000001',
+      'quantity', 1,
+      'unit_price', 250000,
+      'line_subtotal', 250000,
+      'discount_amount', 0,
+      'line_total', 250000
+    )),
+    'subtotal', 250000,
+    'item_discount_total', 0,
+    'transaction_discount', 0,
+    'taxable_amount', 250000,
+    'tax_rate_bp', 1000,
+    'tax_inclusive', false,
+    'tax_amount', 0,
+    'shipping_fee', 0,
+    'grand_total', 250000,
+    'due_amount', 0,
+    'change_amount', 0,
+    'payments', jsonb_build_array(jsonb_build_object(
+      'payment_method_id', (select id from public.payment_methods where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and type = 'cash'),
+      'type', 'cash',
+      'amount', 250000,
+      'tendered', 250000
+    ))
+  ));
+  raise exception 'expected tax calculation rejection';
+exception when check_violation then null;
+end $;
+
 reset role;
 \echo '  audit hardening OK'
