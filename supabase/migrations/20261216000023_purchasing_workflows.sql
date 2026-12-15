@@ -412,7 +412,7 @@ begin
       raise exception 'Stok fisik tidak cukup untuk retur (tersedia %)', v_balance using errcode = 'P0002';
     end if;
 
-    v_amount := round(v_pi.line_total::numeric * v_qty / v_pi.quantity)::bigint;
+    v_amount := round(v_pi.line_total::numeric * (v_already + v_qty) / v_pi.quantity)::bigint - v_already_amount;
     v_total := v_total + v_amount;
     insert into public.purchase_return_items(tenant_id, purchase_return_id, purchase_item_id, variant_id, quantity, amount)
     values (p_tenant, v_return_id, v_pi.id, v_pi.variant_id, v_qty, v_amount);
