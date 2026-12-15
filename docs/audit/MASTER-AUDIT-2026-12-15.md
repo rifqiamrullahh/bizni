@@ -2,8 +2,9 @@
 
 - Tanggal audit: 15 Desember 2026
 - Repository: `rifqiamrullahh/bizni`
-- Branch yang diperiksa: `main`
-- Commit acuan: `b9ed5e4c85f45120a8970d35de9018844d8bf891`
+- Baseline audit: `main` pada commit `13a45cb99786953ef5b61c7ec6c741a42293b436`
+- Remediasi: branch `fix/audit-remediation`, commit `14030ab85d117589e4635bdfb9235ad9257374e1`
+- PR: [#3](https://github.com/rifqiamrullahh/bizni/pull/3) (belum di-merge)
 - Jenis pemeriksaan: static code review terhadap file aplikasi, migrasi SQL, RLS, dan sebagian pengujian.
 - Status: temuan audit; **belum merupakan daftar bug yang sudah diperbaiki**.
 
@@ -21,30 +22,30 @@ Fokus sebelum peluncuran:
 
 ## 2. Status remediasi per 15 Desember 2026
 
-Perubahan berikut sudah dibuat pada branch `fix/audit-remediation` dan diajukan melalui [PR #3](https://github.com/rifqiamrullahh/bizni/pull/3). Status **Implemented — awaiting CI** berarti kode dan regression test sudah ditambahkan, tetapi belum boleh dianggap terverifikasi sampai seluruh workflow lulus.
+Perubahan berikut sudah dibuat pada branch `fix/audit-remediation` dan diajukan melalui [PR #3](https://github.com/rifqiamrullahh/bizni/pull/3). GitHub Actions run [49573205013](https://github.com/rifqiamrullahh/bizni/actions/runs/49573205013) lulus untuk lint, typecheck, 139 unit test, migrasi + database integration test, generated DB types, dan build. Status CI pass tidak menggantikan E2E browser yang disebutkan pada beberapa temuan.
 
 | Temuan | Status |
 |---|---|
-| A-01 Bypass batas diskon offline | Implemented — awaiting CI |
-| A-02 RLS lintas cabang | Implemented — awaiting CI |
-| A-03 Idempotency lintas cabang dan hasil duplicate | Implemented — awaiting CI |
-| A-04 Cache offline lintas cabang | Implemented — awaiting CI |
-| A-05 Produk + stok awal atomik | Implemented — awaiting CI |
-| A-06 Validasi pajak SQL | Implemented — awaiting CI |
+| A-01 Bypass batas diskon offline | CI pass; SQL regression passed |
+| A-02 RLS lintas cabang | CI pass; stock branch-isolation regression passed; perluas matriks tabel/role |
+| A-03 Idempotency lintas cabang dan hasil duplicate | Implemented; cross-branch/concurrent duplicate E2E pending |
+| A-04 Cache offline lintas cabang | CI pass; browser multi-tab cache E2E pending |
+| A-05 Produk + stok awal atomik | CI pass; rollback regression passed |
+| A-06 Validasi pajak SQL | CI pass; tax rejection regression passed |
 | A-07 Workflow stock opname/transfer | Open |
 | A-08 Workflow penerimaan/pembayaran/retur pembelian | Open |
-| A-09 Integritas item retur pembelian | Implemented — awaiting CI |
+| A-09 Integritas item retur pembelian | CI pass; wrong-purchase-item regression passed |
 | A-10 UI laporan dan pelanggan | Open |
 | A-11 Akurasi dashboard terhadap retur | Open |
 | A-12 UI dan administrasi loyalty | Open |
 | A-13 Konsol Super Admin | Open |
-| A-14 Rate limiter lintas instance | Implemented — awaiting CI |
-| A-15 Batas multipart upload sebelum parsing | Implemented — awaiting CI |
-| A-16 ACL helper otorisasi | Implemented — awaiting CI |
-| A-17 Pembatasan update notifikasi | Implemented — awaiting CI |
-| A-18 Batas byte body JSON | Implemented — awaiting CI |
-| A-19 Claim outbox lintas tab | Implemented — awaiting CI |
-| A-20 Respons idempotency memakai data tersimpan | Implemented — awaiting CI |
+| A-14 Rate limiter lintas instance | CI pass; shared counter regression passed |
+| A-15 Batas multipart upload sebelum parsing | Implemented; oversized multipart runtime test pending |
+| A-16 ACL helper otorisasi | CI pass; function ACL regression passed |
+| A-17 Pembatasan update notifikasi | CI pass; column privilege regression passed |
+| A-18 Batas byte body JSON | Implemented; multibyte/stream boundary test pending |
+| A-19 Claim outbox lintas tab | CI pass; real multi-tab browser E2E pending |
+| A-20 Respons idempotency memakai data tersimpan | Implemented; concurrent duplicate regression pending |
 
 Temuan yang masih Open adalah pekerjaan fitur/workflow yang lebih besar; PR #3 tidak mengklaim telah menyelesaikannya.
 
