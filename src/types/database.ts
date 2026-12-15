@@ -3386,11 +3386,11 @@ export type Database = {
         Returns: { hit_count: number; reset_at: string }[];
       };
       create_stock_opname: {
-        Args: { p_tenant: string; p_actor: string; p_branch: string; p_warehouse: string; p_code: string; p_note?: string; };
+        Args: { p_tenant: string; p_actor: string; p_branch: string; p_warehouse: string; p_code: string; p_note?: string | null; };
         Returns: string;
       };
       create_stock_transfer: {
-        Args: { p_tenant: string; p_actor: string; p_from_branch: string; p_from_warehouse: string; p_to_branch: string; p_to_warehouse: string; p_code: string; p_items: Json; p_note?: string; };
+        Args: { p_tenant: string; p_actor: string; p_from_branch: string; p_from_warehouse: string; p_to_branch: string; p_to_warehouse: string; p_code: string; p_items: Json; p_note?: string | null; };
         Returns: string;
       };
       create_tenant: {
@@ -3410,11 +3410,11 @@ export type Database = {
         Returns: { permission_code: string; is_owner: boolean }[];
       };
       pay_purchase: {
-        Args: { p_tenant: string; p_actor: string; p_purchase_id: string; p_client_tx_id: string; p_payment_method_id: string; p_amount: number; p_reference?: string; };
+        Args: { p_tenant: string; p_actor: string; p_purchase_id: string; p_client_tx_id: string; p_payment_method_id: string; p_amount: number; p_reference?: string | null; };
         Returns: Json;
       };
       receive_purchase: {
-        Args: { p_tenant: string; p_actor: string; p_purchase_id: string; p_client_tx_id: string; p_items: Json; p_note?: string; };
+        Args: { p_tenant: string; p_actor: string; p_purchase_id: string; p_client_tx_id: string; p_items: Json; p_note?: string | null; };
         Returns: Json;
       };
       receive_stock_transfer: {
