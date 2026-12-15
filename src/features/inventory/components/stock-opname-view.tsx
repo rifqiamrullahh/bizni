@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ClipboardCheck, Plus, Save } from "lucide-react";
 import { toast } from "sonner";
@@ -62,12 +62,6 @@ export function StockOpnameView() {
     },
   });
 
-  useEffect(() => {
-    if (!dirty && items.data) {
-      setCounts(Object.fromEntries(items.data.items.map((item) => [item.variant_id, String(item.counted_qty)])));
-    }
-  }, [dirty, items.data]);
-
   const catalogById = useMemo(() => new Map((items.data?.catalog ?? []).map((c) => [c.variant_id, c])), [items.data?.catalog]);
   const create = useMutation({
     mutationFn: () => apiFetch<{ id: string; code: string }>("/api/inventory/opname", {
@@ -75,7 +69,7 @@ export function StockOpnameView() {
     }),
     onSuccess: async (result) => {
       toast.success("Dokumen stok opname dibuat");
-      setNote(""); setSelectedId(result.id); setDirty(false);
+      setNote(""); setSelectedId(result.id); setCounts({}); setDirty(false);
       await qc.invalidateQueries({ queryKey: ["stock-opnames", tenant.tenantId, branchId] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -126,7 +120,7 @@ export function StockOpnameView() {
           <h2 className="mb-2 font-semibold">Dokumen terbaru</h2>
           <div className="space-y-1">
             {(docs.data ?? []).map((doc) => (
-              <button key={doc.id} type="button" onClick={() => { setSelectedId(doc.id); setDirty(false); }}
+              <button key={doc.id} type="button" onClick={() => { setSelectedId(doc.id); setCounts({}); setDirty(false); }}
                 className={`w-full rounded-md border p-3 text-left text-sm hover:bg-secondary ${selectedId === doc.id ? "border-primary bg-secondary" : "border-transparent"}`}>
                 <span className="flex items-center justify-between gap-2 font-medium">{doc.code}<Badge variant={doc.status === "completed" ? "success" : "secondary"}>{doc.status}</Badge></span>
                 <span className="mt-1 block text-xs text-muted-foreground">{formatDateTime(doc.created_at)}</span>
