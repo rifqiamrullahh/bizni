@@ -531,3 +531,14 @@ select tst.assert(
   'top product quantity excludes returned units'
 );
 \echo '  dashboard return accounting OK'
+
+
+-- P2 regression: shared database rate limiter increments atomically.
+select tst.login(null);
+set role service_role;
+select hit_count as shared_rate_hit_1 from public.consume_rate_limit(repeat('a', 64), 10000) \gset
+select hit_count as shared_rate_hit_2 from public.consume_rate_limit(repeat('a', 64), 10000) \gset
+select tst.assert(:'shared_rate_hit_1'::integer = 1, 'shared rate limit starts at one');
+select tst.assert(:'shared_rate_hit_2'::integer = 2, 'shared rate limit increments on next request');
+reset role;
+\echo '  shared rate limiter OK'
