@@ -207,8 +207,8 @@ begin
 
   for v_item in select * from jsonb_array_elements(p_received) loop
     v_variant := (v_item ->> 'variantId')::uuid;
-    v_quantity := (v_item ->> 'quantity')::numeric;
-    if v_quantity is null or v_quantity <= 0 or v_quantity > 1000000
+    v_quantity := (v_item ->> 'receivedQuantity')::numeric;
+    if v_quantity is null or v_quantity < 0 or v_quantity > 1000000
        or v_quantity <> round(v_quantity, 3) then
       raise exception 'Kuantitas penerimaan tidak valid' using errcode = '22023';
     end if;
