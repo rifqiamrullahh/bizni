@@ -293,7 +293,7 @@ end $$;
 -- Stock opname snapshots physical counts and applies deltas exactly once.
 reset role;
 set role service_role;
-do $
+do $$
 declare
   v_tenant uuid := (select id from public.tenants where slug = 'toko-batik-a');
   v_branch uuid := (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'PST');
@@ -345,7 +345,7 @@ begin
     raise exception 'expected second confirmation to fail';
   exception when sqlstate '55000' then null;
   end;
-end $;
+end $$;
 
 reset role;
 \echo '  audit hardening OK'
