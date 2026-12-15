@@ -101,6 +101,16 @@ select tst.assert(
   'notification updates are restricted to read_at'
 );
 
+select tst.assert(
+  not exists (
+    select 1 from pg_policies
+    where schemaname = 'public'
+      and tablename in ('stock_opnames', 'stock_opname_items', 'stock_transfers', 'stock_transfer_items')
+      and cmd in ('INSERT', 'UPDATE', 'ALL')
+  ),
+  'stock opname and transfer writes require validated server RPCs'
+);
+
 -- Purchase return item must belong to the purchase referenced by the return.
 reset role;
 set role service_role;
