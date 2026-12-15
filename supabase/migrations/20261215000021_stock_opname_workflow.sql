@@ -123,6 +123,8 @@ declare
   v_doc public.stock_opnames%rowtype;
   v_item record;
   v_cost bigint;
+  v_current numeric(14,3);
+  v_delta numeric(14,3);
   v_count integer := 0;
 begin
   select * into v_doc
@@ -142,12 +144,28 @@ begin
   end if;
 
   for v_item in
-    select oi.variant_id, oi.difference
+    select oi.variant_id, oi.counted_qty
     from public.stock_opname_items oi
     where oi.tenant_id = p_tenant and oi.opname_id = p_opname
     order by oi.variant_id
   loop
-    if v_item.difference <> 0 then
+    -- Lock the balance so concurrent sales/adjustments serialize with the
+    -- count correction. Rebase the document against the latest ledger value.
+    insert into public.stock_balances (tenant_id, warehouse_id, variant_id, quantity)
+    values (p_tenant, v_doc.warehouse_id, v_item.variant_id, 0)
+    on conflict (warehouse_id, variant_id) do nothing;
+
+    select quantity into v_current
+    from public.stock_balances
+    where tenant_id = p_tenant and warehouse_id = v_doc.warehouse_id and variant_id = v_item.variant_id
+    for update;
+
+    update public.stock_opname_items
+    set system_qty = v_current
+    where tenant_id = p_tenant and opname_id = p_opname and variant_id = v_item.variant_id;
+
+    v_delta := v_item.counted_qty - v_current;
+    if v_delta <> 0 then
       select cost_price into v_cost
       from public.product_variants
       where tenant_id = p_tenant and id = v_item.variant_id and deleted_at is null;
@@ -160,7 +178,7 @@ begin
         quantity, unit_cost, reference_type, reference_id, note, created_by
       ) values (
         p_tenant, v_doc.branch_id, v_doc.warehouse_id, v_item.variant_id, 'opname',
-        v_item.difference, v_cost, 'opname', p_opname,
+        v_delta, v_cost, 'opname', p_opname,
         left(coalesce(v_doc.note, 'Stok opname ' || v_doc.code), 300), p_actor
       );
       v_count := v_count + 1;
