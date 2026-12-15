@@ -1389,6 +1389,9 @@ export type Database = {
           tax_amount?: number;
           grand_total?: number;
           paid_amount?: number;
+          returned_amount?: number;
+          supplier_credit_amount?: never;
+          balance?: never;
           payment_status?: Database["public"]["Enums"]["payment_status"];
           note?: string | null;
           created_by?: string | null;
@@ -1414,6 +1417,9 @@ export type Database = {
           tax_amount?: number;
           grand_total?: number;
           paid_amount?: number;
+          returned_amount?: number;
+          supplier_credit_amount?: never;
+          balance?: never;
           payment_status?: Database["public"]["Enums"]["payment_status"];
           note?: string | null;
           created_by?: string | null;
@@ -3396,16 +3402,16 @@ export type Database = {
         Args: { p_tenant_id: string; };
         Returns: { permission_code: string; is_owner: boolean }[];
       };
-      receive_stock_transfer: {
-        Args: { p_tenant: string; p_actor: string; p_transfer: string; p_received: Json; };
-        Returns: Json;
-      };
       pay_purchase: {
-        Args: { p_tenant: string; p_actor: string; p_purchase_id: string; p_client_tx_id: string; p_payment_method_id: string; p_amount: number; p_reference?: string | null; };
+        Args: { p_tenant: string; p_actor: string; p_purchase_id: string; p_client_tx_id: string; p_payment_method_id: string; p_amount: number; p_reference?: string; };
         Returns: Json;
       };
       receive_purchase: {
-        Args: { p_tenant: string; p_actor: string; p_purchase_id: string; p_client_tx_id: string; p_items: Json; p_note?: string | null; };
+        Args: { p_tenant: string; p_actor: string; p_purchase_id: string; p_client_tx_id: string; p_items: Json; p_note?: string; };
+        Returns: Json;
+      };
+      receive_stock_transfer: {
+        Args: { p_tenant: string; p_actor: string; p_transfer: string; p_received: Json; };
         Returns: Json;
       };
       return_purchase: {
