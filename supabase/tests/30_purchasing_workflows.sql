@@ -102,7 +102,7 @@ insert into public.branches(tenant_id, code, name)
 select :'tenant_id', 'BR-SEC', 'Cabang Uji Keamanan' returning id as branch_b \gset
 insert into public.warehouses(tenant_id, branch_id, code, name)
 values (:'tenant_id', :'branch_b', 'WH-SEC', 'Gudang Cabang Uji');
-do $ begin
+do $$ begin
   perform public.create_purchase(
     (select id from public.tenants where slug = 'toko-batik-a'),
     '00000000-0000-0000-0000-0000000000a1',
@@ -115,7 +115,7 @@ do $ begin
       'quantity', 1, 'unit_cost', 10000)), null, null);
   raise exception 'expected cross-branch idempotency rejection';
 exception when sqlstate '23505' then null;
-end $;
+end $$;
 
 do $$ begin
   perform public.return_purchase(
