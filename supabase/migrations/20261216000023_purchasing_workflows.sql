@@ -347,6 +347,7 @@ declare
   v_pi public.purchase_items;
   v_qty numeric(14,3);
   v_already numeric(14,3);
+  v_already_amount bigint;
   v_balance numeric(14,3);
   v_amount bigint;
   v_total bigint := 0;
@@ -397,7 +398,7 @@ begin
     where tenant_id = p_tenant and id = (v_item ->> 'purchase_item_id')::uuid
       and purchase_id = p_purchase_id for update;
     if not found then raise exception 'Item bukan bagian dari pembelian ini' using errcode = '22023'; end if;
-    select coalesce(sum(pri.quantity), 0) into v_already
+    select coalesce(sum(pri.quantity), 0), coalesce(sum(pri.amount), 0) into v_already, v_already_amount
     from public.purchase_return_items pri
     join public.purchase_returns pr on pr.id = pri.purchase_return_id and pr.tenant_id = pri.tenant_id
     where pri.tenant_id = p_tenant and pri.purchase_item_id = v_pi.id;
