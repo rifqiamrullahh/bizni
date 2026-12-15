@@ -23,7 +23,7 @@ type OptionData = {
 type PurchaseItem = { id: string; variant_id: string; quantity: number; received_quantity: number; unit_cost: number; line_total: number };
 type Purchase = {
   id: string; po_number: string; status: string; order_date: string; due_date: string | null;
-  grand_total: number; paid_amount: number; balance: number; supplier_id: string;
+  grand_total: number; paid_amount: number; returned_amount: number; supplier_credit_amount: number; balance: number; supplier_id: string;
   suppliers: { name: string } | { name: string }[] | null;
   purchase_items: PurchaseItem[];
 };
