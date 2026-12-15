@@ -135,7 +135,7 @@ export function flushOutbox(db: BizniDB, submit: SaleSubmitter, now: () => numbe
 
   const locked = async () => {
     if (typeof navigator !== "undefined" && "locks" in navigator && navigator.locks) {
-      return navigator.locks.request("kasirpro-outbox", run);
+      return navigator.locks.request("kasirpro-outbox", () => run());
     }
 
     // IndexedDB read/write transactions serialize across tabs even where the
