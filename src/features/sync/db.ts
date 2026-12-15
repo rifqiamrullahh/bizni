@@ -4,6 +4,7 @@ import type { CheckoutRequestInput, CheckoutResult } from "@/features/sales/sche
 export interface CatalogItem {
   variantId: string;
   tenantId: string;
+  branchId: string;
   productId: string;
   productName: string;
   variantName: string;
@@ -26,6 +27,7 @@ export interface CatalogItem {
 export interface CachedStock {
   key: string; // `${warehouseId}:${variantId}`
   tenantId: string;
+  branchId: string;
   warehouseId: string;
   variantId: string;
   quantity: number; // last known SERVER balance (not global truth while offline)
@@ -83,7 +85,7 @@ export interface MetaEntry {
 }
 
 export class BizniDB extends Dexie {
-  catalog!: EntityTable<CatalogItem, "variantId">;
+  catalog!: EntityTable<CatalogItem, [string, string, string]>;
   stock!: EntityTable<CachedStock, "key">;
   customers!: EntityTable<CachedCustomer, "id">;
   paymentMethods!: EntityTable<CachedPaymentMethod, "id">;
@@ -101,6 +103,19 @@ export class BizniDB extends Dexie {
       outbox: "id, tenantId, status, nextAttemptAt, createdAt",
       heldCarts: "id, [tenantId+branchId], createdAt",
       meta: "key",
+    });
+    this.version(2).stores({
+      catalog: "[tenantId+branchId+variantId], [tenantId+branchId], tenantId, *barcodes, sku, productName",
+      stock: "key, tenantId, branchId, [tenantId+branchId], [warehouseId+variantId]",
+      customers: "id, tenantId, whatsapp, memberNumber",
+      paymentMethods: "id, tenantId",
+      outbox: "id, tenantId, status, nextAttemptAt, createdAt",
+      heldCarts: "id, [tenantId+branchId], createdAt",
+      meta: "key",
+    }).upgrade(async (tx) => {
+      // Old catalog rows had no branch scope. Discard them and require a fresh sync.
+      await tx.table("catalog").clear();
+      await tx.table("stock").clear();
     });
   }
 }
