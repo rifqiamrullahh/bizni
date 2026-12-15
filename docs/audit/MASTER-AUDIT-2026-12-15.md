@@ -3,8 +3,8 @@
 - Tanggal audit: 15 Desember 2026
 - Repository: `rifqiamrullahh/bizni`
 - Baseline audit: `main` pada commit `13a45cb99786953ef5b61c7ec6c741a42293b436`
-- Remediasi: branch `fix/audit-remediation`, commit `14030ab85d117589e4635bdfb9235ad9257374e1`
-- PR: [#3](https://github.com/rifqiamrullahh/bizni/pull/3) (belum di-merge)
+- Remediasi utama: commit `723d3a818b6c6fdc71e8a84a4d49e9076cceb40d` di `main`
+- PR utama: [#3](https://github.com/rifqiamrullahh/bizni/pull/3) (merged)
 - Jenis pemeriksaan: static code review terhadap file aplikasi, migrasi SQL, RLS, dan sebagian pengujian.
 - Status: temuan audit; **belum merupakan daftar bug yang sudah diperbaiki**.
 
@@ -22,7 +22,7 @@ Fokus sebelum peluncuran:
 
 ## 2. Status remediasi per 15 Desember 2026
 
-Perubahan berikut sudah dibuat pada branch `fix/audit-remediation` dan diajukan melalui [PR #3](https://github.com/rifqiamrullahh/bizni/pull/3). GitHub Actions run [49573205013](https://github.com/rifqiamrullahh/bizni/actions/runs/49573205013) lulus untuk lint, typecheck, 139 unit test, migrasi + database integration test, generated DB types, dan build. Status CI pass tidak menggantikan E2E browser yang disebutkan pada beberapa temuan.
+Remediasi utama sudah digabung ke `main` melalui [PR #3](https://github.com/rifqiamrullahh/bizni/pull/3). GitHub Actions run [49574232743](https://github.com/rifqiamrullahh/bizni/actions/runs/49574232743) lulus untuk lint, typecheck, 139 unit test, migrasi + database integration test, generated DB types, dan build. CI pass tidak menggantikan E2E browser yang disebutkan pada beberapa temuan.
 
 | Temuan | Status |
 |---|---|
@@ -32,7 +32,7 @@ Perubahan berikut sudah dibuat pada branch `fix/audit-remediation` dan diajukan 
 | A-04 Cache offline lintas cabang | CI pass; browser multi-tab cache E2E pending |
 | A-05 Produk + stok awal atomik | CI pass; rollback regression passed |
 | A-06 Validasi pajak SQL | CI pass; tax rejection regression passed |
-| A-07 Workflow stock opname/transfer | Open |
+| A-07 Workflow stock opname/transfer | Stock opname: implementasi backend + UI pada branch follow-up, menunggu CI; transfer masih Open |
 | A-08 Workflow penerimaan/pembayaran/retur pembelian | Open |
 | A-09 Integritas item retur pembelian | CI pass; wrong-purchase-item regression passed |
 | A-10 UI laporan dan pelanggan | Open |
@@ -47,7 +47,7 @@ Perubahan berikut sudah dibuat pada branch `fix/audit-remediation` dan diajukan 
 | A-19 Claim outbox lintas tab | CI pass; real multi-tab browser E2E pending |
 | A-20 Respons idempotency memakai data tersimpan | Implemented; concurrent duplicate regression pending |
 
-Temuan yang masih Open adalah pekerjaan fitur/workflow yang lebih besar; PR #3 tidak mengklaim telah menyelesaikannya.
+PR #3 sudah merged. Temuan Open tetap memerlukan implementasi lanjutan; status tiap temuan tidak otomatis berubah hanya karena hardening utama sudah masuk ke `main`.
 
 ## 3. Daftar temuan dan prioritas
 
