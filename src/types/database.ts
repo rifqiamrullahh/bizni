@@ -1306,7 +1306,6 @@ export type Database = {
           created_by?: string | null;
           created_at?: string;
           client_tx_id?: string;
-          client_tx_id?: string;
         };
         Update: {
           id?: string;
@@ -1318,6 +1317,7 @@ export type Database = {
           reason?: string;
           created_by?: string | null;
           created_at?: string;
+          client_tx_id?: string;
         };
         Relationships: [
           {
@@ -1361,6 +1361,9 @@ export type Database = {
           tax_amount: number;
           grand_total: number;
           paid_amount: number;
+          returned_amount: number;
+          supplier_credit_amount: number;
+          balance: number;
           payment_status: Database["public"]["Enums"]["payment_status"];
           note: string | null;
           created_by: string | null;
