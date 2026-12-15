@@ -6,7 +6,7 @@
 
 create or replace function public.save_product_with_initial_stock(
   p_product jsonb,
-  p_branch uuid,
+  p_branch uuid default null,
   p_initial_stock jsonb default '[]'::jsonb
 )
 returns uuid
