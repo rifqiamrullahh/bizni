@@ -35,8 +35,8 @@ export const POST = apiHandler(async (request: Request) => {
     p_branch_id: input.branchId,
     p_warehouse_id: input.warehouseId,
     p_items: input.items.map((item) => ({ variant_id: item.variantId, quantity: item.quantity, unit_cost: item.unitCost })),
-    p_due_date: input.dueDate ?? null,
-    p_note: input.note ?? null,
+    p_due_date: input.dueDate ?? undefined,
+    p_note: input.note ?? undefined,
   });
   if (error) throw mapDatabaseError(error);
   const duplicate = typeof data === "object" && data !== null && "duplicate" in data && data.duplicate === true;
