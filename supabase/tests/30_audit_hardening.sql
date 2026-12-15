@@ -337,7 +337,7 @@ begin
   if (select status <> 'completed' from public.stock_opnames where id = v_opname) then
     raise exception 'stock opname was not completed';
   end if;
-  if not exists (select 1 from public.stock_movements where reference_type = 'opname' and reference_id = v_opname and quantity = 1) then
+  if not exists (select 1 from public.stock_movements where reference_type = 'opname' and reference_id = v_opname and quantity = -1) then
     raise exception 'stock opname movement not written';
   end if;
   begin
