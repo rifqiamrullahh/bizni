@@ -18,6 +18,8 @@ create table public.purchase_receipts (
   foreign key (tenant_id, purchase_id) references public.purchases(tenant_id, id)
 );
 create index idx_purchase_receipts_purchase on public.purchase_receipts(tenant_id, purchase_id, received_at desc);
+create trigger trg_purchase_receipts_immutable before update or delete on public.purchase_receipts
+  for each row execute function app.forbid_mutation();
 
 create table public.purchase_receipt_items (
   id uuid primary key default gen_random_uuid(),
