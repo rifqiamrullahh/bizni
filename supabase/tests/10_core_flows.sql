@@ -542,3 +542,36 @@ select tst.assert(:'shared_rate_hit_1'::integer = 1, 'shared rate limit starts a
 select tst.assert(:'shared_rate_hit_2'::integer = 2, 'shared rate limit increments on next request');
 reset role;
 \echo '  shared rate limiter OK'
+
+
+-- P0 regression: stock balances are visible to POS only in assigned branches.
+select tst.login(null);
+set role service_role;
+insert into public.branches (tenant_id, code, name)
+values (:'tenant_a', 'BRANCH-B', 'Cabang Dua')
+returning id as branch_b \gset
+insert into public.warehouses (tenant_id, branch_id, code, name, is_default, status)
+values (:'tenant_a', :'branch_b', 'WH-B', 'Gudang Cabang Dua', true, 'active')
+returning id as wh_b \gset
+update public.tenant_users
+set all_branches = false
+where tenant_id = :'tenant_a' and user_id = '00000000-0000-0000-0000-0000000000a2';
+insert into public.tenant_user_branches (tenant_id, tenant_user_id, branch_id)
+select tenant_id, id, :'branch_a'
+from public.tenant_users
+where tenant_id = :'tenant_a' and user_id = '00000000-0000-0000-0000-0000000000a2'
+on conflict do nothing;
+select public.adjust_stock(
+  :'tenant_a', '00000000-0000-0000-0000-0000000000a1', :'wh_b',
+  '20000000-0000-0000-0000-000000000001', 'adjustment_in', 1, 'Branch RLS test'
+);
+select tst.login('00000000-0000-0000-0000-0000000000a2');
+select tst.assert(
+  (select count(*) = 0 from public.stock_balances where tenant_id = :'tenant_a' and warehouse_id = :'wh_b'),
+  'cashier cannot read stock balance from an unassigned branch'
+);
+select tst.assert(
+  (select count(*) > 0 from public.stock_balances where tenant_id = :'tenant_a' and warehouse_id = :'wh_a'),
+  'cashier can read stock balance in assigned POS branch without inventory.view'
+);
+\echo '  branch-scoped stock RLS OK'
