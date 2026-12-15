@@ -347,5 +347,80 @@ begin
   end;
 end $$;
 
+-- Stock transfers deduct at send, receive partial quantities, and are retry-safe.
+reset role;
+set role service_role;
+do $
+declare
+  v_tenant uuid := (select id from public.tenants where slug = 'toko-batik-a');
+  v_branch_a uuid := (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'PST');
+  v_branch_b uuid := (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'BR-B');
+  v_wh_a uuid := (select id from public.warehouses where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'GD-PST');
+  v_wh_b uuid := '50000000-0000-0000-0000-0000000000b3';
+  v_variant uuid := '20000000-0000-0000-0000-000000000001';
+  v_before_a numeric(14,3);
+  v_before_b numeric(14,3);
+  v_after_a numeric(14,3);
+  v_after_b numeric(14,3);
+  v_transfer uuid;
+  v_result jsonb;
+begin
+  insert into public.stock_movements (
+    tenant_id, branch_id, warehouse_id, variant_id, movement_type,
+    quantity, reference_type, reference_id, note, created_by
+  ) values (
+    v_tenant, v_branch_a, v_wh_a, v_variant, 'initial',
+    10, 'audit', gen_random_uuid(), 'Seed transfer stock', '00000000-0000-0000-0000-0000000000a1'
+  );
+  select quantity into v_before_a from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_wh_a and variant_id = v_variant;
+  select quantity into v_before_b from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_wh_b and variant_id = v_variant;
+
+  v_transfer := public.create_stock_transfer(
+    v_tenant, '00000000-0000-0000-0000-0000000000a1',
+    v_branch_a, v_wh_a, v_branch_b, v_wh_b, 'TRF-AUDIT-001',
+    jsonb_build_array(jsonb_build_object('variantId', v_variant, 'quantity', 2)),
+    'Test transfer'
+  );
+  perform public.send_stock_transfer(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_transfer);
+
+  select quantity into v_after_a from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_wh_a and variant_id = v_variant;
+  if v_after_a is distinct from v_before_a - 2 then
+    raise exception 'transfer send did not deduct source stock';
+  end if;
+
+  v_result := public.receive_stock_transfer(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_transfer,
+    jsonb_build_array(jsonb_build_object('variantId', v_variant, 'receivedQuantity', 1)));
+  if (v_result ->> 'completed')::boolean then raise exception 'partial receipt marked complete'; end if;
+
+  -- Retrying the same cumulative receipt must not create another movement.
+  perform public.receive_stock_transfer(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_transfer,
+    jsonb_build_array(jsonb_build_object('variantId', v_variant, 'receivedQuantity', 1)));
+
+  select quantity into v_after_b from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_wh_b and variant_id = v_variant;
+  if v_after_b is distinct from v_before_b + 1 then
+    raise exception 'retry duplicated a partial transfer receipt';
+  end if;
+
+  v_result := public.receive_stock_transfer(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_transfer,
+    jsonb_build_array(jsonb_build_object('variantId', v_variant, 'receivedQuantity', 2)));
+  if not (v_result ->> 'completed')::boolean then raise exception 'full receipt did not complete transfer'; end if;
+
+  select quantity into v_after_b from public.stock_balances
+  where tenant_id = v_tenant and warehouse_id = v_wh_b and variant_id = v_variant;
+  if v_after_b is distinct from v_before_b + 2 then
+    raise exception 'transfer receipt total is incorrect';
+  end if;
+  if (select status <> 'received' from public.stock_transfers where id = v_transfer) then
+    raise exception 'transfer status did not become received';
+  end if;
+  if (select count(*) <> 2 from public.stock_movements where reference_type = 'transfer' and reference_id = v_transfer and movement_type = 'transfer_in') then
+    raise exception 'transfer receipt retry created duplicate movements';
+  end if;
+end $;
+
 reset role;
 \echo '  audit hardening OK'
