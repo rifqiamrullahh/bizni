@@ -112,17 +112,16 @@ export function PurchasingView() {
       {canManage && options.data ? (
         <Card className="space-y-4 p-4">
           <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Buat pesanan pembelian</h2><Badge variant="secondary">Otomatis masuk status dipesan</Badge></div>
-          {options.data.suppliers.length === 0 ? (
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input placeholder="Nama supplier baru" value={newSupplier} onChange={(e) => setNewSupplier(e.target.value)} />
-              <Button disabled={!newSupplier.trim() || addSupplier.isPending} onClick={() => addSupplier.mutate()}><Plus className="size-4" /> Tambah supplier</Button>
-            </div>
-          ) : (
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input placeholder="Tambah supplier baru" value={newSupplier} onChange={(e) => setNewSupplier(e.target.value)} />
+            <Button variant="outline" disabled={!newSupplier.trim() || addSupplier.isPending} onClick={() => addSupplier.mutate()}><Plus className="size-4" /> Tambah supplier</Button>
+          </div>
+          {options.data.suppliers.length > 0 ? (
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Supplier"><NativeSelect value={supplierId} onChange={(e) => setSupplierId(e.target.value)}><option value="">Pilih supplier</option>{options.data.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</NativeSelect></Field>
               <Field label="Gudang penerimaan"><NativeSelect value={selectedWarehouse} onChange={(e) => setWarehouseId(e.target.value)}>{options.data.warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.is_default ? " (Utama)" : ""}</option>)}</NativeSelect></Field>
             </div>
-          )}
+          ) : <p className="text-sm text-muted-foreground">Tambahkan supplier terlebih dahulu untuk membuat pesanan.</p>}
           {options.data.suppliers.length > 0 && (
             <>
               <div className="space-y-3">
