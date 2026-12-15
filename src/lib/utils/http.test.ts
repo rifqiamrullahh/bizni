@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HttpError, readJson } from "./http";
+import { readJson } from "./http";
 
 describe("readJson byte limits", () => {
   it("parses valid JSON when the request has no content-length header", async () => {
@@ -17,7 +17,7 @@ describe("readJson byte limits", () => {
       method: "POST",
       body: JSON.stringify({ message: "this body is over the limit" }),
     });
-    await expect(readJson(request, 8)).rejects.toMatchObject<HttpError>({
+    await expect(readJson(request, 8)).rejects.toMatchObject({
       status: 413,
       code: "payload_too_large",
     });
@@ -28,7 +28,7 @@ describe("readJson byte limits", () => {
       method: "POST",
       body: JSON.stringify({ value: "éé" }),
     });
-    await expect(readJson(request, 10)).rejects.toMatchObject<HttpError>({
+    await expect(readJson(request, 10)).rejects.toMatchObject({
       status: 413,
       code: "payload_too_large",
     });
@@ -40,7 +40,7 @@ describe("readJson byte limits", () => {
       body: "{}",
       headers: { "content-length": "999" },
     });
-    await expect(readJson(request, 10)).rejects.toMatchObject<HttpError>({
+    await expect(readJson(request, 10)).rejects.toMatchObject({
       status: 413,
       code: "payload_too_large",
     });
