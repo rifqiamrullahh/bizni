@@ -84,7 +84,7 @@ export interface MetaEntry {
 }
 
 export class BizniDB extends Dexie {
-  catalogByBranch!: EntityTable<CatalogItem, [string, string, string]>;
+  catalogByBranch!: EntityTable<CatalogItem>;
   stock!: EntityTable<CachedStock, "key">;
   customers!: EntityTable<CachedCustomer, "id">;
   paymentMethods!: EntityTable<CachedPaymentMethod, "id">;
