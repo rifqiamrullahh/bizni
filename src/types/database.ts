@@ -3349,6 +3349,10 @@ export type Database = {
         Args: { p_tenant: string; p_actor: string; p_branch: string; p_warehouse: string; p_code: string; p_note?: string | null; };
         Returns: string;
       };
+      create_stock_transfer: {
+        Args: { p_tenant: string; p_actor: string; p_from_branch: string; p_from_warehouse: string; p_to_branch: string; p_to_warehouse: string; p_code: string; p_items: Json; p_note?: string | null; };
+        Returns: string;
+      };
       create_tenant: {
         Args: { p_name: string; p_slug: string; p_business_type: string; p_branch_name: string; p_phone?: string; p_address?: string; };
         Returns: string;
@@ -3375,6 +3379,14 @@ export type Database = {
       };
       update_stock_opname_counts: {
         Args: { p_tenant: string; p_actor: string; p_opname: string; p_counts: Json; };
+        Returns: number;
+      };
+      receive_stock_transfer: {
+        Args: { p_tenant: string; p_actor: string; p_transfer: string; p_received: Json; };
+        Returns: Json;
+      };
+      send_stock_transfer: {
+        Args: { p_tenant: string; p_actor: string; p_transfer: string; };
         Returns: number;
       };
       update_member_access: {
