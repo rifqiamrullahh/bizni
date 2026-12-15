@@ -1351,6 +1351,7 @@ export type Database = {
           branch_id: string;
           warehouse_id: string;
           po_number: string;
+          client_tx_id: string;
           supplier_invoice_number: string | null;
           status: string;
           order_date: string;
@@ -1379,6 +1380,7 @@ export type Database = {
           branch_id: string;
           warehouse_id: string;
           po_number: string;
+          client_tx_id?: string;
           supplier_invoice_number?: string | null;
           status?: string;
           order_date?: string;
@@ -1407,6 +1409,7 @@ export type Database = {
           branch_id?: string;
           warehouse_id?: string;
           po_number?: string;
+          client_tx_id?: string;
           supplier_invoice_number?: string | null;
           status?: string;
           order_date?: string;
@@ -3365,6 +3368,10 @@ export type Database = {
       adjust_stock: {
         Args: { p_tenant: string; p_actor: string; p_warehouse: string; p_variant: string; p_type: Database["public"]["Enums"]["stock_movement_type"]; p_quantity: number; p_note: string; };
         Returns: number;
+      };
+      create_purchase: {
+        Args: { p_tenant: string; p_actor: string; p_client_tx_id: string; p_supplier_id: string; p_branch_id: string; p_warehouse_id: string; p_items: Json; p_due_date?: string | null; p_note?: string | null; };
+        Returns: Json;
       };
       commit_sale: {
         Args: { p: Json; };
