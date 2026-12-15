@@ -360,6 +360,12 @@ select tst.assert(
    from public.sales where client_tx_id = (:'offline_discount_result'::jsonb ->> 'sale_id')::uuid),
   'offline cashier discount over limit is persisted as needs_review'
 );
+select tst.assert(
+  (select status = 'conflict' and error like '%Diskon offline melebihi batas kasir%'
+   from public.sync_events
+   where client_event_id = (select client_tx_id from public.sales where id = (:'offline_discount_result'::jsonb ->> 'sale_id')::uuid)),
+  'offline discount review is reflected in sync event conflict status'
+);
 
 -- The same over-limit discount must be rejected for an online cashier sale.
 do $$ begin
