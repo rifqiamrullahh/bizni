@@ -3350,7 +3350,7 @@ export type Database = {
         Returns: string;
       };
       create_stock_transfer: {
-        Args: { p_tenant: string; p_actor: string; p_from_branch: string; p_from_warehouse: string; p_to_branch: string; p_to_warehouse: string; p_code: string; p_items: Json; p_note?: string | null; };
+        Args: { p_tenant: string; p_actor: string; p_from_branch: string; p_from_warehouse: string; p_to_branch: string; p_to_warehouse: string; p_code: string; p_items: Json; p_note?: string; };
         Returns: string;
       };
       create_tenant: {
@@ -3369,6 +3369,10 @@ export type Database = {
         Args: { p_tenant_id: string; };
         Returns: { permission_code: string; is_owner: boolean }[];
       };
+      receive_stock_transfer: {
+        Args: { p_tenant: string; p_actor: string; p_transfer: string; p_received: Json; };
+        Returns: Json;
+      };
       save_product: {
         Args: { p: Json; };
         Returns: string;
@@ -3377,14 +3381,6 @@ export type Database = {
         Args: { p_product: Json; p_branch?: string; p_initial_stock?: Json; };
         Returns: string;
       };
-      update_stock_opname_counts: {
-        Args: { p_tenant: string; p_actor: string; p_opname: string; p_counts: Json; };
-        Returns: number;
-      };
-      receive_stock_transfer: {
-        Args: { p_tenant: string; p_actor: string; p_transfer: string; p_received: Json; };
-        Returns: Json;
-      };
       send_stock_transfer: {
         Args: { p_tenant: string; p_actor: string; p_transfer: string; };
         Returns: number;
@@ -3392,6 +3388,10 @@ export type Database = {
       update_member_access: {
         Args: { p_tenant: string; p_actor: string; p_tenant_user_id: string; p_role_id: string; p_status: Database["public"]["Enums"]["member_status"]; p_all_branches: boolean; p_branch_ids: string[]; };
         Returns: undefined;
+      };
+      update_stock_opname_counts: {
+        Args: { p_tenant: string; p_actor: string; p_opname: string; p_counts: Json; };
+        Returns: number;
       };
       verify_manual_payment: {
         Args: { p_payment_id: string; p_operator: string; p_force?: boolean; };
