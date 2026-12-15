@@ -315,6 +315,17 @@ begin
 
   perform public.update_stock_opname_counts(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_opname,
     jsonb_build_array(jsonb_build_object('variantId', v_variant, 'countedQty', v_system + 1)));
+
+  -- Simulate a stock receipt after the snapshot/count was recorded. Confirm
+  -- must rebase against this live balance so final quantity equals physical count.
+  insert into public.stock_movements (
+    tenant_id, branch_id, warehouse_id, variant_id, movement_type,
+    quantity, reference_type, reference_id, note, created_by
+  ) values (
+    v_tenant, v_branch, v_warehouse, v_variant, 'adjustment_in',
+    2, 'audit', gen_random_uuid(), 'Concurrent stock receipt', '00000000-0000-0000-0000-0000000000a1'
+  );
+
   v_movements := public.confirm_stock_opname(v_tenant, '00000000-0000-0000-0000-0000000000a1', v_opname);
 
   select quantity into v_after from public.stock_balances
