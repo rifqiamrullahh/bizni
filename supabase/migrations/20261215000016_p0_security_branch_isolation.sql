@@ -4,7 +4,7 @@
 drop policy if exists stock_balances_select on public.stock_balances;
 create policy stock_balances_select on public.stock_balances for select to authenticated
   using (
-    app.has_permission(tenant_id, 'inventory.view')
+    app.is_tenant_member(tenant_id)
     and exists (
       select 1 from public.warehouses w
       where w.id = warehouse_id and w.tenant_id = stock_balances.tenant_id
