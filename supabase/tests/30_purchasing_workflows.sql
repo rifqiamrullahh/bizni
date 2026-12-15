@@ -94,6 +94,26 @@ select public.create_purchase(:'tenant_id', '00000000-0000-0000-0000-0000000000a
   null, 'Retry') as created_retry \gset
 select tst.assert((:'created_retry'::jsonb ->> 'duplicate')::boolean = true, 'purchase creation retry is idempotent');
 
+-- Reusing an idempotency key from another branch must never disclose its order.
+insert into public.branches(tenant_id, code, name)
+select :'tenant_id', 'BR-SEC', 'Cabang Uji Keamanan' returning id as branch_b \gset
+insert into public.warehouses(tenant_id, branch_id, code, name)
+values (:'tenant_id', :'branch_b', 'WH-SEC', 'Gudang Cabang Uji');
+do $ begin
+  perform public.create_purchase(
+    (select id from public.tenants where slug = 'toko-batik-a'),
+    '00000000-0000-0000-0000-0000000000a1',
+    '50000000-0000-0000-0000-000000000007',
+    (select id from public.suppliers where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and name = 'Supplier Test'),
+    (select id from public.branches where code = 'BR-SEC'),
+    (select id from public.warehouses where code = 'WH-SEC'),
+    jsonb_build_array(jsonb_build_object('variant_id',
+      (select id from public.product_variants where sku = 'BTK-001' and tenant_id = (select id from public.tenants where slug = 'toko-batik-a')),
+      'quantity', 1, 'unit_cost', 10000)), null, null);
+  raise exception 'expected cross-branch idempotency rejection';
+exception when sqlstate '23505' then null;
+end $;
+
 do $$ begin
   perform public.return_purchase(
     (select id from public.tenants where slug = 'toko-batik-a'), '00000000-0000-0000-0000-0000000000a1',
