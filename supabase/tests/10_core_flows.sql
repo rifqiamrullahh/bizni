@@ -318,6 +318,8 @@ select tst.login(null);
 -- P0 regression: offline cashier discount above policy must be flagged.
 select tst.login(null);
 set role service_role;
+select public.adjust_stock(:'tenant_a', '00000000-0000-0000-0000-0000000000a1', :'wh_a',
+  '20000000-0000-0000-0000-000000000001', 'adjustment_in', 2, 'P0 discount test stock');
 select public.commit_sale(jsonb_build_object(
   'tenant_id', :'tenant_a',
   'user_id', '00000000-0000-0000-0000-0000000000a2',
