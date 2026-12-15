@@ -357,7 +357,7 @@ select public.commit_sale(jsonb_build_object(
 )) as offline_discount_result \gset
 select tst.assert(
   (select needs_review and review_reason like '%Diskon offline melebihi batas kasir%'
-   from public.sales where client_tx_id = (:'offline_discount_result'::jsonb ->> 'sale_id')::uuid),
+   from public.sales where id = (:'offline_discount_result'::jsonb ->> 'sale_id')::uuid),
   'offline cashier discount over limit is persisted as needs_review'
 );
 select tst.assert(
