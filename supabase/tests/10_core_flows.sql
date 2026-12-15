@@ -241,17 +241,17 @@ select tst.assert(:'joined' = :'tenant_a', 'cashier joined tenant A');
 select tst.assert((select count(*) = 1 from public.products), 'cashier sees products');
 select tst.assert((select count(*) = 2 from public.sales), 'cashier sees branch sales');
 select tst.assert(app.has_permission(current_setting('t.a')::uuid, 'sales.create'), 'auth.uid permission wrapper remains available');
-do $ begin
+do $authz$ begin
   perform app.user_has_permission('00000000-0000-0000-0000-0000000000a1', current_setting('t.a')::uuid, 'sales.discount');
   raise exception 'expected helper denial';
 exception when insufficient_privilege then null;
-end $;
-do $ begin
+end $authz$;
+do $authz$ begin
   perform app.user_can_access_branch('00000000-0000-0000-0000-0000000000a1', current_setting('t.a')::uuid,
     (select id from public.branches where tenant_id = current_setting('t.a')::uuid));
   raise exception 'expected helper denial';
 exception when insufficient_privilege then null;
-end $;
+end $authz$;
 -- cashier cannot manage products
 do $$ begin
   update public.products set name = 'Hacked' where id = '10000000-0000-0000-0000-000000000001';
