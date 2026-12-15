@@ -66,11 +66,14 @@ declare
   v_doc public.stock_opnames%rowtype;
   v_item jsonb;
   v_variant uuid;
-  v_quantity numeric(14,3);
+  v_quantity numeric;
   v_count integer := 0;
 begin
   if jsonb_typeof(p_counts) <> 'array' or jsonb_array_length(p_counts) > 5000 then
     raise exception 'Daftar hitung stok tidak valid' using errcode = '22023';
+  end if;
+  if (select count(*) <> count(distinct value ->> 'variantId') from jsonb_array_elements(p_counts)) then
+    raise exception 'Varian duplikat dalam hasil hitung' using errcode = '22023';
   end if;
   select * into v_doc
   from public.stock_opnames
