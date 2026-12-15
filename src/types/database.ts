@@ -1351,7 +1351,6 @@ export type Database = {
           branch_id: string;
           warehouse_id: string;
           po_number: string;
-          client_tx_id: string;
           supplier_invoice_number: string | null;
           status: string;
           order_date: string;
@@ -1362,9 +1361,6 @@ export type Database = {
           tax_amount: number;
           grand_total: number;
           paid_amount: number;
-          returned_amount: number;
-          supplier_credit_amount: number;
-          balance: number;
           payment_status: Database["public"]["Enums"]["payment_status"];
           note: string | null;
           created_by: string | null;
@@ -1372,6 +1368,10 @@ export type Database = {
           received_by: string | null;
           created_at: string;
           updated_at: string;
+          returned_amount: number;
+          supplier_credit_amount: number;
+          balance: number;
+          client_tx_id: string;
         };
         Insert: {
           id?: string;
@@ -1380,7 +1380,6 @@ export type Database = {
           branch_id: string;
           warehouse_id: string;
           po_number: string;
-          client_tx_id?: string;
           supplier_invoice_number?: string | null;
           status?: string;
           order_date?: string;
@@ -1391,9 +1390,6 @@ export type Database = {
           tax_amount?: number;
           grand_total?: number;
           paid_amount?: number;
-          returned_amount?: number;
-          supplier_credit_amount?: never;
-          balance?: never;
           payment_status?: Database["public"]["Enums"]["payment_status"];
           note?: string | null;
           created_by?: string | null;
@@ -1401,6 +1397,10 @@ export type Database = {
           received_by?: string | null;
           created_at?: string;
           updated_at?: string;
+          returned_amount?: number;
+          supplier_credit_amount?: never;
+          balance?: never;
+          client_tx_id?: string;
         };
         Update: {
           id?: string;
@@ -1409,7 +1409,6 @@ export type Database = {
           branch_id?: string;
           warehouse_id?: string;
           po_number?: string;
-          client_tx_id?: string;
           supplier_invoice_number?: string | null;
           status?: string;
           order_date?: string;
@@ -1420,9 +1419,6 @@ export type Database = {
           tax_amount?: number;
           grand_total?: number;
           paid_amount?: number;
-          returned_amount?: number;
-          supplier_credit_amount?: never;
-          balance?: never;
           payment_status?: Database["public"]["Enums"]["payment_status"];
           note?: string | null;
           created_by?: string | null;
@@ -1430,6 +1426,10 @@ export type Database = {
           received_by?: string | null;
           created_at?: string;
           updated_at?: string;
+          returned_amount?: number;
+          supplier_credit_amount?: never;
+          balance?: never;
+          client_tx_id?: string;
         };
         Relationships: [
           {
@@ -3369,10 +3369,6 @@ export type Database = {
         Args: { p_tenant: string; p_actor: string; p_warehouse: string; p_variant: string; p_type: Database["public"]["Enums"]["stock_movement_type"]; p_quantity: number; p_note: string; };
         Returns: number;
       };
-      create_purchase: {
-        Args: { p_tenant: string; p_actor: string; p_client_tx_id: string; p_supplier_id: string; p_branch_id: string; p_warehouse_id: string; p_items: Json; p_due_date?: string | null; p_note?: string | null; };
-        Returns: Json;
-      };
       commit_sale: {
         Args: { p: Json; };
         Returns: Json;
@@ -3384,6 +3380,10 @@ export type Database = {
       consume_rate_limit: {
         Args: { p_key: string; p_window_ms: number; };
         Returns: { hit_count: number; reset_at: string }[];
+      };
+      create_purchase: {
+        Args: { p_tenant: string; p_actor: string; p_client_tx_id: string; p_supplier_id: string; p_branch_id: string; p_warehouse_id: string; p_items: Json; p_due_date?: string | null; p_note?: string | null; };
+        Returns: Json;
       };
       create_stock_opname: {
         Args: { p_tenant: string; p_actor: string; p_branch: string; p_warehouse: string; p_code: string; p_note?: string | null; };
