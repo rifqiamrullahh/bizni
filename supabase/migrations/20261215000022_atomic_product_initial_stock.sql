@@ -28,8 +28,8 @@ begin
 
   if nullif(p ->> 'id', '') is null and v_track_stock then
     select exists (
-      select 1 from jsonb_array_elements(p -> 'variants') x
-      where coalesce(nullif(x ->> 'initial_stock', '')::numeric, 0) > 0
+      select 1 from jsonb_array_elements(p -> 'variants') as e(value)
+      where coalesce(nullif(e.value ->> 'initial_stock', '')::numeric, 0) > 0
     ) into v_needs_initial_stock;
   end if;
 
@@ -57,6 +57,7 @@ begin
     for v_variant in select * from jsonb_array_elements(p -> 'variants') loop
       v_initial := coalesce(nullif(v_variant ->> 'initial_stock', '')::numeric, 0);
       if v_initial > 0 then
+        v_variant_id := null;
         select id into v_variant_id
         from public.product_variants
         where tenant_id = v_tenant and product_id = v_product
