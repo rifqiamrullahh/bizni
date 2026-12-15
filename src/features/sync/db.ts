@@ -1,4 +1,4 @@
-import Dexie, { type EntityTable } from "dexie";
+import Dexie, { type EntityTable, type Table } from "dexie";
 import type { CheckoutRequestInput, CheckoutResult } from "@/features/sales/schemas";
 
 export interface CatalogItem {
@@ -84,7 +84,7 @@ export interface MetaEntry {
 }
 
 export class BizniDB extends Dexie {
-  catalogByBranch!: EntityTable<CatalogItem>;
+  catalogByBranch!: Table<CatalogItem, [string, string, string]>;
   stock!: EntityTable<CachedStock, "key">;
   customers!: EntityTable<CachedCustomer, "id">;
   paymentMethods!: EntityTable<CachedPaymentMethod, "id">;
