@@ -90,7 +90,7 @@ declare
   v_complete boolean;
   v_count integer := 0;
 begin
-  if p_client_tx_id is null or coalesce(jsonb_typeof(p_items), '') <> 'array' or jsonb_array_length(p_items) = 0 then
+  if p_client_tx_id is null or case when jsonb_typeof(p_items) = 'array' then jsonb_array_length(p_items) else 0 end = 0 then
     raise exception 'Kunci transaksi dan daftar barang wajib diisi' using errcode = '22023';
   end if;
 
@@ -260,7 +260,7 @@ declare
   v_branch uuid;
   v_count integer := 0;
 begin
-  if p_client_tx_id is null or coalesce(jsonb_typeof(p_items), '') <> 'array' or jsonb_array_length(p_items) = 0
+  if p_client_tx_id is null or case when jsonb_typeof(p_items) = 'array' then jsonb_array_length(p_items) else 0 end = 0
      or p_reason is null or char_length(trim(p_reason)) < 3 then
     raise exception 'Kunci transaksi, barang, dan alasan retur wajib diisi' using errcode = '22023';
   end if;
