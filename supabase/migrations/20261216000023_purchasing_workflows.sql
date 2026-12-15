@@ -430,7 +430,10 @@ begin
 end;
 $$;
 
-revoke all on function public.create_purchase(uuid, uuid, uuid, uuid, uuid, uuid, jsonb, date, text) from public, anon, authenticated;\ngrant execute on function public.create_purchase(uuid, uuid, uuid, uuid, uuid, uuid, jsonb, date, text) to service_role;\n\nrevoke all on function public.receive_purchase(uuid, uuid, uuid, uuid, jsonb, text) from public, anon, authenticated;
+revoke all on function public.create_purchase(uuid, uuid, uuid, uuid, uuid, uuid, jsonb, date, text) from public, anon, authenticated;
+grant execute on function public.create_purchase(uuid, uuid, uuid, uuid, uuid, uuid, jsonb, date, text) to service_role;
+
+revoke all on function public.receive_purchase(uuid, uuid, uuid, uuid, jsonb, text) from public, anon, authenticated;
 revoke all on function public.pay_purchase(uuid, uuid, uuid, uuid, uuid, bigint, text) from public, anon, authenticated;
 revoke all on function public.return_purchase(uuid, uuid, uuid, uuid, jsonb, text) from public, anon, authenticated;
 grant execute on function public.receive_purchase(uuid, uuid, uuid, uuid, jsonb, text) to service_role;
