@@ -68,6 +68,99 @@ create policy purchase_receipt_items_select on public.purchase_receipt_items for
       and app.can_access_branch(p.tenant_id, p.branch_id)
   ));
 
+-- Create a purchase order atomically; client retries return the original order.
+alter table public.purchases
+  add column client_tx_id uuid not null default gen_random_uuid();
+create unique index uq_purchases_client_tx on public.purchases(tenant_id, client_tx_id);
+
+create or replace function public.create_purchase(
+  p_tenant uuid, p_actor uuid, p_client_tx_id uuid, p_supplier_id uuid,
+  p_branch_id uuid, p_warehouse_id uuid, p_items jsonb,
+  p_due_date date default null, p_note text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $
+declare
+  v_supplier public.suppliers;
+  v_warehouse public.warehouses;
+  v_variant public.product_variants;
+  v_item jsonb;
+  v_qty numeric(14,3);
+  v_cost bigint;
+  v_line bigint;
+  v_subtotal bigint := 0;
+  v_purchase_id uuid;
+  v_po text;
+  v_existing public.purchases;
+begin
+  if p_client_tx_id is null
+     or (case when jsonb_typeof(p_items) = 'array' then jsonb_array_length(p_items) else 0 end) = 0
+     or jsonb_array_length(p_items) > 200 then
+    raise exception 'Daftar barang pembelian tidak valid' using errcode = '22023';
+  end if;
+  if not app.user_has_permission(p_actor, p_tenant, 'purchases.manage')
+     or not app.user_can_access_branch(p_actor, p_tenant, p_branch_id) then
+    raise exception 'Tidak memiliki izin membuat pembelian di cabang ini' using errcode = '42501';
+  end if;
+  select * into v_existing from public.purchases
+    where tenant_id = p_tenant and client_tx_id = p_client_tx_id;
+  if found then
+    return jsonb_build_object('purchase_id', v_existing.id, 'po_number', v_existing.po_number, 'duplicate', true);
+  end if;
+  select * into v_supplier from public.suppliers
+    where tenant_id = p_tenant and id = p_supplier_id and deleted_at is null;
+  if not found then raise exception 'Supplier tidak ditemukan' using errcode = '22023'; end if;
+  select * into v_warehouse from public.warehouses
+    where tenant_id = p_tenant and id = p_warehouse_id and branch_id = p_branch_id and is_active;
+  if not found then raise exception 'Gudang tidak aktif atau bukan milik cabang ini' using errcode = '22023'; end if;
+
+  v_purchase_id := gen_random_uuid();
+  v_po := 'PO-' || to_char(now() at time zone 'UTC', 'YYYYMMDD') || '-' || upper(substr(replace(v_purchase_id::text, '-', ''), 1, 8));
+
+  for v_item in select value from jsonb_array_elements(p_items) loop
+    if coalesce(v_item ->> 'variant_id', '') = '' then
+      raise exception 'Varian barang wajib diisi' using errcode = '22023';
+    end if;
+    v_qty := (v_item ->> 'quantity')::numeric;
+    v_cost := (v_item ->> 'unit_cost')::bigint;
+    if v_qty is null or v_qty <= 0 or v_qty > 1000000
+       or abs(v_qty * 1000 - round(v_qty * 1000)) > 0
+       or v_cost is null or v_cost < 0 or v_cost > 1000000000000 then
+      raise exception 'Kuantitas atau harga modal tidak valid' using errcode = '22023';
+    end if;
+    select pv.* into v_variant from public.product_variants pv
+      join public.products p on p.tenant_id = pv.tenant_id and p.id = pv.product_id
+      where pv.tenant_id = p_tenant and pv.id = (v_item ->> 'variant_id')::uuid
+        and pv.deleted_at is null and pv.status = 'active' and p.deleted_at is null and p.status = 'active';
+    if not found then raise exception 'Produk/varian tidak aktif atau tidak ditemukan' using errcode = '22023'; end if;
+    v_line := round(v_qty * v_cost)::bigint;
+    if v_subtotal > 1000000000000 - v_line then
+      raise exception 'Total pembelian terlalu besar' using errcode = '22023';
+    end if;
+    v_subtotal := v_subtotal + v_line;
+  end loop;
+
+  insert into public.purchases(id, tenant_id, supplier_id, branch_id, warehouse_id,
+    po_number, status, due_date, subtotal, grand_total, created_by, client_tx_id, note)
+  values(v_purchase_id, p_tenant, p_supplier_id, p_branch_id, p_warehouse_id,
+    v_po, 'ordered', p_due_date, v_subtotal, v_subtotal, p_actor, p_client_tx_id,
+    left(nullif(trim(p_note), ''), 500));
+
+  for v_item in select value from jsonb_array_elements(p_items) loop
+    v_qty := (v_item ->> 'quantity')::numeric;
+    v_cost := (v_item ->> 'unit_cost')::bigint;
+    v_line := round(v_qty * v_cost)::bigint;
+    insert into public.purchase_items(tenant_id, purchase_id, variant_id, quantity, unit_cost, line_total)
+    values(p_tenant, v_purchase_id, (v_item ->> 'variant_id')::uuid, v_qty, v_cost, v_line);
+  end loop;
+
+  return jsonb_build_object('purchase_id', v_purchase_id, 'po_number', v_po, 'duplicate', false);
+end;
+$;
+
 -- Receive all/part of an order in one transaction. Repeated client_tx_id
 -- returns the original receipt and never applies stock twice.
 create or replace function public.receive_purchase(
@@ -336,7 +429,7 @@ begin
 end;
 $$;
 
-revoke all on function public.receive_purchase(uuid, uuid, uuid, uuid, jsonb, text) from public, anon, authenticated;
+revoke all on function public.create_purchase(uuid, uuid, uuid, uuid, uuid, uuid, jsonb, date, text) from public, anon, authenticated;\ngrant execute on function public.create_purchase(uuid, uuid, uuid, uuid, uuid, uuid, jsonb, date, text) to service_role;\n\nrevoke all on function public.receive_purchase(uuid, uuid, uuid, uuid, jsonb, text) from public, anon, authenticated;
 revoke all on function public.pay_purchase(uuid, uuid, uuid, uuid, uuid, bigint, text) from public, anon, authenticated;
 revoke all on function public.return_purchase(uuid, uuid, uuid, uuid, jsonb, text) from public, anon, authenticated;
 grant execute on function public.receive_purchase(uuid, uuid, uuid, uuid, jsonb, text) to service_role;
