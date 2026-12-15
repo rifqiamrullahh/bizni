@@ -3339,7 +3339,7 @@ export type Database = {
       };
       consume_rate_limit: {
         Args: { p_key: string; p_window_ms: number; };
-        Returns: { hit_count: number; reset_at: string; }[];
+        Returns: { hit_count: number; reset_at: string }[];
       };
       create_tenant: {
         Args: { p_name: string; p_slug: string; p_business_type: string; p_branch_name: string; p_phone?: string; p_address?: string; };
