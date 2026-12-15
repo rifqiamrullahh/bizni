@@ -150,5 +150,47 @@ begin
 exception when sqlstate '23514' then null;
 end $$;
 
+-- Offline source cannot bypass the cashier discount ceiling.
+set role service_role;
+do $
+begin
+  perform public.commit_sale(jsonb_build_object(
+    'tenant_id', (select id from public.tenants where slug = 'toko-batik-a'),
+    'user_id', '00000000-0000-0000-0000-0000000000a2',
+    'branch_id', (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'PST'),
+    'client_tx_id', '70000000-0000-0000-0000-0000000000a1',
+    'source', 'offline',
+    'items', jsonb_build_array(jsonb_build_object(
+      'variant_id', '20000000-0000-0000-0000-000000000001',
+      'quantity', 1,
+      'unit_price', 250000,
+      'line_subtotal', 250000,
+      'discount_amount', 50000,
+      'discount_kind', 'amount',
+      'discount_value', 50000,
+      'line_total', 200000
+    )),
+    'subtotal', 250000,
+    'item_discount_total', 50000,
+    'transaction_discount', 0,
+    'taxable_amount', 200000,
+    'tax_rate_bp', 0,
+    'tax_inclusive', false,
+    'tax_amount', 0,
+    'shipping_fee', 0,
+    'grand_total', 200000,
+    'due_amount', 0,
+    'change_amount', 0,
+    'payments', jsonb_build_array(jsonb_build_object(
+      'payment_method_id', (select id from public.payment_methods where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and type = 'cash'),
+      'type', 'cash',
+      'amount', 200000,
+      'tendered', 200000
+    ))
+  ));
+  raise exception 'expected cashier discount rejection';
+exception when insufficient_privilege then null;
+end $;
+
 reset role;
 \echo '  audit hardening OK'
