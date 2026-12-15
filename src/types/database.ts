@@ -1450,6 +1450,27 @@ export type Database = {
           },
         ];
       };
+      rate_limit_counters: {
+        Row: {
+          key_hash: string;
+          window_started_at: string;
+          hit_count: number;
+          updated_at: string;
+        };
+        Insert: {
+          key_hash: string;
+          window_started_at: string;
+          hit_count: number;
+          updated_at: string;
+        };
+        Update: {
+          key_hash?: string;
+          window_started_at?: string;
+          hit_count?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       receipt_templates: {
         Row: {
           id: string;
