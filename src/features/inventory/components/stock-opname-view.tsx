@@ -146,7 +146,7 @@ export function StockOpnameView() {
                     <Table>
                       <TableHeader><TableRow><TableHead>Produk</TableHead><TableHead className="text-right">Sistem</TableHead><TableHead className="w-32 text-right">Fisik</TableHead><TableHead className="text-right">Selisih</TableHead></TableRow></TableHeader>
                       <TableBody>
-                        {items.data.items.map((item) => {
+                        {(items.data?.items ?? []).map((item) => {
                           const product = catalogById.get(item.variant_id);
                           const qty = Number(counts[item.variant_id] ?? item.counted_qty);
                           return <TableRow key={item.id}>
@@ -161,7 +161,7 @@ export function StockOpnameView() {
                   </div>
                   {selected.status === "draft" ? <div className="mt-3 flex flex-wrap justify-end gap-2">
                     <Button variant="outline" disabled={!dirty || save.isPending} loading={save.isPending} onClick={() => save.mutate()}><Save className="mr-2 size-4" /> Simpan hitungan</Button>
-                    <Button disabled={dirty || confirm.isPending || items.data.items.length === 0} loading={confirm.isPending} onClick={() => confirm.mutate()}><ClipboardCheck className="mr-2 size-4" /> Konfirmasi & terapkan stok</Button>
+                    <Button disabled={dirty || confirm.isPending || (items.data?.items.length ?? 0) === 0} loading={confirm.isPending} onClick={() => confirm.mutate()}><ClipboardCheck className="mr-2 size-4" /> Konfirmasi & terapkan stok</Button>
                   </div> : null}
                 </>
               )}
