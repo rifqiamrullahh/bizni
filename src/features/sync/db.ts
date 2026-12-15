@@ -4,7 +4,6 @@ import type { CheckoutRequestInput, CheckoutResult } from "@/features/sales/sche
 export interface CatalogItem {
   variantId: string;
   tenantId: string;
-  branchId: string;
   productId: string;
   productName: string;
   variantName: string;
@@ -84,7 +83,7 @@ export interface MetaEntry {
 }
 
 export class BizniDB extends Dexie {
-  catalog!: EntityTable<CatalogItem, [string, string, string]>;
+  catalog!: EntityTable<CatalogItem, "variantId">;
   stock!: EntityTable<CachedStock, "key">;
   customers!: EntityTable<CachedCustomer, "id">;
   paymentMethods!: EntityTable<CachedPaymentMethod, "id">;
@@ -103,12 +102,6 @@ export class BizniDB extends Dexie {
       heldCarts: "id, [tenantId+branchId], createdAt",
       meta: "key",
     });
-    // Old cache entries have no reliable branch owner; clear them during upgrade.
-    this.version(2)
-      .stores({
-        catalog: "[tenantId+branchId+variantId], [tenantId+branchId], tenantId, branchId, *barcodes, sku, productName",
-      })
-      .upgrade((tx) => tx.table("catalog").clear());
   }
 }
 
@@ -137,8 +130,8 @@ export async function getDeviceId(db: BizniDB): Promise<string> {
 
 /** Wipes all local business data (logout / tenant switch). */
 export async function clearLocalData(db: BizniDB, options: { keepOutbox: boolean }): Promise<void> {
-  await db.transaction("rw", [db.catalog, db.stock, db.customers, db.paymentMethods, db.meta, db.outbox, db.heldCarts], async () => {
-    await Promise.all([db.catalog.clear(), db.stock.clear(), db.customers.clear(), db.paymentMethods.clear(), db.heldCarts.clear()]);
+  await db.transaction("rw", [db.catalogByBranch, db.stock, db.customers, db.paymentMethods, db.meta, db.outbox, db.heldCarts], async () => {
+    await Promise.all([db.catalogByBranch.clear(), db.stock.clear(), db.customers.clear(), db.paymentMethods.clear(), db.heldCarts.clear()]);
     if (!options.keepOutbox) await db.outbox.clear();
     await db.meta.where("key").notEqual("deviceId").delete();
   });

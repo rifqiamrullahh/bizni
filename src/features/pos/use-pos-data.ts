@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { toast } from "sonner";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getDeviceId, getLocalDb, getMeta } from "@/features/sync/db";
+import { getDeviceId, getLocalDb } from "@/features/sync/db";
 import { lastCatalogSync, syncCatalog } from "@/features/sync/catalog-sync";
 import { flushOutbox, httpSubmitter, pendingStockDeltas, pruneSynced } from "@/features/sync/outbox";
 import { useOnReconnect } from "@/hooks/use-online-status";
@@ -20,7 +20,7 @@ export function usePosData(tenantId: string, branchId: string | null) {
   const [syncError, setSyncError] = useState<string | null>(null);
   const syncingRef = useRef(false);
 
-  const catalog = useLiveQuery(() => db.catalog.where("tenantId").equals(tenantId).sortBy("productName"), [tenantId]);
+  const catalog = useLiveQuery(() => db.catalogByBranch.where("tenantId").equals(tenantId).sortBy("productName"), [tenantId]);
   const customers = useLiveQuery(() => db.customers.where("tenantId").equals(tenantId).toArray(), [tenantId]);
   const paymentMethods = useLiveQuery(
     () => db.paymentMethods.where("tenantId").equals(tenantId).sortBy("sortOrder"),
