@@ -21,7 +21,7 @@ export function usePosData(tenantId: string, branchId: string | null) {
   const syncingRef = useRef(false);
 
   const catalog = useLiveQuery(
-    () => (branchId ? db.catalogByBranch.where("[tenantId+branchId]").equals([tenantId, branchId]).sortBy("productName") : Promise.resolve([])),
+    () => db.catalogByBranch.where("[tenantId+branchId]").equals([tenantId, branchId ?? ""]).sortBy("productName"),
     [tenantId, branchId],
   );
   const customers = useLiveQuery(() => db.customers.where("tenantId").equals(tenantId).toArray(), [tenantId]);
