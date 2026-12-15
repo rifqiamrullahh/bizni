@@ -39,6 +39,11 @@ apply_migrations() {
     if [ -n "$skip_prefix" ] && [[ "$name" == "$skip_prefix"* ]]; then
       continue
     fi
+    # The upgrade fixture intentionally starts at 0014, seeds legacy billing
+    # rows, then applies 0015 before exercising all later migrations.
+    if [ "$label" = "upgrade db" ] && [[ "$name" > "20261128000014" ]]; then
+      continue
+    fi
     echo "migrate: $name${label:+ ($label)}"
     { echo "set role migrator;"; cat "$f"; } | psql -qX -v ON_ERROR_STOP=1 "$url" >/dev/null
   done
@@ -69,6 +74,12 @@ psql -qX -v ON_ERROR_STOP=1 -f "$ROOT/supabase/tests/upgrade/00_seed_duplicates.
 echo "migrate: 20261128000015_billing_hardening.sql (upgrade db)"
 { echo "set role migrator;"; cat "$ROOT/supabase/migrations/20261128000015_billing_hardening.sql"; } \
   | psql -qX -v ON_ERROR_STOP=1 "$UPGRADE_URL" >/dev/null
+# Apply all post-0015 migrations only after the legacy billing cleanup ran.
+for f in "$ROOT"/supabase/migrations/202612*.sql; do
+  name="$(basename "$f")"
+  echo "migrate: $name (upgrade db)"
+  { echo "set role migrator;"; cat "$f"; } | psql -qX -v ON_ERROR_STOP=1 "$UPGRADE_URL" >/dev/null
+done
 apply_helpers "$UPGRADE_URL"
 echo "test:    upgrade/15_duplicate_cleanup.sql"
 psql -qX -v ON_ERROR_STOP=1 -o /dev/null -f "$ROOT/supabase/tests/upgrade/15_duplicate_cleanup.sql" "$UPGRADE_URL"
