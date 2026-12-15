@@ -73,6 +73,15 @@ export interface FlushReport {
 
 let flushing: Promise<FlushReport> | null = null;
 
+function parseOutboxLease(value: string | number | undefined): { owner?: string; expiresAt?: number } | undefined {
+  if (typeof value !== "string") return undefined;
+  try {
+    return JSON.parse(value) as { owner?: string; expiresAt?: number };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Sends due outbox entries one by one (in creation order). Concurrent calls
  * within a tab share the same run; across tabs we use the Web Locks API.
@@ -147,9 +156,9 @@ export function flushOutbox(db: BizniDB, submit: SaleSubmitter, now: () => numbe
     const leaseMs = 120_000;
     const acquired = await db.transaction("rw", db.meta, async () => {
       const current = await db.meta.get(lockKey);
-      const lease = current?.value as { owner?: string; expiresAt?: number } | undefined;
+      const lease = parseOutboxLease(current?.value);
       if (lease?.expiresAt && lease.expiresAt > now()) return false;
-      await db.meta.put({ key: lockKey, value: { owner, expiresAt: now() + leaseMs } });
+      await db.meta.put({ key: lockKey, value: JSON.stringify({ owner, expiresAt: now() + leaseMs }) });
       return true;
     });
 
@@ -160,9 +169,9 @@ export function flushOutbox(db: BizniDB, submit: SaleSubmitter, now: () => numbe
     const renewLock = () =>
       db.transaction("rw", db.meta, async () => {
         const current = await db.meta.get(lockKey);
-        const lease = current?.value as { owner?: string; expiresAt?: number } | undefined;
+        const lease = parseOutboxLease(current?.value);
         if (lease?.owner !== owner) return false;
-        await db.meta.put({ key: lockKey, value: { owner, expiresAt: now() + leaseMs } });
+        await db.meta.put({ key: lockKey, value: JSON.stringify({ owner, expiresAt: now() + leaseMs }) });
         return true;
       });
 
@@ -171,7 +180,7 @@ export function flushOutbox(db: BizniDB, submit: SaleSubmitter, now: () => numbe
     } finally {
       await db.transaction("rw", db.meta, async () => {
         const current = await db.meta.get(lockKey);
-        const lease = current?.value as { owner?: string } | undefined;
+        const lease = parseOutboxLease(current?.value);
         if (lease?.owner === owner) await db.meta.delete(lockKey);
       });
     }
