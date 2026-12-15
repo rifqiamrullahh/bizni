@@ -983,6 +983,27 @@ export type Database = {
           },
         ];
       };
+      rate_limit_buckets: {
+        Row: {
+          key: string;
+          window_started_at: string;
+          hit_count: number;
+          updated_at: string;
+        };
+        Insert: {
+          key: string;
+          window_started_at: string;
+          hit_count: number;
+          updated_at?: string;
+        };
+        Update: {
+          key?: string;
+          window_started_at?: string;
+          hit_count?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       products: {
         Row: {
           id: string;
@@ -3315,6 +3336,10 @@ export type Database = {
       commit_sale: {
         Args: { p: Json; };
         Returns: Json;
+      };
+      consume_rate_limit: {
+        Args: { p_key: string; p_window_ms: number; };
+        Returns: { hit_count: number; reset_at: string; }[];
       };
       create_tenant: {
         Args: { p_name: string; p_slug: string; p_business_type: string; p_branch_name: string; p_phone?: string; p_address?: string; };
