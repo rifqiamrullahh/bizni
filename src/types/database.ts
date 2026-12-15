@@ -3341,6 +3341,14 @@ export type Database = {
         Args: { p_key: string; p_window_ms: number; };
         Returns: { hit_count: number; reset_at: string }[];
       };
+      confirm_stock_opname: {
+        Args: { p_tenant: string; p_actor: string; p_opname: string; };
+        Returns: number;
+      };
+      create_stock_opname: {
+        Args: { p_tenant: string; p_actor: string; p_branch: string; p_warehouse: string; p_code: string; p_note?: string | null; };
+        Returns: string;
+      };
       create_tenant: {
         Args: { p_name: string; p_slug: string; p_business_type: string; p_branch_name: string; p_phone?: string; p_address?: string; };
         Returns: string;
@@ -3364,6 +3372,10 @@ export type Database = {
       save_product_with_initial_stock: {
         Args: { p_product: Json; p_branch?: string; p_initial_stock?: Json; };
         Returns: string;
+      };
+      update_stock_opname_counts: {
+        Args: { p_tenant: string; p_actor: string; p_opname: string; p_counts: Json; };
+        Returns: number;
       };
       update_member_access: {
         Args: { p_tenant: string; p_actor: string; p_tenant_user_id: string; p_role_id: string; p_status: Database["public"]["Enums"]["member_status"]; p_all_branches: boolean; p_branch_ids: string[]; };
