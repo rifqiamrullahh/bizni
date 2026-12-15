@@ -34,3 +34,11 @@ export const purchaseReturnSchema = z.object({
   reason: z.string().trim().min(3).max(500),
   items: z.array(z.object({ purchaseItemId: z.uuid(), quantity })).min(1).max(200),
 });
+
+export const supplierCreateSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  phone: z.string().trim().max(30).nullable().optional(),
+  contactName: z.string().trim().max(120).nullable().optional(),
+  address: z.string().trim().max(500).nullable().optional(),
+  paymentTermDays: z.number().int().min(0).max(365).default(0),
+});
