@@ -46,7 +46,7 @@ export async function submitSale(
     return { kind: "offline", tempNumber, reason: "Perangkat offline" };
   }
 
-  await db.outbox.update(params.payload.clientTxId, { status: "syncing" });
+  await db.outbox.update(params.payload.clientTxId, { status: "syncing", syncStartedAt: Date.now() });
   const response = await submit(params.tenantId, { ...params.payload, source: "online" });
   if (response.ok && response.result) {
     await db.outbox.update(params.payload.clientTxId, { status: "synced", syncedAt: Date.now(), syncStartedAt: null, result: response.result, attempts: 1 });
