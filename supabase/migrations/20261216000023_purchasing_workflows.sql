@@ -98,7 +98,7 @@ declare
 begin
   if p_client_tx_id is null
      or (case when jsonb_typeof(p_items) = 'array' then jsonb_array_length(p_items) else 0 end) = 0
-     or jsonb_array_length(p_items) > 200 then
+     or (case when jsonb_typeof(p_items) = 'array' then jsonb_array_length(p_items) else 0 end) > 200 then
     raise exception 'Daftar barang pembelian tidak valid' using errcode = '22023';
   end if;
   if not app.user_has_permission(p_actor, p_tenant, 'purchases.manage')
@@ -114,7 +114,7 @@ begin
     where tenant_id = p_tenant and id = p_supplier_id and deleted_at is null;
   if not found then raise exception 'Supplier tidak ditemukan' using errcode = '22023'; end if;
   select * into v_warehouse from public.warehouses
-    where tenant_id = p_tenant and id = p_warehouse_id and branch_id = p_branch_id and is_active;
+    where tenant_id = p_tenant and id = p_warehouse_id and branch_id = p_branch_id and status = 'active';
   if not found then raise exception 'Gudang tidak aktif atau bukan milik cabang ini' using errcode = '22023'; end if;
 
   v_purchase_id := gen_random_uuid();
