@@ -252,7 +252,7 @@ update public.store_settings
 set tax_enabled = true, tax_rate_bp = 1000, tax_inclusive = false
 where tenant_id = (select id from public.tenants where slug = 'toko-batik-a');
 
-do $
+do $$
 begin
   perform public.commit_sale(jsonb_build_object(
     'tenant_id', (select id from public.tenants where slug = 'toko-batik-a'),
@@ -288,7 +288,7 @@ begin
   ));
   raise exception 'expected tax calculation rejection';
 exception when check_violation then null;
-end $;
+end $$;
 
 reset role;
 \echo '  audit hardening OK'
