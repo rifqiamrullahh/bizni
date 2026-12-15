@@ -1213,21 +1213,90 @@ export type Database = {
         ];
       };
       purchase_receipt_items: {
-        Row: { id: string; tenant_id: string; receipt_id: string; purchase_item_id: string; quantity: number; unit_cost: number; };
-        Insert: { id?: string; tenant_id: string; receipt_id: string; purchase_item_id: string; quantity: number; unit_cost: number; };
-        Update: { id?: string; tenant_id?: string; receipt_id?: string; purchase_item_id?: string; quantity?: number; unit_cost?: number; };
+        Row: {
+          id: string;
+          tenant_id: string;
+          receipt_id: string;
+          purchase_item_id: string;
+          quantity: number;
+          unit_cost: number;
+        };
+        Insert: {
+          id?: string;
+          tenant_id: string;
+          receipt_id: string;
+          purchase_item_id: string;
+          quantity: number;
+          unit_cost: number;
+        };
+        Update: {
+          id?: string;
+          tenant_id?: string;
+          receipt_id?: string;
+          purchase_item_id?: string;
+          quantity?: number;
+          unit_cost?: number;
+        };
         Relationships: [
-          { foreignKeyName: "purchase_receipt_items_tenant_id_purchase_item_id_fkey"; columns: ["tenant_id", "purchase_item_id"]; isOneToOne: false; referencedRelation: "purchase_items"; referencedColumns: ["tenant_id", "id"]; },
-          { foreignKeyName: "purchase_receipt_items_tenant_id_receipt_id_fkey"; columns: ["tenant_id", "receipt_id"]; isOneToOne: false; referencedRelation: "purchase_receipts"; referencedColumns: ["tenant_id", "id"]; },
+          {
+            foreignKeyName: "purchase_receipt_items_tenant_id_purchase_item_id_fkey"
+            columns: ["tenant_id", "purchase_item_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_items"
+            referencedColumns: ["tenant_id", "id"]
+          },
+          {
+            foreignKeyName: "purchase_receipt_items_tenant_id_receipt_id_fkey"
+            columns: ["tenant_id", "receipt_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_receipts"
+            referencedColumns: ["tenant_id", "id"]
+          },
         ];
       };
       purchase_receipts: {
-        Row: { id: string; tenant_id: string; purchase_id: string; client_tx_id: string; received_at: string; received_by: string; note: string | null; };
-        Insert: { id?: string; tenant_id: string; purchase_id: string; client_tx_id: string; received_at?: string; received_by: string; note?: string | null; };
-        Update: { id?: string; tenant_id?: string; purchase_id?: string; client_tx_id?: string; received_at?: string; received_by?: string; note?: string | null; };
+        Row: {
+          id: string;
+          tenant_id: string;
+          purchase_id: string;
+          client_tx_id: string;
+          received_at: string;
+          received_by: string;
+          note: string | null;
+        };
+        Insert: {
+          id?: string;
+          tenant_id: string;
+          purchase_id: string;
+          client_tx_id: string;
+          received_at?: string;
+          received_by: string;
+          note?: string | null;
+        };
+        Update: {
+          id?: string;
+          tenant_id?: string;
+          purchase_id?: string;
+          client_tx_id?: string;
+          received_at?: string;
+          received_by?: string;
+          note?: string | null;
+        };
         Relationships: [
-          { foreignKeyName: "purchase_receipts_received_by_fkey"; columns: ["received_by"]; isOneToOne: false; referencedRelation: "profiles"; referencedColumns: ["id"]; },
-          { foreignKeyName: "purchase_receipts_tenant_id_purchase_id_fkey"; columns: ["tenant_id", "purchase_id"]; isOneToOne: false; referencedRelation: "purchases"; referencedColumns: ["tenant_id", "id"]; },
+          {
+            foreignKeyName: "purchase_receipts_received_by_fkey"
+            columns: ["received_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "purchase_receipts_tenant_id_purchase_id_fkey"
+            columns: ["tenant_id", "purchase_id"]
+            isOneToOne: false
+            referencedRelation: "purchases"
+            referencedColumns: ["tenant_id", "id"]
+          },
         ];
       };
       purchase_return_items: {
@@ -1369,8 +1438,8 @@ export type Database = {
           created_at: string;
           updated_at: string;
           returned_amount: number;
-          supplier_credit_amount: number;
-          balance: number;
+          supplier_credit_amount: number | null;
+          balance: number | null;
           client_tx_id: string;
         };
         Insert: {
@@ -3382,15 +3451,15 @@ export type Database = {
         Returns: { hit_count: number; reset_at: string }[];
       };
       create_purchase: {
-        Args: { p_tenant: string; p_actor: string; p_client_tx_id: string; p_supplier_id: string; p_branch_id: string; p_warehouse_id: string; p_items: Json; p_due_date?: string | null; p_note?: string | null; };
+        Args: { p_tenant: string; p_actor: string; p_client_tx_id: string; p_supplier_id: string; p_branch_id: string; p_warehouse_id: string; p_items: Json; p_due_date?: string; p_note?: string; };
         Returns: Json;
       };
       create_stock_opname: {
-        Args: { p_tenant: string; p_actor: string; p_branch: string; p_warehouse: string; p_code: string; p_note?: string | null; };
+        Args: { p_tenant: string; p_actor: string; p_branch: string; p_warehouse: string; p_code: string; p_note?: string; };
         Returns: string;
       };
       create_stock_transfer: {
-        Args: { p_tenant: string; p_actor: string; p_from_branch: string; p_from_warehouse: string; p_to_branch: string; p_to_warehouse: string; p_code: string; p_items: Json; p_note?: string | null; };
+        Args: { p_tenant: string; p_actor: string; p_from_branch: string; p_from_warehouse: string; p_to_branch: string; p_to_warehouse: string; p_code: string; p_items: Json; p_note?: string; };
         Returns: string;
       };
       create_tenant: {
@@ -3410,11 +3479,11 @@ export type Database = {
         Returns: { permission_code: string; is_owner: boolean }[];
       };
       pay_purchase: {
-        Args: { p_tenant: string; p_actor: string; p_purchase_id: string; p_client_tx_id: string; p_payment_method_id: string; p_amount: number; p_reference?: string | null; };
+        Args: { p_tenant: string; p_actor: string; p_purchase_id: string; p_client_tx_id: string; p_payment_method_id: string; p_amount: number; p_reference?: string; };
         Returns: Json;
       };
       receive_purchase: {
-        Args: { p_tenant: string; p_actor: string; p_purchase_id: string; p_client_tx_id: string; p_items: Json; p_note?: string | null; };
+        Args: { p_tenant: string; p_actor: string; p_purchase_id: string; p_client_tx_id: string; p_items: Json; p_note?: string; };
         Returns: Json;
       };
       receive_stock_transfer: {
