@@ -155,7 +155,7 @@ end $$;
 
 -- Offline source cannot bypass the cashier discount ceiling.
 set role service_role;
-do $
+do $$
 begin
   perform public.commit_sale(jsonb_build_object(
     'tenant_id', (select id from public.tenants where slug = 'toko-batik-a'),
@@ -193,7 +193,7 @@ begin
   ));
   raise exception 'expected cashier discount rejection';
 exception when insufficient_privilege then null;
-end $;
+end $$;
 
 -- Shared Postgres rate-limit counter increments atomically.
 reset role;
@@ -210,7 +210,7 @@ select tst.assert(
 -- Product and initial stock are one transaction: invalid initial stock
 -- must roll back the product and its variants as well.
 select tst.login('00000000-0000-0000-0000-0000000000a1');
-do $
+do $$
 begin
   perform public.save_product_with_initial_stock(
     jsonb_build_object(
@@ -239,7 +239,7 @@ begin
   );
   raise exception 'expected invalid initial stock failure';
 exception when sqlstate '22023' then null;
-end $;
+end $$;
 select tst.assert(
   (select count(*) = 0 from public.products where name = 'Atomic Initial Stock Failure'),
   'failed initial stock rolls back product creation'
