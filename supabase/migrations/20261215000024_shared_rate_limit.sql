@@ -38,10 +38,10 @@ begin
           else current_counter.hit_count + 1
         end,
         updated_at = v_now
-  returning rate_limit_counters.hit_count, rate_limit_counters.window_started_at + v_window;
+  returning current_counter.hit_count, current_counter.window_started_at + v_window;
 
   -- Opportunistic cleanup of expired keys to keep the shared table bounded.
-  if mod(abs(hashtext(p_key_hash))::bigint, 100) = 0 then
+  if mod(abs(hashtext(p_key_hash)::bigint), 100) = 0 then
     delete from public.rate_limit_counters
     where updated_at < v_now - interval '2 days';
   end if;
