@@ -25,6 +25,7 @@ export function StockOpnameView() {
   const tenant = useTenant();
   const qc = useQueryClient();
   const branchId = tenant.activeBranchId;
+  const canManage = tenant.can("inventory.manage");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [counts, setCounts] = useState<Record<string, string>>({});
@@ -112,7 +113,7 @@ export function StockOpnameView() {
         <Field label="Catatan dokumen" htmlFor="opname-note">
           <Input id="opname-note" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="Contoh: Stok opname akhir bulan" />
         </Field>
-        <div><Button loading={create.isPending} onClick={() => create.mutate()}><Plus className="mr-2 size-4" /> Buat dokumen opname</Button></div>
+        {canManage ? <div><Button loading={create.isPending} onClick={() => create.mutate()}><Plus className="mr-2 size-4" /> Buat dokumen opname</Button></div> : null}
       </Card>
       {docs.isError ? <ErrorState message={docs.error.message} onRetry={() => void docs.refetch()} /> : null}
       <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
@@ -152,14 +153,14 @@ export function StockOpnameView() {
                           return <TableRow key={item.id}>
                             <TableCell><p className="font-medium">{product?.product_name ?? "Produk"}</p><p className="text-xs text-muted-foreground">{[product?.variant_name, product?.sku].filter(Boolean).join(" · ")}</p></TableCell>
                             <TableCell className="text-right tabular-nums">{formatQty(item.system_qty)}</TableCell>
-                            <TableCell className="text-right">{selected.status === "draft" ? <Input type="number" min="0" max="1000000" step="0.001" className="h-9 text-right" value={counts[item.variant_id] ?? String(item.counted_qty)} onChange={(e) => { setDirty(true); setCounts((v) => ({ ...v, [item.variant_id]: e.target.value })); }} /> : formatQty(item.counted_qty)}</TableCell>
+                            <TableCell className="text-right">{selected.status === "draft" && canManage ? <Input type="number" min="0" max="1000000" step="0.001" className="h-9 text-right" value={counts[item.variant_id] ?? String(item.counted_qty)} onChange={(e) => { setDirty(true); setCounts((v) => ({ ...v, [item.variant_id]: e.target.value })); }} /> : formatQty(item.counted_qty)}</TableCell>
                             <TableCell className={`text-right tabular-nums ${qty - item.system_qty < 0 ? "text-red-600" : qty - item.system_qty > 0 ? "text-emerald-700" : ""}`}>{qty - item.system_qty > 0 ? "+" : ""}{formatQty(qty - item.system_qty)}</TableCell>
                           </TableRow>;
                         })}
                       </TableBody>
                     </Table>
                   </div>
-                  {selected.status === "draft" ? <div className="mt-3 flex flex-wrap justify-end gap-2">
+                  {selected.status === "draft" && canManage ? <div className="mt-3 flex flex-wrap justify-end gap-2">
                     <Button variant="outline" disabled={!dirty || save.isPending} loading={save.isPending} onClick={() => save.mutate()}><Save className="mr-2 size-4" /> Simpan hitungan</Button>
                     <Button disabled={dirty || confirm.isPending || (items.data?.items.length ?? 0) === 0} loading={confirm.isPending} onClick={() => confirm.mutate()}><ClipboardCheck className="mr-2 size-4" /> Konfirmasi & terapkan stok</Button>
                   </div> : null}
