@@ -350,7 +350,7 @@ end $$;
 -- Stock transfers deduct at send, receive partial quantities, and are retry-safe.
 reset role;
 set role service_role;
-do $
+do $$
 declare
   v_tenant uuid := (select id from public.tenants where slug = 'toko-batik-a');
   v_branch_a uuid := (select id from public.branches where tenant_id = (select id from public.tenants where slug = 'toko-batik-a') and code = 'PST');
@@ -420,7 +420,7 @@ begin
   if (select count(*) <> 2 from public.stock_movements where reference_type = 'transfer' and reference_id = v_transfer and movement_type = 'transfer_in') then
     raise exception 'transfer receipt retry created duplicate movements';
   end if;
-end $;
+end $$;
 
 reset role;
 \echo '  audit hardening OK'
