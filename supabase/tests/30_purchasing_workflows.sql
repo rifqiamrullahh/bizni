@@ -67,8 +67,8 @@ select public.return_purchase(:'tenant_id', '00000000-0000-0000-0000-0000000000a
   jsonb_build_array(jsonb_build_object('purchase_item_id', :'purchase_item_id', 'quantity', 1)), 'Barang cacat') as ret1 \gset
 select tst.assert((:'ret1'::jsonb ->> 'total_amount')::bigint = 10000, 'return amount calculated');
 select tst.assert(
-  (select quantity = :'opening_stock'::numeric + 2 from public.stock_balances where warehouse_id = :'warehouse_id' and variant_id = :'variant_id')
-  and (select quantity = -1 and balance_after = :'opening_stock'::numeric + 2
+  (select quantity = current_setting('test.opening_stock')::numeric + 2 from public.stock_balances where warehouse_id = :'warehouse_id' and variant_id = :'variant_id')
+  and (select quantity = -1 and balance_after = current_setting('test.opening_stock')::numeric + 2
        from public.stock_movements where reference_id = (:'ret1'::jsonb ->> 'return_id')::uuid and movement_type = 'purchase_return'),
   'return reduces stock by the returned quantity');
 select tst.assert((select returned_amount = 10000 and supplier_credit_amount = 10000 and balance = 0 and payment_status = 'paid'
