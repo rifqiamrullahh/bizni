@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { HttpError } from "@/lib/utils/http";
 
 /**
@@ -11,7 +12,7 @@ export interface RateLimitStore {
   increment(key: string, windowMs: number): Promise<{ count: number; resetAt: number }>;
 }
 
-class MemoryStore implements RateLimitStore {
+export class MemoryRateLimitStore implements RateLimitStore {
   private readonly hits = new Map<string, { count: number; resetAt: number }>();
   async increment(key: string, windowMs: number) {
     const now = Date.now();
@@ -29,7 +30,27 @@ class MemoryStore implements RateLimitStore {
   }
 }
 
-let store: RateLimitStore = new MemoryStore();
+class SharedDatabaseStore implements RateLimitStore {
+  async increment(key: string, windowMs: number) {
+    const { createSupabaseAdminClient } = await import("@/lib/supabase/admin");
+    const admin = createSupabaseAdminClient();
+    const keyHash = createHash("sha256").update(key).digest("hex");
+    const { data, error } = await admin.rpc("consume_rate_limit", {
+      p_key_hash: keyHash,
+      p_window_ms: windowMs,
+    });
+    if (error || !data?.[0]) {
+      // Fail closed: do not silently fall back to per-instance limits in SaaS.
+      throw new HttpError(503, "rate_limit_unavailable", "Layanan pembatasan permintaan sedang tidak tersedia");
+    }
+    return {
+      count: data[0].hit_count,
+      resetAt: new Date(data[0].reset_at).getTime(),
+    };
+  }
+}
+
+let store: RateLimitStore = new SharedDatabaseStore();
 
 export function setRateLimitStore(custom: RateLimitStore): void {
   store = custom;

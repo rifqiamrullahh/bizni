@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { rateLimit } from "./rate-limit";
+import { MemoryRateLimitStore, rateLimit, setRateLimitStore } from "./rate-limit";
+import { beforeEach } from "vitest";
+
+beforeEach(() => setRateLimitStore(new MemoryRateLimitStore()));
 
 describe("rateLimit", () => {
   it("blocks after limit within window", async () => {

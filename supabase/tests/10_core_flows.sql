@@ -240,6 +240,18 @@ select public.accept_invitation('secret-token') as joined \gset
 select tst.assert(:'joined' = :'tenant_a', 'cashier joined tenant A');
 select tst.assert((select count(*) = 1 from public.products), 'cashier sees products');
 select tst.assert((select count(*) = 2 from public.sales), 'cashier sees branch sales');
+select tst.assert(app.has_permission(current_setting('t.a')::uuid, 'sales.create'), 'auth.uid permission wrapper remains available');
+do $authz$ begin
+  perform app.user_has_permission('00000000-0000-0000-0000-0000000000a1', current_setting('t.a')::uuid, 'sales.discount');
+  raise exception 'expected helper denial';
+exception when insufficient_privilege then null;
+end $authz$;
+do $authz$ begin
+  perform app.user_can_access_branch('00000000-0000-0000-0000-0000000000a1', current_setting('t.a')::uuid,
+    (select id from public.branches where tenant_id = current_setting('t.a')::uuid));
+  raise exception 'expected helper denial';
+exception when insufficient_privilege then null;
+end $authz$;
 -- cashier cannot manage products
 do $$ begin
   update public.products set name = 'Hacked' where id = '10000000-0000-0000-0000-000000000001';
@@ -313,3 +325,255 @@ select tst.assert((select deleted_at is not null from public.products where id =
 select tst.assert((select count(*) = 0 from public.v_pos_catalog where product_id = :'kaos'), 'hidden from POS');
 select tst.login(null);
 \echo '  product flows OK'
+
+
+-- P0 regression: offline cashier discount above policy must be flagged.
+select tst.login(null);
+set role service_role;
+select public.adjust_stock(:'tenant_a', '00000000-0000-0000-0000-0000000000a1', :'wh_a',
+  '20000000-0000-0000-0000-000000000001', 'adjustment_in', 2, 'P0 discount test stock');
+select public.commit_sale(jsonb_build_object(
+  'tenant_id', :'tenant_a',
+  'user_id', '00000000-0000-0000-0000-0000000000a2',
+  'branch_id', :'branch_a',
+  'client_tx_id', gen_random_uuid(),
+  'source', 'offline',
+  'device_id', 'device-discount-test',
+  'items', jsonb_build_array(jsonb_build_object(
+    'variant_id', '20000000-0000-0000-0000-000000000001',
+    'quantity', 1,
+    'unit_price', 250000,
+    'line_subtotal', 250000,
+    'discount_amount', 50000,
+    'discount_kind', 'percent',
+    'discount_value', 2000,
+    'line_total', 200000
+  )),
+  'subtotal', 250000,
+  'item_discount_total', 50000,
+  'transaction_discount', 0,
+  'taxable_amount', 200000,
+  'tax_rate_bp', 0,
+  'tax_inclusive', false,
+  'tax_amount', 0,
+  'shipping_fee', 0,
+  'grand_total', 200000,
+  'due_amount', 0,
+  'change_amount', 0,
+  'payments', jsonb_build_array(jsonb_build_object(
+    'payment_method_id', :'pm_qris_a',
+    'type', 'qris',
+    'amount', 200000,
+    'tendered', 200000
+  ))
+)) as offline_discount_result \gset
+select tst.assert(
+  (select needs_review and review_reason like '%Diskon offline melebihi batas kasir%'
+   from public.sales where id = (:'offline_discount_result'::jsonb ->> 'sale_id')::uuid),
+  'offline cashier discount over limit is persisted as needs_review'
+);
+select tst.assert(
+  (select status = 'conflict' and error like '%Diskon offline melebihi batas kasir%'
+   from public.sync_events
+   where client_event_id = (select client_tx_id from public.sales where id = (:'offline_discount_result'::jsonb ->> 'sale_id')::uuid)),
+  'offline discount review is reflected in sync event conflict status'
+);
+
+-- The same over-limit discount must be rejected for an online cashier sale.
+do $$ begin
+  perform public.commit_sale(jsonb_build_object(
+    'tenant_id', current_setting('t.a')::uuid,
+    'user_id', '00000000-0000-0000-0000-0000000000a2',
+    'branch_id', (select id from public.branches b where b.tenant_id = current_setting('t.a')::uuid),
+    'client_tx_id', gen_random_uuid(),
+    'source', 'online',
+    'items', jsonb_build_array(jsonb_build_object(
+      'variant_id', '20000000-0000-0000-0000-000000000001',
+      'quantity', 1,
+      'unit_price', 250000,
+      'line_subtotal', 250000,
+      'discount_amount', 50000,
+      'line_total', 200000
+    )),
+    'subtotal', 250000,
+    'item_discount_total', 50000,
+    'transaction_discount', 0,
+    'taxable_amount', 200000,
+    'tax_rate_bp', 0,
+    'tax_inclusive', false,
+    'tax_amount', 0,
+    'shipping_fee', 0,
+    'grand_total', 200000,
+    'due_amount', 0,
+    'change_amount', 0,
+    'payments', jsonb_build_array(jsonb_build_object(
+      'payment_method_id', (select id from public.payment_methods where tenant_id = current_setting('t.a')::uuid and type = 'qris'),
+      'type', 'qris',
+      'amount', 200000,
+      'tendered', 200000
+    ))
+  ));
+  raise exception 'expected cashier discount rejection';
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+\echo '  P0 discount policy OK'
+
+
+-- P1 regression: SQL independently recomputes the configured tax amount.
+select tst.login(null);
+set role service_role;
+update public.store_settings
+set tax_enabled = true, tax_rate_bp = 1000, tax_inclusive = false
+where tenant_id = :'tenant_a';
+do $tax$ begin
+  perform public.commit_sale(jsonb_build_object(
+    'tenant_id', current_setting('t.a')::uuid,
+    'user_id', '00000000-0000-0000-0000-0000000000a1',
+    'branch_id', (select id from public.branches where tenant_id = current_setting('t.a')::uuid),
+    'client_tx_id', gen_random_uuid(),
+    'source', 'online',
+    'items', jsonb_build_array(jsonb_build_object(
+      'variant_id', '20000000-0000-0000-0000-000000000001',
+      'quantity', 1,
+      'unit_price', 250000,
+      'line_subtotal', 250000,
+      'discount_amount', 0,
+      'line_total', 250000
+    )),
+    'subtotal', 250000,
+    'item_discount_total', 0,
+    'transaction_discount', 0,
+    'taxable_amount', 250000,
+    'tax_rate_bp', 1000,
+    'tax_inclusive', false,
+    'tax_amount', 1,
+    'shipping_fee', 0,
+    'grand_total', 250001,
+    'due_amount', 0,
+    'change_amount', 0,
+    'payments', jsonb_build_array(jsonb_build_object(
+      'payment_method_id', (select id from public.payment_methods where tenant_id = current_setting('t.a')::uuid and type = 'qris'),
+      'type', 'qris',
+      'amount', 250001,
+      'tendered', 250001
+    ))
+  ));
+  raise exception 'expected tax validation failure';
+exception when sqlstate '22023' then null;
+end $tax$;
+update public.store_settings
+set tax_enabled = false, tax_rate_bp = 0, tax_inclusive = false
+where tenant_id = :'tenant_a';
+reset role;
+\echo '  tax database validation OK'
+
+
+-- P1 regression: product and initial stock are committed atomically.
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+select public.save_product_with_initial_stock(jsonb_build_object(
+  'tenant_id', :'tenant_a',
+  'branch_id', :'branch_a',
+  'name', 'Produk Stok Atomik',
+  'track_stock', true,
+  'variants', jsonb_build_array(jsonb_build_object(
+    'sku', 'ATOMIK-1',
+    'name', 'Satu',
+    'cost_price', 10000,
+    'sell_price', 20000,
+    'initial_stock', 7
+  ))
+)) as atomic_product_id \gset
+select tst.assert(
+  (select sb.quantity = 7
+   from public.stock_balances sb
+   join public.product_variants pv on pv.id = sb.variant_id and pv.tenant_id = sb.tenant_id
+   where pv.product_id = :'atomic_product_id'),
+  'atomic product creation applies initial stock in same transaction'
+);
+\echo '  atomic product + initial stock OK'
+
+
+-- P1 regression: dashboard revenue and gross profit reflect partial returns.
+select tst.login(null);
+set role service_role;
+insert into public.sale_returns (
+  tenant_id, sale_id, return_number, branch_id, warehouse_id, refund_amount,
+  refund_method_id, reason, restock, created_by
+)
+select :'tenant_a', s.id, 'RET-P0-TEST-001', :'branch_a', :'wh_a', 250000,
+       :'pm_qris_a', 'Retur sebagian untuk pengujian dashboard', true,
+       '00000000-0000-0000-0000-0000000000a1'
+from public.sales s where s.client_tx_id = '40000000-0000-0000-0000-000000000002';
+
+insert into public.sale_return_items (
+  tenant_id, sale_return_id, sale_item_id, variant_id, quantity, refund_amount
+)
+select :'tenant_a', r.id, si.id, si.variant_id, 1, 250000
+from public.sale_returns r
+join public.sales s on s.id = r.sale_id and s.tenant_id = r.tenant_id
+join public.sale_items si on si.sale_id = s.id and si.tenant_id = s.tenant_id
+where r.return_number = 'RET-P0-TEST-001'
+  and s.client_tx_id = '40000000-0000-0000-0000-000000000002';
+
+update public.sale_items
+set returned_quantity = 1
+where sale_id = (select id from public.sales where client_tx_id = '40000000-0000-0000-0000-000000000002')
+  and tenant_id = :'tenant_a';
+
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+select public.dashboard_summary(:'tenant_a', current_date - 1, current_date + 1) as dash_returns \gset
+select tst.assert((:'dash_returns'::jsonb ->> 'revenue')::bigint = 950000, 'dashboard revenue is net of refund');
+select tst.assert((:'dash_returns'::jsonb ->> 'refunds')::bigint = 250000, 'dashboard reports refund amount');
+select tst.assert((:'dash_returns'::jsonb ->> 'gross_profit')::bigint = 350000, 'gross profit reverses returned profit, not full refund');
+select tst.assert(
+  ((:'dash_returns'::jsonb -> 'top_products' -> 0 ->> 'quantity')::numeric) = 4,
+  'top product quantity excludes returned units'
+);
+\echo '  dashboard return accounting OK'
+
+
+-- P2 regression: shared database rate limiter increments atomically.
+select tst.login(null);
+set role service_role;
+select hit_count as shared_rate_hit_1 from public.consume_rate_limit(repeat('a', 64), 10000) \gset
+select hit_count as shared_rate_hit_2 from public.consume_rate_limit(repeat('a', 64), 10000) \gset
+select tst.assert(:'shared_rate_hit_1'::integer = 1, 'shared rate limit starts at one');
+select tst.assert(:'shared_rate_hit_2'::integer = 2, 'shared rate limit increments on next request');
+reset role;
+\echo '  shared rate limiter OK'
+
+
+-- P0 regression: stock balances are visible to POS only in assigned branches.
+select tst.login(null);
+update public.subscriptions
+set plan_id = (select id from public.plans where code = 'pro')
+where tenant_id = :'tenant_a';
+insert into public.branches (tenant_id, code, name)
+values (:'tenant_a', 'BRANCH-B', 'Cabang Dua')
+returning id as branch_b \gset
+insert into public.warehouses (tenant_id, branch_id, code, name, is_default, status)
+values (:'tenant_a', :'branch_b', 'WH-B', 'Gudang Cabang Dua', true, 'active')
+returning id as wh_b \gset
+update public.tenant_users
+set all_branches = false
+where tenant_id = :'tenant_a' and user_id = '00000000-0000-0000-0000-0000000000a2';
+insert into public.tenant_user_branches (tenant_id, tenant_user_id, branch_id)
+select tenant_id, id, :'branch_a'
+from public.tenant_users
+where tenant_id = :'tenant_a' and user_id = '00000000-0000-0000-0000-0000000000a2'
+on conflict do nothing;
+select public.adjust_stock(
+  :'tenant_a', '00000000-0000-0000-0000-0000000000a1', :'wh_b',
+  '20000000-0000-0000-0000-000000000001', 'adjustment_in', 1, 'Branch RLS test'
+);
+select tst.login('00000000-0000-0000-0000-0000000000a2');
+select tst.assert(
+  (select count(*) = 0 from public.stock_balances where tenant_id = :'tenant_a' and warehouse_id = :'wh_b'),
+  'cashier cannot read stock balance from an unassigned branch'
+);
+select tst.assert(
+  (select count(*) > 0 from public.stock_balances where tenant_id = :'tenant_a' and warehouse_id = :'wh_a'),
+  'cashier can read stock balance in assigned POS branch without inventory.view'
+);
+\echo '  branch-scoped stock RLS OK'

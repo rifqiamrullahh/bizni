@@ -1,9 +1,10 @@
-import Dexie, { type EntityTable } from "dexie";
+import Dexie, { type EntityTable, type Table } from "dexie";
 import type { CheckoutRequestInput, CheckoutResult } from "@/features/sales/schemas";
 
 export interface CatalogItem {
   variantId: string;
   tenantId: string;
+  branchId: string;
   productId: string;
   productName: string;
   variantName: string;
@@ -83,7 +84,7 @@ export interface MetaEntry {
 }
 
 export class BizniDB extends Dexie {
-  catalog!: EntityTable<CatalogItem, "variantId">;
+  catalogByBranch!: Table<CatalogItem, [string, string, string]>;
   stock!: EntityTable<CachedStock, "key">;
   customers!: EntityTable<CachedCustomer, "id">;
   paymentMethods!: EntityTable<CachedPaymentMethod, "id">;
@@ -101,6 +102,12 @@ export class BizniDB extends Dexie {
       outbox: "id, tenantId, status, nextAttemptAt, createdAt",
       heldCarts: "id, [tenantId+branchId], createdAt",
       meta: "key",
+    });
+    // The legacy catalog key omitted branch identity. Replace the store so
+    // prices cached under an unknown branch can never be reused.
+    this.version(2).stores({
+      catalog: null,
+      catalogByBranch: "[tenantId+branchId+variantId], [tenantId+branchId], tenantId, branchId, *barcodes, sku, productName",
     });
   }
 }
@@ -121,17 +128,19 @@ export async function setMeta(db: BizniDB, key: string, value: string | number):
 
 /** Stable per-device id used for sync bookkeeping and temp invoice numbers. */
 export async function getDeviceId(db: BizniDB): Promise<string> {
-  const existing = await getMeta(db, "deviceId");
-  if (typeof existing === "string") return existing;
-  const id = `dev-${crypto.randomUUID()}`;
-  await setMeta(db, "deviceId", id);
-  return id;
+  return db.transaction("rw", db.meta, async () => {
+    const existing = await db.meta.get("deviceId");
+    if (typeof existing?.value === "string") return existing.value;
+    const id = `dev-${crypto.randomUUID()}`;
+    await db.meta.put({ key: "deviceId", value: id });
+    return id;
+  });
 }
 
 /** Wipes all local business data (logout / tenant switch). */
 export async function clearLocalData(db: BizniDB, options: { keepOutbox: boolean }): Promise<void> {
-  await db.transaction("rw", [db.catalog, db.stock, db.customers, db.paymentMethods, db.meta, db.outbox, db.heldCarts], async () => {
-    await Promise.all([db.catalog.clear(), db.stock.clear(), db.customers.clear(), db.paymentMethods.clear(), db.heldCarts.clear()]);
+  await db.transaction("rw", [db.catalogByBranch, db.stock, db.customers, db.paymentMethods, db.meta, db.outbox, db.heldCarts], async () => {
+    await Promise.all([db.catalogByBranch.clear(), db.stock.clear(), db.customers.clear(), db.paymentMethods.clear(), db.heldCarts.clear()]);
     if (!options.keepOutbox) await db.outbox.clear();
     await db.meta.where("key").notEqual("deviceId").delete();
   });

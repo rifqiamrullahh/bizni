@@ -228,3 +228,51 @@ Dokumen ini adalah baseline audit untuk memandu perbaikan. Setiap temuan harus d
 - catatan jika keputusan desain mengubah rekomendasi.
 
 Jangan tandai temuan Fixed hanya karena kode telah diubah. Gunakan Verified setelah regression test dan pemeriksaan terkait lulus.
+
+
+---
+
+## 7. Status pembaruan implementasi — 15 Desember 2026
+
+Perubahan berikut telah dibuat pada branch `fix/security-p0-remediation` dan Pull Request #2. Status **Fixed in branch** belum berarti sudah digabung ke `main` atau diterapkan ke database produksi.
+
+| ID | Status | Perubahan |
+|---|---|---|
+| A-01 | Fixed in branch | Diskon offline di atas batas kasir ditandai untuk review; event sinkronisasi menjadi conflict. Penjualan online tetap ditolak. |
+| A-02 | Fixed in branch | RLS data stok, opname, transfer, pembelian, retur, piutang, kas, dan dokumen terkait dibatasi berdasarkan cabang. |
+| A-03 | Fixed in branch | Idempotency preflight menolak key yang berasal dari cabang lain; hasil duplicate membaca transaksi persisten. |
+| A-04 | Fixed in branch | Cache katalog dan stok offline dipisahkan berdasarkan tenant/cabang; cache lama dihapus saat upgrade. |
+| A-05 | Fixed in branch | RPC baru menyimpan produk, varian, dan stok awal dalam satu transaksi database. |
+| A-06 | Fixed in branch | Trigger database menghitung ulang pajak dari pengaturan toko. |
+| A-07 | Open | RPC dan UI konfirmasi stock opname serta pengiriman/penerimaan transfer belum dibuat. |
+| A-08 | Open | Workflow penerimaan pembelian, pembayaran, dan retur pembelian belum lengkap. |
+| A-09 | Fixed in branch | Foreign key komposit memastikan item retur berasal dari pembelian yang sama dan varian yang cocok. |
+| A-10 | Open | Halaman pelanggan dan laporan operasional lengkap belum dibuat. |
+| A-11 | Fixed in branch | Ringkasan omzet, laba, tren, cabang, kasir, dan produk mengurangi retur; HPP retur disesuaikan dengan status restock. |
+| A-12 | Open | Pengelolaan loyalty dan redemption belum lengkap. |
+| A-13 | Open | Konsol Super Admin platform belum dibuat. |
+| A-14 | Fixed in branch | Rate limiter menggunakan counter PostgreSQL atomik yang berlaku lintas instance. |
+| A-15 | Fixed in branch | Multipart upload dibaca dengan batas byte sebelum parsing form. |
+| A-16 | Fixed in branch | Helper permission/branch yang menerima user ID arbitrer tidak lagi dapat dipanggil authenticated client. |
+| A-17 | Fixed in branch | Notifikasi hanya mengizinkan update kolom read_at untuk notifikasi milik sendiri. |
+| A-18 | Fixed in branch | Pembacaan JSON dibatasi secara streaming berdasarkan byte UTF-8. |
+| A-19 | Fixed in branch | Fallback lock sinkronisasi memakai lease IndexedDB lintas tab; device ID dibuat atomik. |
+| A-20 | Fixed in branch | Jalur duplicate checkout mengembalikan angka dari sale yang tersimpan. |
+
+### Pengujian yang ditambahkan
+
+- Diskon offline di atas batas kasir dan status conflict pada sync event.
+- Penolakan helper permission untuk probing user lain.
+- Perhitungan pajak di database.
+- Pembuatan produk dan stok awal secara atomik.
+- Perhitungan dashboard setelah retur parsial.
+- Rate limiter database.
+- Pembatasan visibilitas saldo stok berdasarkan cabang.
+
+### Batas status
+
+- CI pada HEAD `78c35c6` telah lulus lint, typecheck, unit test, migrasi/RLS integration tests, generated DB types, dan production build (dua workflow run sukses).
+- Regression test tambahan membuktikan kasir hanya dapat membaca saldo stok cabang yang ditugaskan, sekaligus tetap dapat melihat stok pada POS tanpa permission inventory.view.
+- Pull Request #2 siap ditinjau, tetapi belum digabung ke `main`.
+- Migrasi SQL belum diterapkan ke database produksi.
+- A-07, A-08, A-10, A-12, dan A-13 tetap menjadi pekerjaan fitur yang belum selesai. Jangan menyatakan Bizni siap operasional penuh sebelum lima area tersebut diselesaikan dan diuji.

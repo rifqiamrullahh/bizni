@@ -1218,6 +1218,7 @@ export type Database = {
           variant_id: string;
           quantity: number;
           amount: number;
+          purchase_id: string;
         };
         Insert: {
           id?: string;
@@ -1227,6 +1228,7 @@ export type Database = {
           variant_id: string;
           quantity: number;
           amount: number;
+          purchase_id: string;
         };
         Update: {
           id?: string;
@@ -1236,8 +1238,23 @@ export type Database = {
           variant_id?: string;
           quantity?: number;
           amount?: number;
+          purchase_id?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "purchase_return_items_parent_purchase_fk"
+            columns: ["tenant_id", "purchase_return_id", "purchase_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_returns"
+            referencedColumns: ["tenant_id", "id", "purchase_id"]
+          },
+          {
+            foreignKeyName: "purchase_return_items_purchase_item_scope_fk"
+            columns: ["tenant_id", "purchase_item_id", "purchase_id", "variant_id"]
+            isOneToOne: false
+            referencedRelation: "purchase_items"
+            referencedColumns: ["tenant_id", "id", "purchase_id", "variant_id"]
+          },
           {
             foreignKeyName: "purchase_return_items_tenant_id_purchase_item_id_fkey"
             columns: ["tenant_id", "purchase_item_id"]
@@ -1432,6 +1449,27 @@ export type Database = {
             referencedColumns: ["tenant_id", "id"]
           },
         ];
+      };
+      rate_limit_counters: {
+        Row: {
+          key_hash: string;
+          window_started_at: string;
+          hit_count: number;
+          updated_at: string;
+        };
+        Insert: {
+          key_hash: string;
+          window_started_at: string;
+          hit_count: number;
+          updated_at: string;
+        };
+        Update: {
+          key_hash?: string;
+          window_started_at?: string;
+          hit_count?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
       };
       receipt_templates: {
         Row: {
@@ -3316,6 +3354,10 @@ export type Database = {
         Args: { p: Json; };
         Returns: Json;
       };
+      consume_rate_limit: {
+        Args: { p_key_hash: string; p_window_ms: number; };
+        Returns: { hit_count: number; reset_at: string }[];
+      };
       create_tenant: {
         Args: { p_name: string; p_slug: string; p_business_type: string; p_branch_name: string; p_phone?: string; p_address?: string; };
         Returns: string;
@@ -3333,6 +3375,10 @@ export type Database = {
         Returns: { permission_code: string; is_owner: boolean }[];
       };
       save_product: {
+        Args: { p: Json; };
+        Returns: string;
+      };
+      save_product_with_initial_stock: {
         Args: { p: Json; };
         Returns: string;
       };

@@ -11,7 +11,55 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_REQUEST_BYTES = MAX_BYTES + 64 * 1024;
 const MAX_ROWS = 2000;
+
+async function readBoundedFormData(request: Request): Promise<FormData> {
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null) {
+    const length = Number(declaredLength);
+    if (!declaredLength.trim() || !Number.isSafeInteger(length) || length < 0) {
+      throw new HttpError(400, "invalid_content_length", "Ukuran request tidak valid");
+    }
+    if (length > MAX_REQUEST_BYTES) throw new HttpError(413, "payload_too_large", "Request impor terlalu besar");
+  }
+
+  const reader = request.body?.getReader();
+  if (!reader) throw new HttpError(400, "invalid_form", "Form unggahan tidak ditemukan");
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_REQUEST_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new HttpError(413, "payload_too_large", "Request impor terlalu besar");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const body = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  try {
+    return await new Request(request.url, {
+      method: "POST",
+      headers: request.headers,
+      body,
+    }).formData();
+  } catch {
+    throw new HttpError(400, "invalid_form", "Format form unggahan tidak valid");
+  }
+}
 
 function cellValue(value: ExcelJS.CellValue): string | number | null {
   if (value === null || value === undefined) return null;
@@ -27,7 +75,7 @@ function cellValue(value: ExcelJS.CellValue): string | number | null {
 export const POST = apiHandler(async (request: Request) => {
   const ctx = await requireApiContext("products.manage");
   await rateLimit(`import:${ctx.user.id}`, 5, 60_000);
-  const form = await request.formData();
+  const form = await readBoundedFormData(request);
   const file = form.get("file");
   if (!(file instanceof File)) throw new HttpError(400, "no_file", "File Excel wajib diunggah");
   if (file.size > MAX_BYTES) throw new HttpError(413, "file_too_large", "Ukuran file maksimal 5 MB");

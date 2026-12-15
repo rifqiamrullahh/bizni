@@ -72,9 +72,10 @@ export type ProductData = z.output<typeof productSchema>;
 export type VariantInput = z.input<typeof variantSchema>;
 
 /** Converts validated form data into the jsonb payload for save_product(). */
-export function toSaveProductPayload(tenantId: string, data: ProductData, productId?: string) {
+export function toSaveProductPayload(tenantId: string, data: ProductData, productId?: string, branchId?: string | null) {
   return {
     tenant_id: tenantId,
+    branch_id: branchId ?? null,
     id: productId ?? null,
     name: data.name,
     description: data.description,
@@ -97,6 +98,7 @@ export function toSaveProductPayload(tenantId: string, data: ProductData, produc
       barcode: v.barcode,
       barcode_format: v.barcodeFormat,
       status: v.status,
+      initial_stock: v.initialStock ?? null,
     })),
   };
 }
