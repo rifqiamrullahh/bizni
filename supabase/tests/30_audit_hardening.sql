@@ -195,6 +195,18 @@ begin
 exception when insufficient_privilege then null;
 end $;
 
+-- Shared Postgres rate-limit counter increments atomically.
+reset role;
+set role service_role;
+select tst.assert(
+  (select hit_count = 1 from public.consume_rate_limit('audit-rate-limit-test', 10000)),
+  'first shared rate limit hit is one'
+);
+select tst.assert(
+  (select hit_count = 2 from public.consume_rate_limit('audit-rate-limit-test', 10000)),
+  'shared rate limit counter increments'
+);
+
 -- Product and initial stock are one transaction: invalid initial stock
 -- must roll back the product and its variants as well.
 select tst.login('00000000-0000-0000-0000-0000000000a1');
