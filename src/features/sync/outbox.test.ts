@@ -152,7 +152,7 @@ describe("outbox", () => {
   it("computes pending stock deltas from unsynced sales", async () => {
     await enqueueSale(db, TENANT, payload(crypto.randomUUID()), { grandTotal: 1, itemCount: 1, tempNumber: "T1" });
     await enqueueSale(db, TENANT, payload(crypto.randomUUID()), { grandTotal: 1, itemCount: 1, tempNumber: "T2" });
-    const deltas = await pendingStockDeltas(db, TENANT);
+    const deltas = await pendingStockDeltas(db, TENANT, "00000000-0000-0000-0000-0000000000b1");
     expect(deltas.get("00000000-0000-0000-0000-0000000000f1")).toBe(4);
   });
 });
