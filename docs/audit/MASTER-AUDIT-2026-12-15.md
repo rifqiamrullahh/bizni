@@ -19,7 +19,36 @@ Fokus sebelum peluncuran:
 3. Selesaikan modul operasional yang masih berupa skema atau placeholder.
 4. Lengkapi kontrol operasional SaaS dan pengujian regresi.
 
-## 2. Daftar temuan dan prioritas
+## 2. Status remediasi per 15 Desember 2026
+
+Perubahan berikut sudah dibuat pada branch `fix/audit-remediation` dan diajukan melalui [PR #3](https://github.com/rifqiamrullahh/bizni/pull/3). Status **Implemented — awaiting CI** berarti kode dan regression test sudah ditambahkan, tetapi belum boleh dianggap terverifikasi sampai seluruh workflow lulus.
+
+| Temuan | Status |
+|---|---|
+| A-01 Bypass batas diskon offline | Implemented — awaiting CI |
+| A-02 RLS lintas cabang | Implemented — awaiting CI |
+| A-03 Idempotency lintas cabang dan hasil duplicate | Implemented — awaiting CI |
+| A-04 Cache offline lintas cabang | Implemented — awaiting CI |
+| A-05 Produk + stok awal atomik | Implemented — awaiting CI |
+| A-06 Validasi pajak SQL | Implemented — awaiting CI |
+| A-07 Workflow stock opname/transfer | Open |
+| A-08 Workflow penerimaan/pembayaran/retur pembelian | Open |
+| A-09 Integritas item retur pembelian | Implemented — awaiting CI |
+| A-10 UI laporan dan pelanggan | Open |
+| A-11 Akurasi dashboard terhadap retur | Open |
+| A-12 UI dan administrasi loyalty | Open |
+| A-13 Konsol Super Admin | Open |
+| A-14 Rate limiter lintas instance | Implemented — awaiting CI |
+| A-15 Batas multipart upload sebelum parsing | Implemented — awaiting CI |
+| A-16 ACL helper otorisasi | Implemented — awaiting CI |
+| A-17 Pembatasan update notifikasi | Implemented — awaiting CI |
+| A-18 Batas byte body JSON | Implemented — awaiting CI |
+| A-19 Claim outbox lintas tab | Implemented — awaiting CI |
+| A-20 Respons idempotency memakai data tersimpan | Implemented — awaiting CI |
+
+Temuan yang masih Open adalah pekerjaan fitur/workflow yang lebih besar; PR #3 tidak mengklaim telah menyelesaikannya.
+
+## 3. Daftar temuan dan prioritas
 
 Prioritas:
 - **P0 — blocker peluncuran:** risiko akses data lintas cabang/tenant, manipulasi transaksi, atau integritas keuangan/stok yang nyata.
@@ -172,13 +201,13 @@ Prioritas:
 - Perbaikan: setiap jalur duplicate mengembalikan representasi sale tersimpan.
 - Kriteria selesai: retry dengan payload berbeda untuk client transaction ID yang sama tidak mengubah/mengaburkan hasil transaksi pertama.
 
-## 3. Temuan yang sudah diperiksa dan tidak boleh dianggap bug aktif
+## 4. Temuan yang sudah diperiksa dan tidak boleh dianggap bug aktif
 
 - Proteksi eskalasi `is_super_admin` pada profile sudah memiliki trigger `app.protect_profile_columns()` dan `app.is_trusted_writer()` pada migrasi tenancy. Temuan lama tentang self-promotion melalui update profile **ditarik**.
 - Billing manual: wrapper verifikasi pembayaran dibatasi untuk service role; tabel pembayaran tidak memberi client hak update/delete. Pemeriksaan yang dilakukan belum mencakup seluruh proses operasional, tetapi tidak ada temuan eksploitasi langsung dari bagian yang ditinjau.
 - `dashboard_summary()` menggunakan SECURITY INVOKER dan view stock overview memakai `security_invoker = true`; hal tersebut baik, tetapi tidak meniadakan kebutuhan memperbaiki policy RLS tabel sumber.
 
-## 4. Urutan pengerjaan yang disarankan
+## 5. Urutan pengerjaan yang disarankan
 
 ### Tahap 1 — tutup P0
 1. A-01 batas diskon dan source offline.
@@ -208,7 +237,7 @@ Prioritas:
 5. A-17 pembatasan update notifikasi.
 6. A-19 sinkronisasi multi-tab dan A-20 respons duplicate.
 
-## 5. Standar selesai sebelum dinyatakan siap rilis
+## 6. Standar selesai sebelum dinyatakan siap rilis
 
 - Semua P0 ditutup dan memiliki regression test.
 - Semua workflow yang memengaruhi saldo kas, piutang, utang, stok, poin, dan pembayaran memakai transaksi database atomik.
@@ -219,7 +248,7 @@ Prioritas:
 - Uji manual: offline/online, koneksi putus setelah commit, multi-tab, pergantian cabang, dan pemulihan sinkronisasi.
 - Dokumentasi backup/restore, monitoring error, audit log, dan prosedur penanganan pembayaran tersedia.
 
-## 6. Catatan pengerjaan
+## 7. Catatan pengerjaan
 
 Dokumen ini adalah baseline audit untuk memandu perbaikan. Setiap temuan harus diperbarui dengan:
 - status: Open / In progress / Fixed / Verified;
