@@ -16,7 +16,7 @@ end $$;
 select tst.login('00000000-0000-0000-0000-0000000000a1');
 select id as tenant_id from public.tenants where slug = 'toko-batik-a' \gset
 select id as branch_id from public.branches where tenant_id = :'tenant_id' limit 1 \gset
-select id as warehouse_id from public.warehouses where tenant_id = :'tenant_id' limit 1 \gset
+select id as warehouse_id from public.warehouses where tenant_id = :'tenant_id' and branch_id = :'branch_id' and is_default = true limit 1 \gset
 select id as variant_id from public.product_variants where tenant_id = :'tenant_id' and sku = 'BTK-001' \gset
 select id as cash_method from public.payment_methods where tenant_id = :'tenant_id' and type = 'cash' \gset
 
@@ -28,6 +28,8 @@ values (:'tenant_id', :'supplier_id', :'branch_id', :'warehouse_id', 'PO-TEST-00
 insert into public.purchase_items(tenant_id, purchase_id, variant_id, quantity, unit_cost, line_total)
 values (:'tenant_id', :'purchase_id', :'variant_id', 3, 10000, 30000)
 returning id as purchase_item_id \gset
+select coalesce((select quantity from public.stock_balances where warehouse_id = :'warehouse_id' and variant_id = :'variant_id'), 0) as opening_stock \gset
+select set_config('test.opening_stock', :'opening_stock', false);
 
 select tst.login(null);
 set role service_role;
