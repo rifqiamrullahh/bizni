@@ -65,6 +65,7 @@ export interface OutboxEntry {
   lastError: string | null;
   createdAt: number;
   syncedAt: number | null;
+  syncStartedAt: number | null;
   result: CheckoutResult | null;
   /** Display copy for offline receipts / queue UI */
   summary: { grandTotal: number; itemCount: number; tempNumber: string };
@@ -116,6 +117,20 @@ export class BizniDB extends Dexie {
       // Old catalog rows had no branch scope. Discard them and require a fresh sync.
       await tx.table("catalog").clear();
       await tx.table("stock").clear();
+    });
+    this.version(3).stores({
+      catalog: "[tenantId+branchId+variantId], [tenantId+branchId], tenantId, *barcodes, sku, productName",
+      stock: "key, tenantId, branchId, [tenantId+branchId], [warehouseId+variantId]",
+      customers: "id, tenantId, whatsapp, memberNumber",
+      paymentMethods: "id, tenantId",
+      outbox: "id, tenantId, status, nextAttemptAt, createdAt",
+      heldCarts: "id, [tenantId+branchId], createdAt",
+      meta: "key",
+    }).upgrade(async (tx) => {
+      await tx.table("outbox").toCollection().modify((entry: OutboxEntry) => {
+        entry.syncStartedAt = null;
+        if (entry.status === "syncing") entry.status = "pending";
+      });
     });
   }
 }
