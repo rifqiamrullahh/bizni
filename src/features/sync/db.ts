@@ -4,6 +4,7 @@ import type { CheckoutRequestInput, CheckoutResult } from "@/features/sales/sche
 export interface CatalogItem {
   variantId: string;
   tenantId: string;
+  branchId: string;
   productId: string;
   productName: string;
   variantName: string;
@@ -83,7 +84,7 @@ export interface MetaEntry {
 }
 
 export class BizniDB extends Dexie {
-  catalog!: EntityTable<CatalogItem, "variantId">;
+  catalogByBranch!: EntityTable<CatalogItem, [string, string, string]>;
   stock!: EntityTable<CachedStock, "key">;
   customers!: EntityTable<CachedCustomer, "id">;
   paymentMethods!: EntityTable<CachedPaymentMethod, "id">;
@@ -101,6 +102,12 @@ export class BizniDB extends Dexie {
       outbox: "id, tenantId, status, nextAttemptAt, createdAt",
       heldCarts: "id, [tenantId+branchId], createdAt",
       meta: "key",
+    });
+    // The legacy catalog key omitted branch identity. Replace the store so
+    // prices cached under an unknown branch can never be reused.
+    this.version(2).stores({
+      catalog: null,
+      catalogByBranch: "[tenantId+branchId+variantId], [tenantId+branchId], tenantId, branchId, *barcodes, sku, productName",
     });
   }
 }

@@ -77,6 +77,7 @@ export async function syncCatalog(
     .map((c) => ({
       variantId: c.variant_id!,
       tenantId,
+      branchId,
       productId: c.product_id!,
       productName: c.product_name ?? "",
       variantName: c.variant_name ?? "",
@@ -114,8 +115,8 @@ export async function syncCatalog(
   }));
   const methodRows: CachedPaymentMethod[] = (methods.data ?? []).map((m) => ({ id: m.id, tenantId, type: m.type, name: m.name, sortOrder: m.sort_order }));
 
-  await db.transaction("rw", [db.catalogByBranch, db.stock, db.customers, db.paymentMethods, db.meta], async () => {
-    await db.catalogByBranch.where("tenantId").equals(tenantId).delete();
+  await db.transaction("rw", [db.catalog, db.stock, db.customers, db.paymentMethods, db.meta], async () => {
+    await db.catalogByBranch.where("[tenantId+branchId]").equals([tenantId, branchId]).delete();
     await db.stock.where("tenantId").equals(tenantId).delete();
     await db.customers.where("tenantId").equals(tenantId).delete();
     await db.paymentMethods.where("tenantId").equals(tenantId).delete();

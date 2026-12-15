@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { toast } from "sonner";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getDeviceId, getLocalDb } from "@/features/sync/db";
+import { getDeviceId, getLocalDb, getMeta } from "@/features/sync/db";
 import { lastCatalogSync, syncCatalog } from "@/features/sync/catalog-sync";
 import { flushOutbox, httpSubmitter, pendingStockDeltas, pruneSynced } from "@/features/sync/outbox";
 import { useOnReconnect } from "@/hooks/use-online-status";
@@ -20,7 +20,10 @@ export function usePosData(tenantId: string, branchId: string | null) {
   const [syncError, setSyncError] = useState<string | null>(null);
   const syncingRef = useRef(false);
 
-  const catalog = useLiveQuery(() => db.catalogByBranch.where("tenantId").equals(tenantId).sortBy("productName"), [tenantId]);
+  const catalog = useLiveQuery(
+    () => (branchId ? db.catalogByBranch.where("[tenantId+branchId]").equals([tenantId, branchId]).sortBy("productName") : Promise.resolve([])),
+    [tenantId, branchId],
+  );
   const customers = useLiveQuery(() => db.customers.where("tenantId").equals(tenantId).toArray(), [tenantId]);
   const paymentMethods = useLiveQuery(
     () => db.paymentMethods.where("tenantId").equals(tenantId).sortBy("sortOrder"),
@@ -28,14 +31,17 @@ export function usePosData(tenantId: string, branchId: string | null) {
   );
   const outbox = useLiveQuery(() => db.outbox.where("tenantId").equals(tenantId).reverse().sortBy("createdAt"), [tenantId]);
   const stock = useLiveQuery(async () => {
-    const rows = await db.stock.where("tenantId").equals(tenantId).toArray();
-    const deltas = await pendingStockDeltas(db, tenantId);
     const map = new Map<string, number>();
+    if (!branchId) return map;
+    const warehouseId = await getMeta(db, `warehouse:${tenantId}:${branchId}`);
+    if (typeof warehouseId !== "string" || !warehouseId) return map;
+    const rows = await db.stock.where("tenantId").equals(tenantId).filter((r) => r.warehouseId === warehouseId).toArray();
+    const deltas = await pendingStockDeltas(db, tenantId, branchId);
     for (const r of rows) map.set(r.variantId, r.quantity);
-    // Local estimate = last server balance − this device's unsynced sales.
+    // Local estimate = this branch's balance less this branch's unsynced sales.
     for (const [variantId, qty] of deltas) map.set(variantId, (map.get(variantId) ?? 0) - qty);
     return map;
-  }, [tenantId]);
+  }, [tenantId, branchId]);
 
   const refreshCatalog = useCallback(
     async (opts: { silent?: boolean } = {}) => {
