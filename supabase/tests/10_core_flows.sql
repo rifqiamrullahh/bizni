@@ -492,3 +492,42 @@ select tst.assert(
   'atomic product creation applies initial stock in same transaction'
 );
 \echo '  atomic product + initial stock OK'
+
+
+-- P1 regression: dashboard revenue and gross profit reflect partial returns.
+select tst.login(null);
+set role service_role;
+insert into public.sale_returns (
+  tenant_id, sale_id, return_number, branch_id, warehouse_id, refund_amount,
+  refund_method_id, reason, restock, created_by
+)
+select :'tenant_a', s.id, 'RET-P0-TEST-001', :'branch_a', :'wh_a', 250000,
+       :'pm_qris_a', 'Retur sebagian untuk pengujian dashboard', true,
+       '00000000-0000-0000-0000-0000000000a1'
+from public.sales s where s.client_tx_id = '40000000-0000-0000-0000-000000000002';
+
+insert into public.sale_return_items (
+  tenant_id, sale_return_id, sale_item_id, variant_id, quantity, refund_amount
+)
+select :'tenant_a', r.id, si.id, si.variant_id, 1, 250000
+from public.sale_returns r
+join public.sales s on s.id = r.sale_id and s.tenant_id = r.tenant_id
+join public.sale_items si on si.sale_id = s.id and si.tenant_id = s.tenant_id
+where r.return_number = 'RET-P0-TEST-001'
+  and s.client_tx_id = '40000000-0000-0000-0000-000000000002';
+
+update public.sale_items
+set returned_quantity = 1
+where sale_id = (select id from public.sales where client_tx_id = '40000000-0000-0000-0000-000000000002')
+  and tenant_id = :'tenant_a';
+
+select tst.login('00000000-0000-0000-0000-0000000000a1');
+select public.dashboard_summary(:'tenant_a', current_date - 1, current_date + 1) as dash_returns \gset
+select tst.assert((:'dash_returns'::jsonb ->> 'revenue')::bigint = 950000, 'dashboard revenue is net of refund');
+select tst.assert((:'dash_returns'::jsonb ->> 'refunds')::bigint = 250000, 'dashboard reports refund amount');
+select tst.assert((:'dash_returns'::jsonb ->> 'gross_profit')::bigint = 350000, 'gross profit reverses returned profit, not full refund');
+select tst.assert(
+  ((:'dash_returns'::jsonb -> 'top_products' -> 0 ->> 'quantity')::numeric) = 4,
+  'top product quantity excludes returned units'
+);
+\echo '  dashboard return accounting OK'
