@@ -43,12 +43,14 @@ alter table public.purchases
 -- Add idempotency keys to append-only payment and return ledgers.
 alter table public.purchase_payments add column client_tx_id uuid;
 update public.purchase_payments set client_tx_id = gen_random_uuid() where client_tx_id is null;
-alter table public.purchase_payments alter column client_tx_id set default gen_random_uuid();\nalter table public.purchase_payments alter column client_tx_id set not null;
+alter table public.purchase_payments alter column client_tx_id set default gen_random_uuid();
+alter table public.purchase_payments alter column client_tx_id set not null;
 alter table public.purchase_payments add constraint uq_purchase_payments_client_tx unique (tenant_id, client_tx_id);
 
 alter table public.purchase_returns add column client_tx_id uuid;
 update public.purchase_returns set client_tx_id = gen_random_uuid() where client_tx_id is null;
-alter table public.purchase_returns alter column client_tx_id set default gen_random_uuid();\nalter table public.purchase_returns alter column client_tx_id set not null;
+alter table public.purchase_returns alter column client_tx_id set default gen_random_uuid();
+alter table public.purchase_returns alter column client_tx_id set not null;
 alter table public.purchase_returns add constraint uq_purchase_returns_client_tx unique (tenant_id, client_tx_id);
 
 alter table public.purchase_receipts enable row level security;
