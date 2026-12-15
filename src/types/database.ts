@@ -3362,7 +3362,7 @@ export type Database = {
         Returns: string;
       };
       save_product_with_initial_stock: {
-        Args: { p_product: Json; p_branch: string | null; p_initial_stock?: Json; };
+        Args: { p_product: Json; p_branch?: string; p_initial_stock?: Json; };
         Returns: string;
       };
       update_member_access: {
