@@ -7,7 +7,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { formatRupiah } from "@/lib/utils/money";
 import { ReceiptPreview } from "@/features/printing/receipt-preview";
 import { getPrintMode, printViaBridge, printViaBrowser } from "@/features/printing/print-service";
-import { buildWhatsAppReceiptMessage, type ReceiptData, type ReceiptTemplate } from "@/features/printing/receipt";
+import { type ReceiptData, type ReceiptTemplate } from "@/features/printing/receipt";
+import { shareReceiptImage } from "@/features/printing/receipt-image";
 
 export function ReceiptDialog({
   receipt,
@@ -22,10 +23,15 @@ export function ReceiptDialog({
 }) {
   const [printing, setPrinting] = useState(false);
 
-  function shareWhatsApp() {
+  async function shareWhatsApp() {
     if (!receipt) return;
-    const message = buildWhatsAppReceiptMessage(receipt.data, receipt.template);
-    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+    try {
+      const result = await shareReceiptImage(receipt.data, receipt.template, receipt.data.logoUrl);
+      if (result === "downloaded") toast.success("Gambar nota diunduh. Lampirkan PNG tersebut di WhatsApp.");
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
+      toast.error(error instanceof Error ? error.message : "Gagal membagikan gambar nota.");
+    }
   }
 
   async function print() {
