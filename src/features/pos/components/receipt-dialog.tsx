@@ -22,7 +22,13 @@ export function ReceiptDialog({
 }) {
   const [printing, setPrinting] = useState(false);
 
-  function shareWhatsApp() {\n    if (!receipt) return;\n    const message = buildWhatsAppReceiptMessage(receipt.data, receipt.template);\n    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");\n  }\n\n  async function print() {
+  function shareWhatsApp() {
+    if (!receipt) return;
+    const message = buildWhatsAppReceiptMessage(receipt.data, receipt.template);
+    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+  }
+
+  async function print() {
     if (!receipt) return;
     if (getPrintMode() === "bridge") {
       setPrinting(true);
@@ -69,7 +75,10 @@ export function ReceiptDialog({
           <Button variant="outline" size="lg" onClick={() => void print()} loading={printing}>
             <Printer /> Cetak nota
           </Button>
-          <Button variant="outline" size="lg" onClick={shareWhatsApp}>\n            <MessageCircle /> Bagikan WA\n          </Button>\n          <Button size="lg" onClick={onClose} autoFocus>
+          <Button variant="outline" size="lg" onClick={shareWhatsApp}>
+            <MessageCircle /> Bagikan WA
+          </Button>
+          <Button size="lg" onClick={onClose} autoFocus>
             <RotateCcw /> Transaksi baru
           </Button>
         </div>
