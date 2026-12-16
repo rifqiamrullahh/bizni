@@ -11,7 +11,6 @@ const password = z
 export const loginSchema = z.object({ email, password: z.string().min(1, "Password wajib diisi") });
 export const registerSchema = z
   .object({
-    fullName: z.string().trim().min(2, "Nama minimal 2 karakter").max(120),
     email,
     password,
     confirmPassword: z.string(),
