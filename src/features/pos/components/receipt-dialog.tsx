@@ -1,13 +1,13 @@
 "use client";
 import { useState } from "react";
-import { CheckCircle2, CloudOff, Printer, RotateCcw } from "lucide-react";
+import { CheckCircle2, CloudOff, MessageCircle, Printer, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatRupiah } from "@/lib/utils/money";
 import { ReceiptPreview } from "@/features/printing/receipt-preview";
 import { getPrintMode, printViaBridge, printViaBrowser } from "@/features/printing/print-service";
-import type { ReceiptData, ReceiptTemplate } from "@/features/printing/receipt";
+import { buildWhatsAppReceiptMessage, type ReceiptData, type ReceiptTemplate } from "@/features/printing/receipt";
 
 export function ReceiptDialog({
   receipt,
@@ -22,7 +22,7 @@ export function ReceiptDialog({
 }) {
   const [printing, setPrinting] = useState(false);
 
-  async function print() {
+  function shareWhatsApp() {\n    if (!receipt) return;\n    const message = buildWhatsAppReceiptMessage(receipt.data, receipt.template);\n    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");\n  }\n\n  async function print() {
     if (!receipt) return;
     if (getPrintMode() === "bridge") {
       setPrinting(true);
@@ -65,11 +65,11 @@ export function ReceiptDialog({
         <div className="max-h-[50dvh] overflow-y-auto rounded-md border bg-slate-100 p-3">
           {receipt ? <ReceiptPreview data={receipt.data} template={receipt.template} className="print-area shadow-sm" /> : null}
         </div>
-        <div className="no-print grid grid-cols-2 gap-2">
+        <div className="no-print grid grid-cols-1 gap-2 sm:grid-cols-3">
           <Button variant="outline" size="lg" onClick={() => void print()} loading={printing}>
             <Printer /> Cetak nota
           </Button>
-          <Button size="lg" onClick={onClose} autoFocus>
+          <Button variant="outline" size="lg" onClick={shareWhatsApp}>\n            <MessageCircle /> Bagikan WA\n          </Button>\n          <Button size="lg" onClick={onClose} autoFocus>
             <RotateCcw /> Transaksi baru
           </Button>
         </div>
