@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Copy, ShieldCheck, UserCog, UserPlus } from "lucide-react";
+import { ShieldCheck, UserCog, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -137,16 +137,11 @@ export function TeamView({ members, roles, permissions }: { members: TeamMember[
     <div>
       <PageHeader
         title="Karyawan & hak akses"
-        description={`Kode usaha untuk login karyawan: ${tenant.tenantSlug}`}
+        description="Atur akun, role, dan akses cabang karyawan."
         actions={
-          <>
-          <Button variant="outline" onClick={() => void navigator.clipboard.writeText(tenant.tenantSlug).then(() => toast.success("Kode usaha disalin"))}>
-            <Copy /> Salin kode usaha
-          </Button>
           <Button onClick={() => setStaffOpen(true)}>
             <UserPlus /> Tambah karyawan
           </Button>
-          </>
         }
       />
       <Tabs defaultValue="members">
@@ -272,7 +267,7 @@ export function TeamView({ members, roles, permissions }: { members: TeamMember[
             </Field>
             <Field label="Username" htmlFor="staff-username" required>
               <Input id="staff-username" value={staff.username} maxLength={30} onChange={(e) => setStaff((v) => ({ ...v, username: e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, "") }))} placeholder="contoh: kasir01" autoComplete="off" />
-              <p className="text-xs text-muted-foreground">3–30 karakter: huruf kecil, angka, titik, garis bawah, atau strip.</p>
+              <p className="text-xs text-muted-foreground">3–30 karakter. Username harus unik di seluruh Bizni agar karyawan bisa login tanpa memilih toko.</p>
             </Field>
             <Field label="PIN login (6 angka)" htmlFor="staff-pin" required>
               <Input id="staff-pin" inputMode="numeric" type="password" maxLength={6} value={staff.pin} onChange={(e) => setStaff((v) => ({ ...v, pin: e.target.value.replace(/\D/g, "").slice(0, 6) }))} autoComplete="new-password" />
