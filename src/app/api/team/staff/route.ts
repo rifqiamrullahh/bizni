@@ -25,12 +25,14 @@ export const POST = apiHandler(async (request: Request) => {
   const input = schema.parse(await readJson(request));
   const admin = createSupabaseAdminClient();
 
-  const [{ data: role }, { data: branches }, { data: subscription }, { count: memberCount }] = await Promise.all([
+  const [{ data: existingUsername }, { data: role }, { data: branches }, { data: subscription }, { count: memberCount }] = await Promise.all([
+    admin.from("staff_accounts").select("id").eq("username", input.username).maybeSingle(),
     admin.from("roles").select("id,is_owner").eq("tenant_id", ctx.tenantId).eq("id", input.roleId).maybeSingle(),
     input.branchIds.length ? admin.from("branches").select("id").eq("tenant_id", ctx.tenantId).in("id", input.branchIds) : Promise.resolve({ data: [] as { id: string }[] }),
     admin.from("subscriptions").select("plans(max_users)").eq("tenant_id", ctx.tenantId).maybeSingle(),
     admin.from("tenant_users").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenantId),
   ]);
+  if (existingUsername) throw new HttpError(409, "username_taken", "Username sudah digunakan. Pilih username lain.");
   if (!role || role.is_owner) throw new HttpError(400, "invalid_role", "Role tidak valid");
   if ((branches ?? []).length !== input.branchIds.length) throw new HttpError(400, "invalid_branch", "Cabang tidak valid");
   const plan = Array.isArray(subscription?.plans) ? subscription.plans[0] : subscription?.plans;
@@ -86,7 +88,11 @@ export const POST = apiHandler(async (request: Request) => {
   } catch (error) {
     if (tenantUserId) await admin.from("tenant_users").delete().eq("tenant_id", ctx.tenantId).eq("id", tenantUserId);
     await admin.auth.admin.deleteUser(created.user.id);
-    if (error && typeof error === "object" && "code" in error) throw mapDatabaseError(error as { code?: string; message: string });
+    if (error && typeof error === "object" && "code" in error) {
+      const dbError = error as { code?: string; message: string };
+      if (dbError.code === "23505") throw new HttpError(409, "username_taken", "Username sudah digunakan. Pilih username lain.");
+      throw mapDatabaseError(dbError);
+    }
     throw error;
   }
 });
