@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AlertTriangle, Ban, Printer } from "lucide-react";
+import { AlertTriangle, Ban, MessageCircle, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { formatDateTime } from "@/lib/utils/dates";
 import { ReceiptPreview } from "@/features/printing/receipt-preview";
 import { getPrintMode, printViaBridge, printViaBrowser } from "@/features/printing/print-service";
 import { useTenant } from "@/features/tenants/tenant-context";
-import type { SaleDetail } from "../load-sale.server";
+import { buildWhatsAppReceiptMessage } from "@/features/printing/receipt";\nimport type { SaleDetail } from "../load-sale.server";
 
 export function SaleDetailView({ sale }: { sale: SaleDetail }) {
   const tenant = useTenant();
@@ -39,7 +39,7 @@ export function SaleDetailView({ sale }: { sale: SaleDetail }) {
     }
   }
 
-  async function print() {
+  function shareWhatsApp() {\n    const message = buildWhatsAppReceiptMessage(receipt, sale.template);\n    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");\n  }\n\n  async function print() {
     if (getPrintMode() === "bridge") {
       try {
         await printViaBridge(receipt, sale.template);
