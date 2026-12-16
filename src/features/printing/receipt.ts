@@ -247,3 +247,14 @@ export function encodeEscPos(lines: ReceiptLine[], paper: PaperWidth, options: {
   if (options.cut ?? true) bytes.push(GS, 0x56, 0x42, 0x00); // partial cut with feed
   return Uint8Array.from(bytes);
 }
+
+
+/** Builds a readable plain-text receipt for sharing through WhatsApp. */
+export function buildWhatsAppReceiptMessage(data: ReceiptData, template: ReceiptTemplate): string {
+  const body = renderReceiptText(buildReceiptLines(data, template), template.paperWidth)
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .trim();
+  return [data.isOffline ? "NOTA SEMENTARA (TRANSAKSI OFFLINE)" : "NOTA PEMBELIAN", body].filter(Boolean).join("\n\n");
+}
