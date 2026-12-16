@@ -3826,9 +3826,10 @@ export type Database = {
         Returns: Json
       }
       verify_staff_login: {
-        Args: { p_pin: string; p_tenant_slug: string; p_username: string }
+        Args: { p_pin: string; p_username: string }
         Returns: {
           auth_user_id: string
+          tenant_user_id: string
         }[]
       }
       void_sale: {
