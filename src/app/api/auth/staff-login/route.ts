@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import { rateLimit } from "@/lib/rate-limit";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { apiHandler, HttpError, readJson } from "@/lib/utils/http";
+import { createStaffSession, STAFF_SESSION_COOKIE } from "@/lib/auth/staff-session";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -47,5 +49,10 @@ export const POST = apiHandler(async (request: Request) => {
   await admin.from("staff_accounts")
     .update({ last_login_at: new Date().toISOString() })
     .eq("tenant_user_id", verified.tenant_user_id);
+  const staffSession = createStaffSession(authUserId);
+  (await cookies()).set(STAFF_SESSION_COOKIE, staffSession.value, {
+    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax",
+    path: "/", maxAge: staffSession.maxAge,
+  });
   return NextResponse.json({ data: { ok: true } });
 });
