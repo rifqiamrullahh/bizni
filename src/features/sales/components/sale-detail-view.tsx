@@ -74,6 +74,9 @@ export function SaleDetailView({ sale }: { sale: SaleDetail }) {
               <Button variant="outline" onClick={() => void print()}>
                 <Printer /> Cetak ulang
               </Button>
+              <Button variant="outline" onClick={() => void shareWhatsApp()}>
+                <MessageCircle /> Bagikan WA
+              </Button>
               {tenant.can("sales.void") && sale.status === "completed" ? (
                 <Button variant="destructive" onClick={() => setVoidOpen(true)}>
                   <Ban /> Batalkan
