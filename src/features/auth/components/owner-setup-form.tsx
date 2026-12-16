@@ -1,5 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,6 +9,7 @@ import { Field } from "@/components/ui/label";
 import { activateOwnerLoginAction } from "@/features/auth/actions";
 
 export function OwnerSetupForm() {
+  const router = useRouter();
   const [username, setUsername] = useState("");
   const [pin, setPin] = useState("");
   const [pending, setPending] = useState(false);
@@ -16,9 +18,10 @@ export function OwnerSetupForm() {
     setPending(true);
     try {
       const result = await activateOwnerLoginAction({ username, pin });
-      if (result?.error) toast.error(result.error);
+      if ("error" in result) toast.error(result.error);
+      else { router.replace("/staff-login"); router.refresh(); }
     } catch (error) {
-      if (error instanceof Error && !error.message.includes("NEXT_REDIRECT")) toast.error(error.message);
+      toast.error(error instanceof Error ? error.message : "Gagal mengaktifkan login Owner.");
     } finally {
       setPending(false);
     }
