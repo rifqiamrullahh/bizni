@@ -3639,6 +3639,7 @@ export type Database = {
       }
     }
     Functions: {
+      activate_owner_login: { Args: { p_pin: string; p_username: string }; Returns: undefined }
       reserve_owner_credentials: {
         Args: { p_auth_user_id: string; p_email: string; p_pin: string; p_username: string }
         Returns: undefined
