@@ -3,6 +3,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { createOwnerOperationalIdentity } from "@/lib/auth/owner-operational-account";
 import { BRANCH_COOKIE, TENANT_COOKIE, getCurrentUser, requireApiContext } from "@/lib/auth/context";
 import { onboardingSchema, type OnboardingInput } from "@/features/auth/schemas";
 
@@ -32,9 +34,25 @@ export async function createTenantAction(input: OnboardingInput): Promise<Action
   if (error || !tenantId) {
     return { ok: false, error: error?.code === "23505" ? "Alamat toko sudah dipakai, pilih yang lain" : (error?.message ?? "Gagal membuat toko") };
   }
+  const admin = createSupabaseAdminClient();
+  const { data: ownerMembership, error: membershipError } = await admin
+    .from("tenant_users")
+    .select("id")
+    .eq("tenant_id", tenantId)
+    .eq("user_id", user.id)
+    .eq("status", "active")
+    .maybeSingle();
+  if (membershipError || !ownerMembership) return { ok: false, error: "Toko dibuat, tetapi akun Owner belum berhasil disiapkan. Silakan hubungi dukungan." };
+  try {
+    await createOwnerOperationalIdentity({ ownerAuthUserId: user.id, tenantId, tenantUserId: ownerMembership.id });
+  } catch (error) {
+    await admin.from("tenant_users").update({ status: "disabled" }).eq("id", ownerMembership.id).eq("tenant_id", tenantId);
+    return { ok: false, error: error instanceof Error ? error.message : "Gagal menyiapkan akun Owner." };
+  }
   const store = await cookies();
   store.set(TENANT_COOKIE, tenantId, cookieOptions);
   store.delete(BRANCH_COOKIE);
+  await supabase.auth.signOut();
   return { ok: true };
 }
 
