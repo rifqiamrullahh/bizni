@@ -71,7 +71,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [pending, start] = useTransition();
 
-  async function signOut() {
+  async function signOut(destination = "/login") {
     // Keep unsynced sales so they are not lost; clear cached catalogue/customers.
     await clearLocalData(getLocalDb(), { keepOutbox: true }).catch(() => undefined);
     if ("caches" in window) {
@@ -80,7 +80,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     const form = document.createElement("form");
     form.method = "POST";
-    form.action = "/auth/signout";
+    form.action = `/auth/signout?next=${encodeURIComponent(destination)}`;
     document.body.appendChild(form);
     form.submit();
   }
@@ -194,7 +194,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </>
                 ) : null}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => void signOut()} className="text-destructive">
+                <DropdownMenuItem onSelect={() => void signOut("/staff-login")}>
+                  <Users /> Ganti pengguna
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void signOut("/login")} className="text-destructive">
                   <LogOut /> Keluar
                 </DropdownMenuItem>
               </DropdownMenuContent>
