@@ -33,7 +33,8 @@ class SupabaseRateLimitStore implements RateLimitStore {
   async increment(key: string, windowMs: number): Promise<{ count: number; resetAt: number }> {
     const { createSupabaseAdminClient } = await import("@/lib/supabase/admin");
     const admin = createSupabaseAdminClient();
-    const rpc = admin.rpc as unknown as (
+    // Supabase client methods rely on their receiver; keep the method bound.
+    const rpc = admin.rpc.bind(admin) as unknown as (
       name: string,
       args: Record<string, unknown>,
     ) => Promise<{ data: Array<{ hit_count: number; reset_at: string }> | null; error: { message: string } | null }>;
