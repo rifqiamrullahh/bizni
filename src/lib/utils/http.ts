@@ -90,7 +90,7 @@ export function apiHandler<Args extends unknown[]>(fn: (...args: Args) => Promis
 export async function readJson(request: Request, maxBytes = 512 * 1024): Promise<unknown> {
   const contentLength = request.headers.get("content-length");
   if (contentLength !== null) {
-    if (!/^\\d+$/.test(contentLength)) throw new HttpError(400, "invalid_content_length", "Ukuran request tidak valid");
+    if (!/^\d+$/.test(contentLength)) throw new HttpError(400, "invalid_content_length", "Ukuran request tidak valid");
     if (Number(contentLength) > maxBytes) throw new HttpError(413, "payload_too_large", "Data terlalu besar");
   }
 
