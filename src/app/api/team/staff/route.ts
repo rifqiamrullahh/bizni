@@ -74,6 +74,14 @@ export const POST = apiHandler(async (request: Request) => {
       p_created_by: ctx.user.id,
     });
     if (accountError) throw accountError;
+    await admin.from("audit_logs").insert({
+      tenant_id: ctx.tenantId,
+      actor_id: ctx.user.id,
+      action: "create",
+      entity_type: "staff_accounts",
+      entity_id: member.id,
+      new_data: { username: input.username, role_id: input.roleId, all_branches: input.allBranches, branch_ids: input.allBranches ? [] : input.branchIds },
+    });
     return NextResponse.json({ data: { id: member.id, username: input.username } }, { status: 201 });
   } catch (error) {
     if (tenantUserId) await admin.from("tenant_users").delete().eq("tenant_id", ctx.tenantId).eq("id", tenantUserId);
