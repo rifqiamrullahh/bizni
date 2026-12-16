@@ -25,7 +25,7 @@ export function OnboardingForm({ emailVerified }: { emailVerified: boolean }) {
       return;
     }
     toast.success("Toko berhasil dibuat");
-    router.replace("/dashboard");
+    router.replace("/staff-login");
     router.refresh();
   }
 
