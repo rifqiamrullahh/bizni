@@ -15,6 +15,8 @@ export const registerSchema = z
     email,
     password,
     confirmPassword: z.string(),
+    username: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9._-]{2,29}$/, "Username 3–30 karakter: huruf kecil, angka, titik, strip atau underscore"),
+    pin: z.string().regex(/^\d{6}$/, "PIN harus tepat 6 angka"),
   })
   .refine((v) => v.password === v.confirmPassword, { path: ["confirmPassword"], message: "Konfirmasi password tidak sama" });
 export const forgotSchema = z.object({ email });
@@ -60,7 +62,7 @@ export function slugify(text: string): string {
   return text
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 50);
