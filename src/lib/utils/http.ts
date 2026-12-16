@@ -63,7 +63,7 @@ export function toErrorResponse(error: unknown): NextResponse<ApiErrorBody> {
   }
   if (error instanceof ZodError) {
     return NextResponse.json(
-      { error: { code: "validation_error", message: error.issues[0]?.message ?? "Data tidak valid", details: error.issues } },
+      { error: { code: "validation_error", message: (() => { const issue = error.issues[0]; const field = issue?.path.length ? issue.path.join(".") : "Form"; return `${field}: ${issue?.message ?? "Data tidak valid"}`; })(), details: error.issues } },
       { status: 422 },
     );
   }
