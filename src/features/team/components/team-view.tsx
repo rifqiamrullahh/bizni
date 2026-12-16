@@ -78,6 +78,7 @@ export function TeamView({ members, roles, permissions }: { members: TeamMember[
   const [staffOpen, setStaffOpen] = useState(false);
   const [staff, setStaff] = useState({ name: "", username: "", pin: "", roleId: assignable.find((r) => r.code === "cashier")?.id ?? assignable[0]?.id ?? "", allBranches: false, branchIds: tenant.activeBranchId ? [tenant.activeBranchId] : [] });
   const [editing, setEditing] = useState<TeamMember | null>(null);
+  const [resetPin, setResetPin] = useState("");
   const [roleView, setRoleView] = useState<string>(assignable[0]?.id ?? "");
   const [newRole, setNewRole] = useState("");
 
@@ -102,9 +103,21 @@ export function TeamView({ members, roles, permissions }: { members: TeamMember[
       });
       toast.success("Akses karyawan diperbarui");
       setEditing(null);
+      setResetPin("");
       router.refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Gagal menyimpan");
+    }
+  }
+
+  async function updatePin() {
+    if (!editing || resetPin.length !== 6) return;
+    try {
+      await apiFetch(`/api/team/staff/${editing.id}/pin`, { method: "PATCH", json: { pin: resetPin } });
+      toast.success("PIN karyawan berhasil diperbarui");
+      setResetPin("");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Gagal mengganti PIN");
     }
   }
 
@@ -165,7 +178,7 @@ export function TeamView({ members, roles, permissions }: { members: TeamMember[
                     </TableCell>
                     <TableCell>
                       {!m.isOwner && m.userId !== tenant.userId ? (
-                        <Button variant="ghost" size="icon-sm" onClick={() => setEditing(m)} aria-label={`Ubah akses ${m.name}`}>
+                        <Button variant="ghost" size="icon-sm" onClick={() => { setEditing(m); setResetPin(""); }} aria-label={`Ubah akses ${m.name}`}>
                           <UserCog />
                         </Button>
                       ) : null}
@@ -299,6 +312,14 @@ export function TeamView({ members, roles, permissions }: { members: TeamMember[
               <Field label="Akses cabang">
                 <BranchChooser allBranches={editing.allBranches} branchIds={editing.branchIds} onChange={(b) => setEditing({ ...editing, ...b })} />
               </Field>
+              {editing.username ? (
+                <div className="space-y-2 rounded-md border p-3">
+                  <Field label="PIN baru (6 angka)" htmlFor="reset-staff-pin">
+                    <Input id="reset-staff-pin" type="password" inputMode="numeric" maxLength={6} value={resetPin} onChange={(e) => setResetPin(e.target.value.replace(/\D/g, "").slice(0, 6))} autoComplete="new-password" />
+                  </Field>
+                  <Button type="button" variant="outline" size="sm" disabled={resetPin.length !== 6} loading={pending} onClick={() => start(updatePin)}>Ganti PIN</Button>
+                </div>
+              ) : null}
               <DialogFooter>
                 <Button variant="outline" onClick={() => setEditing(null)}>Batal</Button>
                 <Button loading={pending} onClick={() => start(saveMember)}>Simpan</Button>
