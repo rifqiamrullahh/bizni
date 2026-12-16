@@ -68,7 +68,7 @@ export function PurchasingView() {
   const create = useMutation({
     mutationFn: () => apiFetch<{ purchase_id: string; po_number: string }>("/api/purchases", {
       method: "POST", json: {
-        clientTxId: txKey("create"), supplierId, branchId, warehouseId,
+        clientTxId: txKey("create"), supplierId, branchId, warehouseId: selectedWarehouse,
         dueDate: dueDate || null, note,
         items: lines.map((line) => ({ variantId: line.variantId, quantity: Number(line.quantity), unitCost: Number(line.unitCost) })),
       },
