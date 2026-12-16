@@ -17,7 +17,7 @@ export default async function TeamPage() {
     supabase.from("roles").select("id, name, code, is_owner, is_system, role_permissions(permission_code)").eq("tenant_id", ctx.tenantId).order("is_owner", { ascending: false }).order("name"),
     supabase.from("permissions").select("code, module, description").order("module").order("code"),
   ]);
-  for (const r of [members, roles, invitations, permissions]) if (r.error) throw new Error(r.error.message);
+  for (const r of [members, roles, permissions]) if (r.error) throw new Error(r.error.message);
 
   return (
     <TeamView
@@ -25,7 +25,7 @@ export default async function TeamPage() {
         id: m.id,
         userId: m.user_id,
         name: m.profiles?.full_name ?? "",
-      username: m.staff_accounts?.username ?? null,
+        username: m.staff_accounts?.username ?? null,
         roleId: m.role_id,
         roleName: m.roles?.name ?? "",
         isOwner: m.roles?.is_owner ?? false,
