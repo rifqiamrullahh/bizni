@@ -2,7 +2,7 @@ import { z } from "zod";
 import { validateBarcode, type BarcodeFormat } from "@/features/barcode/barcode";
 
 const rupiah = z.number({ error: "Wajib diisi" }).int("Harus bilangan bulat").min(0, "Tidak boleh negatif").max(1_000_000_000_000);
-const optionalRupiah = rupiah.nullable();
+const optionalRupiah = rupiah.nullable().default(null);
 const qty = z.number().min(0).max(1_000_000);
 
 export const barcodeFormatSchema = z.enum(["EAN13", "EAN8", "UPC", "CODE128", "CODE39"]);
@@ -20,10 +20,10 @@ export const variantSchema = z
     costPrice: rupiah,
     sellPrice: rupiah,
     wholesalePrice: optionalRupiah,
-    wholesaleMinQty: z.number().positive().max(1_000_000).nullable(),
+    wholesaleMinQty: z.number().positive().max(1_000_000).nullable().default(null),
     memberPrice: optionalRupiah,
     minStock: qty.default(0),
-    barcode: z.string().trim().max(64).nullable(),
+    barcode: z.string().trim().max(64).nullable().default(null),
     barcodeFormat: barcodeFormatSchema.default("CODE128"),
     initialStock: qty.nullish(),
     status: z.enum(["active", "inactive"]).default("active"),
