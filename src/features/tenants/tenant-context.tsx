@@ -9,6 +9,7 @@ export interface ClientTenantContext {
   userName: string;
   tenantId: string;
   tenantName: string;
+  tenantSlug: string;
   memberships: { tenantId: string; tenantName: string; roleName: string }[];
   isOwner: boolean;
   permissions: Permission[];
