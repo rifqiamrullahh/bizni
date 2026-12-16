@@ -22,5 +22,6 @@ export const PATCH = apiHandler(async (request: Request, { params }: { params: P
     p_pin: input.pin,
   });
   if (error) throw mapDatabaseError(error);
+  await admin.from("audit_logs").insert({ tenant_id: ctx.tenantId, actor_id: ctx.user.id, action: "update", entity_type: "staff_accounts", entity_id: id, new_data: { pin_reset: true } });
   return NextResponse.json({ data: { id, updated: true } });
 });
