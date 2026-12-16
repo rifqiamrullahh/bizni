@@ -1,5 +1,4 @@
 "use server";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth/context";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -9,7 +8,7 @@ const schema = z.object({
   pin: z.string().regex(/^\d{6}$/, "PIN harus tepat 6 angka."),
 });
 
-export async function activateOwnerLoginAction(input: unknown): Promise<{ error?: string }> {
+export async function activateOwnerLoginAction(input: unknown): Promise<{ ok: true } | { error: string }> {
   const user = await getCurrentUser();
   if (!user?.email_confirmed_at) return { error: "Silakan login dengan email Owner yang sudah diverifikasi." };
   const parsed = schema.safeParse(input);
@@ -21,5 +20,5 @@ export async function activateOwnerLoginAction(input: unknown): Promise<{ error?
   });
   if (error) return { error: error.code === "23505" ? "Username sudah dipakai atau akun Owner sudah aktif." : error.message };
   await supabase.auth.signOut();
-  redirect("/staff-login");
+  return { ok: true };
 }
