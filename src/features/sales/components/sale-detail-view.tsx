@@ -15,7 +15,7 @@ import { formatDateTime } from "@/lib/utils/dates";
 import { ReceiptPreview } from "@/features/printing/receipt-preview";
 import { getPrintMode, printViaBridge, printViaBrowser } from "@/features/printing/print-service";
 import { useTenant } from "@/features/tenants/tenant-context";
-import { buildWhatsAppReceiptMessage } from "@/features/printing/receipt";
+import { shareReceiptImage } from "@/features/printing/receipt-image";
 import type { SaleDetail } from "../load-sale.server";
 
 export function SaleDetailView({ sale }: { sale: SaleDetail }) {
@@ -40,9 +40,14 @@ export function SaleDetailView({ sale }: { sale: SaleDetail }) {
     }
   }
 
-  function shareWhatsApp() {
-    const message = buildWhatsAppReceiptMessage(receipt, sale.template);
-    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+  async function shareWhatsApp() {
+    try {
+      const result = await shareReceiptImage(receipt, sale.template, sale.logoUrl);
+      if (result === "downloaded") toast.success("Gambar nota diunduh. Lampirkan PNG tersebut di WhatsApp.");
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return;
+      toast.error(error instanceof Error ? error.message : "Gagal membagikan gambar nota.");
+    }
   }
 
   async function print() {
