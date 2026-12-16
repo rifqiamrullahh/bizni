@@ -10,6 +10,7 @@ export function toClientContext(ctx: TenantContext): ClientTenantContext {
     userName: typeof meta?.full_name === "string" ? meta.full_name : (ctx.user.email ?? ""),
     tenantId: ctx.tenantId,
     tenantName: ctx.tenantName,
+    tenantSlug: ctx.tenantSlug,
     memberships: ctx.memberships.map((m) => ({ tenantId: m.tenantId, tenantName: m.tenantName, roleName: m.roleName })),
     isOwner: ctx.permissions.isOwner,
     permissions: [...ctx.permissions.codes],
