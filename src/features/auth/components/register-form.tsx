@@ -17,12 +17,12 @@ export function RegisterForm() {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const form = useForm<RegisterInput>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { fullName: "", email: "", password: "", confirmPassword: "" },
+    defaultValues: { fullName: "", email: "", password: "", confirmPassword: "", username: "", pin: "" },
   });
   const { errors, isSubmitting } = form.formState;
 
   async function onSubmit(values: RegisterInput) {
-    const { error } = await getSupabaseBrowserClient().auth.signUp({
+    const { data, error } = await getSupabaseBrowserClient().auth.signUp({
       email: values.email,
       password: values.password,
       options: {
@@ -30,8 +30,19 @@ export function RegisterForm() {
         emailRedirectTo: `${window.location.origin}/auth/callback?next=/onboarding`,
       },
     });
-    if (error) {
-      toast.error(error.message.includes("registered") ? "Email sudah terdaftar" : "Pendaftaran gagal, coba lagi");
+    if (error || !data.user) {
+      toast.error(error?.message.includes("registered") ? "Email sudah terdaftar" : "Pendaftaran gagal, coba lagi");
+      return;
+    }
+
+    const reserve = await fetch("/api/auth/owner-registration", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ userId: data.user.id, email: values.email, username: values.username, pin: values.pin }),
+    });
+    if (!reserve.ok) {
+      const body = await reserve.json().catch(() => null);
+      toast.error(body?.error?.message ?? "Gagal menyimpan username dan PIN Owner. Silakan coba daftar kembali.");
       return;
     }
     setSentTo(values.email);
@@ -44,11 +55,9 @@ export function RegisterForm() {
           <MailCheck className="size-10 text-primary" aria-hidden />
           <p className="text-lg font-semibold">Cek email Anda</p>
           <p className="text-sm text-muted-foreground">
-            Kami mengirim tautan verifikasi ke <b>{sentTo}</b>. Klik tautan tersebut untuk mengaktifkan akun dan membuat toko.
+            Tautan verifikasi dikirim ke <b>{sentTo}</b>. Setelah verifikasi, lanjutkan membuat toko. Username dan PIN Owner sudah diamankan.
           </p>
-          <Link href="/login" className="text-sm text-primary hover:underline">
-            Kembali ke halaman masuk
-          </Link>
+          <Link href="/login" className="text-sm text-primary hover:underline">Kembali ke halaman masuk</Link>
         </CardContent>
       </Card>
     );
@@ -58,7 +67,7 @@ export function RegisterForm() {
     <Card>
       <CardHeader>
         <CardTitle className="text-xl">Daftar {APP_NAME}</CardTitle>
-        <CardDescription>Gratis 14 hari, tanpa kartu kredit.</CardDescription>
+        <CardDescription>Gratis 14 hari, tanpa kartu kredit. Buat identitas Owner untuk login operasional.</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
@@ -74,14 +83,20 @@ export function RegisterForm() {
           <Field label="Konfirmasi password" htmlFor="confirmPassword" error={errors.confirmPassword?.message}>
             <Input id="confirmPassword" type="password" autoComplete="new-password" {...form.register("confirmPassword")} />
           </Field>
-          <Button type="submit" className="w-full" size="lg" loading={isSubmitting}>
-            Buat akun
-          </Button>
+          <div className="border-t pt-4">
+            <p className="mb-3 text-sm font-semibold">Identitas login Owner</p>
+            <Field label="Username" htmlFor="username" error={errors.username?.message} hint="3–30 karakter, tanpa spasi. Harus unik.">
+              <Input id="username" autoComplete="username" autoCapitalize="none" {...form.register("username")} />
+            </Field>
+            <div className="mt-4">
+              <Field label="PIN" htmlFor="pin" error={errors.pin?.message} hint="6 angka. Jangan gunakan PIN yang mudah ditebak.">
+                <Input id="pin" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} {...form.register("pin")} />
+              </Field>
+            </div>
+          </div>
+          <Button type="submit" className="w-full" size="lg" loading={isSubmitting}>Buat akun</Button>
           <p className="text-center text-sm text-muted-foreground">
-            Sudah punya akun?{" "}
-            <Link href="/login" className="font-medium text-primary hover:underline">
-              Masuk
-            </Link>
+            Sudah punya akun? <Link href="/login" className="font-medium text-primary hover:underline">Masuk</Link>
           </p>
         </form>
       </CardContent>
