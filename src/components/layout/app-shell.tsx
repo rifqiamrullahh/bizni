@@ -153,7 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-60">
-                <DropdownMenuLabel className="truncate">{tenant.userEmail}</DropdownMenuLabel>
+                <DropdownMenuLabel className="truncate">{tenant.isOwner ? tenant.userEmail : tenant.userName}</DropdownMenuLabel>
                 <DropdownMenuItem asChild>
                   <Link href="/profile">
                     <UserRound /> Profil saya
