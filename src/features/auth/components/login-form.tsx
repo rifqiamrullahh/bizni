@@ -24,7 +24,7 @@ export function LoginForm() {
       toast.error(error.message === "Email not confirmed" ? "Email belum diverifikasi. Cek kotak masuk Anda." : "Email atau password salah");
       return;
     }
-    router.replace(safeNextPath(params.get("next")));
+    router.replace(safeNextPath(params.get("next"), "/owner-setup"));
     router.refresh();
   }
 
