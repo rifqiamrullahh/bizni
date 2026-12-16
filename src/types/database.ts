@@ -3776,6 +3776,10 @@ export type Database = {
         }
         Returns: Json
       }
+      reset_staff_pin: {
+        Args: { p_pin: string; p_tenant_id: string; p_tenant_user_id: string }
+        Returns: undefined
+      }
       return_purchase: {
         Args: {
           p_actor: string
