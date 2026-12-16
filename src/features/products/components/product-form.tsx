@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ZodError } from "zod";
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
@@ -81,6 +82,12 @@ export function ProductForm({ productId, initial, barcodePrefix }: { productId?:
       router.push("/products");
       router.refresh();
     } catch (error) {
+      if (error instanceof ZodError) {
+        const issue = error.issues[0];
+        const field = issue?.path.length ? issue.path.join(".") : "Form";
+        toast.error(field + ": " + (issue?.message ?? "Data tidak valid"));
+        return;
+      }
       toast.error(error instanceof Error ? error.message : "Gagal menyimpan produk");
     }
   }
