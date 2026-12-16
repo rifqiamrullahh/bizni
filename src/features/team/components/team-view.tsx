@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Copy, MailPlus, ShieldCheck, UserCog, XCircle } from "lucide-react";
+import { ShieldCheck, UserCog, UserPlus, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,13 +14,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiFetch } from "@/lib/api/client";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { formatDateTime } from "@/lib/utils/dates";
 import { useTenant } from "@/features/tenants/tenant-context";
 
 export interface TeamMember {
   id: string;
   userId: string;
   name: string;
+  username: string | null;
   roleId: string;
   roleName: string;
   isOwner: boolean;
@@ -35,13 +35,6 @@ export interface TeamRole {
   isOwner: boolean;
   isSystem: boolean;
   permissions: string[];
-}
-export interface TeamInvitation {
-  id: string;
-  email: string;
-  roleName: string;
-  expiresAt: string;
-  createdAt: string;
 }
 export interface PermissionDef {
   code: string;
@@ -76,26 +69,27 @@ function BranchChooser({ allBranches, branchIds, onChange }: { allBranches: bool
   );
 }
 
-export function TeamView({ members, roles, invitations, permissions }: { members: TeamMember[]; roles: TeamRole[]; invitations: TeamInvitation[]; permissions: PermissionDef[] }) {
+export function TeamView({ members, roles, permissions }: { members: TeamMember[]; roles: TeamRole[]; permissions: PermissionDef[] }) {
   const tenant = useTenant();
   const router = useRouter();
   const [pending, start] = useTransition();
   const assignable = roles.filter((r) => !r.isOwner);
 
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [invite, setInvite] = useState({ email: "", roleId: assignable.find((r) => r.code === "cashier")?.id ?? assignable[0]?.id ?? "", allBranches: false, branchIds: tenant.activeBranchId ? [tenant.activeBranchId] : [] });
-  const [inviteLink, setInviteLink] = useState<{ url: string; emailSent: boolean } | null>(null);
+  const [staffOpen, setStaffOpen] = useState(false);
+  const [staff, setStaff] = useState({ name: "", username: "", pin: "", roleId: assignable.find((r) => r.code === "cashier")?.id ?? assignable[0]?.id ?? "", allBranches: false, branchIds: tenant.activeBranchId ? [tenant.activeBranchId] : [] });
   const [editing, setEditing] = useState<TeamMember | null>(null);
   const [roleView, setRoleView] = useState<string>(assignable[0]?.id ?? "");
   const [newRole, setNewRole] = useState("");
 
-  async function sendInvite() {
+  async function createStaff() {
     try {
-      const r = await apiFetch<{ inviteUrl: string; emailSent: boolean }>("/api/team/invitations", { method: "POST", json: invite });
-      setInviteLink({ url: r.inviteUrl, emailSent: r.emailSent });
+      await apiFetch("/api/team/staff", { method: "POST", json: staff });
+      toast.success("Akun karyawan berhasil dibuat");
+      setStaffOpen(false);
+      setStaff({ name: "", username: "", pin: "", roleId: assignable.find((r) => r.code === "cashier")?.id ?? assignable[0]?.id ?? "", allBranches: false, branchIds: tenant.activeBranchId ? [tenant.activeBranchId] : [] });
       router.refresh();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Gagal mengundang");
+      toast.error(e instanceof Error ? e.message : "Gagal membuat akun karyawan");
     }
   }
 
@@ -131,15 +125,14 @@ export function TeamView({ members, roles, invitations, permissions }: { members
       <PageHeader
         title="Karyawan & hak akses"
         actions={
-          <Button onClick={() => { setInviteLink(null); setInviteOpen(true); }}>
-            <MailPlus /> Undang karyawan
+          <Button onClick={() => setStaffOpen(true)}>
+            <UserPlus /> Tambah karyawan
           </Button>
         }
       />
       <Tabs defaultValue="members">
         <TabsList>
           <TabsTrigger value="members">Karyawan</TabsTrigger>
-          <TabsTrigger value="invites">Undangan ({invitations.length})</TabsTrigger>
           {tenant.can("roles.manage") ? <TabsTrigger value="roles">Role & izin</TabsTrigger> : null}
         </TabsList>
 
@@ -158,7 +151,7 @@ export function TeamView({ members, roles, invitations, permissions }: { members
               <TableBody>
                 {members.map((m) => (
                   <TableRow key={m.id}>
-                    <TableCell className="font-medium">{m.name || "—"}</TableCell>
+                    <TableCell><div className="font-medium">{m.name || "—"}</div>{m.username ? <div className="text-xs text-muted-foreground">@{m.username}</div> : null}</TableCell>
                     <TableCell>{m.isOwner ? <Badge><ShieldCheck className="size-3" /> Owner</Badge> : m.roleName}</TableCell>
                     <TableCell className="hidden text-sm text-muted-foreground sm:table-cell">
                       {m.isOwner || m.allBranches ? "Semua" : tenant.branches.filter((b) => m.branchIds.includes(b.id)).map((b) => b.name).join(", ") || "—"}
@@ -177,41 +170,6 @@ export function TeamView({ members, roles, invitations, permissions }: { members
                 ))}
               </TableBody>
             </Table>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="invites">
-          <Card>
-            <CardContent className="space-y-2 p-4">
-              {invitations.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">Tidak ada undangan aktif</p> : null}
-              {invitations.map((i) => (
-                <div key={i.id} className="flex items-center justify-between gap-2 rounded-lg border p-3 text-sm">
-                  <div>
-                    <p className="font-medium">{i.email}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {i.roleName} · kedaluwarsa {formatDateTime(i.expiresAt)}
-                    </p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      start(async () => {
-                        try {
-                          await apiFetch(`/api/team/invitations/${i.id}`, { method: "DELETE" });
-                          toast.success("Undangan dibatalkan");
-                          router.refresh();
-                        } catch (e) {
-                          toast.error(e instanceof Error ? e.message : "Gagal");
-                        }
-                      })
-                    }
-                  >
-                    <XCircle /> Batalkan
-                  </Button>
-                </div>
-              ))}
-            </CardContent>
           </Card>
         </TabsContent>
 
@@ -284,46 +242,35 @@ export function TeamView({ members, roles, invitations, permissions }: { members
         ) : null}
       </Tabs>
 
-      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+      <Dialog open={staffOpen} onOpenChange={setStaffOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Undang karyawan</DialogTitle>
+            <DialogTitle>Tambah karyawan</DialogTitle>
           </DialogHeader>
-          {inviteLink ? (
-            <div className="space-y-3 text-sm">
-              <p>
-                {inviteLink.emailSent ? "Email undangan telah dikirim. " : "Email ini sudah terdaftar, kirimkan tautan berikut secara manual (mis. via WhatsApp). "}
-                Tautan berlaku 7 hari dan hanya untuk email tersebut.
-              </p>
-              <div className="flex gap-2">
-                <Input readOnly value={inviteLink.url} className="font-mono text-xs" />
-                <Button variant="outline" size="icon" onClick={() => void navigator.clipboard.writeText(inviteLink.url).then(() => toast.success("Tautan disalin"))} aria-label="Salin tautan">
-                  <Copy />
-                </Button>
-              </div>
-              <DialogFooter>
-                <Button onClick={() => setInviteOpen(false)}>Selesai</Button>
-              </DialogFooter>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <Field label="Email" htmlFor="inv-email" required>
-                <Input id="inv-email" type="email" value={invite.email} onChange={(e) => setInvite((v) => ({ ...v, email: e.target.value }))} />
-              </Field>
-              <Field label="Role" htmlFor="inv-role" required>
-                <NativeSelect id="inv-role" value={invite.roleId} onChange={(e) => setInvite((v) => ({ ...v, roleId: e.target.value }))}>
-                  {assignable.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                </NativeSelect>
-              </Field>
-              <Field label="Akses cabang">
-                <BranchChooser allBranches={invite.allBranches} branchIds={invite.branchIds} onChange={(b) => setInvite((v) => ({ ...v, ...b }))} />
-              </Field>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setInviteOpen(false)}>Batal</Button>
-                <Button loading={pending} onClick={() => start(sendInvite)}>Kirim undangan</Button>
-              </DialogFooter>
-            </div>
-          )}
+          <div className="space-y-3">
+            <Field label="Nama karyawan" htmlFor="staff-name" required>
+              <Input id="staff-name" value={staff.name} maxLength={120} onChange={(e) => setStaff((v) => ({ ...v, name: e.target.value }))} placeholder="Nama lengkap" />
+            </Field>
+            <Field label="Username" htmlFor="staff-username" required>
+              <Input id="staff-username" value={staff.username} maxLength={30} onChange={(e) => setStaff((v) => ({ ...v, username: e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, "") }))} placeholder="contoh: kasir01" autoComplete="off" />
+              <p className="text-xs text-muted-foreground">3–30 karakter: huruf kecil, angka, titik, garis bawah, atau strip.</p>
+            </Field>
+            <Field label="PIN login (6 angka)" htmlFor="staff-pin" required>
+              <Input id="staff-pin" inputMode="numeric" type="password" maxLength={6} value={staff.pin} onChange={(e) => setStaff((v) => ({ ...v, pin: e.target.value.replace(/\D/g, "").slice(0, 6) }))} autoComplete="new-password" />
+            </Field>
+            <Field label="Role" htmlFor="staff-role" required>
+              <NativeSelect id="staff-role" value={staff.roleId} onChange={(e) => setStaff((v) => ({ ...v, roleId: e.target.value }))}>
+                {assignable.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </NativeSelect>
+            </Field>
+            <Field label="Akses cabang">
+              <BranchChooser allBranches={staff.allBranches} branchIds={staff.branchIds} onChange={(b) => setStaff((v) => ({ ...v, ...b }))} />
+            </Field>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setStaffOpen(false)}>Batal</Button>
+              <Button loading={pending} disabled={!staff.name.trim() || staff.username.length < 3 || staff.pin.length !== 6 || !staff.roleId} onClick={() => start(createStaff)}>Buat akun</Button>
+            </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
 
