@@ -7,6 +7,10 @@ describe("productSchema", () => {
   it("accepts a simple product", () => {
     expect(productSchema.safeParse({ name: "Batik", variants: [variant] }).success).toBe(true);
   });
+  it("defaults omitted optional variant fields", () => {
+    const parsed = productSchema.parse({ name: "Batik", variants: [{ sku: "BTK-02", costPrice: 100, sellPrice: 150 }] });
+    expect(parsed.variants[0]).toMatchObject({ name: "", wholesalePrice: null, wholesaleMinQty: null, memberPrice: null, barcode: null });
+  });
   it("rejects duplicate SKUs and invalid barcodes", () => {
     const r = productSchema.safeParse({ name: "Batik", variants: [variant, { ...variant, barcode: "4006381333932", barcodeFormat: "EAN13" }] });
     expect(r.success).toBe(false);
