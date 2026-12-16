@@ -28,6 +28,7 @@ export interface TenantContext {
   user: User;
   tenantId: string;
   tenantName: string;
+  tenantSlug: string;
   memberships: TenantMembership[];
   permissions: PermissionSet;
   branches: BranchSummary[];
@@ -119,6 +120,7 @@ async function loadContext(requestedTenantId?: string | null): Promise<TenantCon
     user,
     tenantId: active.tenantId,
     tenantName: active.tenantName,
+    tenantSlug: active.slug,
     memberships,
     permissions,
     branches,
