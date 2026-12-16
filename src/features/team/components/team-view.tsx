@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { ShieldCheck, UserCog, UserPlus, XCircle } from "lucide-react";
+import { Copy, ShieldCheck, UserCog, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -124,7 +124,11 @@ export function TeamView({ members, roles, permissions }: { members: TeamMember[
     <div>
       <PageHeader
         title="Karyawan & hak akses"
+        description={`Kode usaha untuk login karyawan: ${tenant.tenantSlug}`}
         actions={
+          <Button variant="outline" onClick={() => void navigator.clipboard.writeText(tenant.tenantSlug).then(() => toast.success("Kode usaha disalin"))}>
+            <Copy /> Salin kode usaha
+          </Button>
           <Button onClick={() => setStaffOpen(true)}>
             <UserPlus /> Tambah karyawan
           </Button>
