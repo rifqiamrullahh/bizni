@@ -15,7 +15,8 @@ import { formatDateTime } from "@/lib/utils/dates";
 import { ReceiptPreview } from "@/features/printing/receipt-preview";
 import { getPrintMode, printViaBridge, printViaBrowser } from "@/features/printing/print-service";
 import { useTenant } from "@/features/tenants/tenant-context";
-import { buildWhatsAppReceiptMessage } from "@/features/printing/receipt";\nimport type { SaleDetail } from "../load-sale.server";
+import { buildWhatsAppReceiptMessage } from "@/features/printing/receipt";
+import type { SaleDetail } from "../load-sale.server";
 
 export function SaleDetailView({ sale }: { sale: SaleDetail }) {
   const tenant = useTenant();
@@ -39,7 +40,12 @@ export function SaleDetailView({ sale }: { sale: SaleDetail }) {
     }
   }
 
-  function shareWhatsApp() {\n    const message = buildWhatsAppReceiptMessage(receipt, sale.template);\n    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");\n  }\n\n  async function print() {
+  function shareWhatsApp() {
+    const message = buildWhatsAppReceiptMessage(receipt, sale.template);
+    window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+  }
+
+  async function print() {
     if (getPrintMode() === "bridge") {
       try {
         await printViaBridge(receipt, sale.template);
