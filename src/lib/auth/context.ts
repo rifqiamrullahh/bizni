@@ -136,10 +136,11 @@ export const getTenantContext = cache(loadContext);
 export async function requirePageContext(permission?: Permission): Promise<TenantContext> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  const sessionCookies = await cookies();
+  // Email sessions are only for owner setup/recovery, never operational access.
+  if (!verifyStaffSession(sessionCookies.get(STAFF_SESSION_COOKIE)?.value, user.id)) redirect("/owner-setup");
   const ctx = await getTenantContext();
   if (!ctx) redirect("/onboarding");
-  const sessionCookies = await cookies();
-  if (!verifyStaffSession(sessionCookies.get(STAFF_SESSION_COOKIE)?.value, user.id)) redirect("/staff-login");
   if (permission && !can(ctx.permissions, permission)) redirect("/forbidden");
   return ctx;
 }
@@ -152,13 +153,13 @@ export async function requirePageContext(permission?: Permission): Promise<Tenan
 export async function requireApiContext(permission?: Permission, tenantId?: string | null): Promise<TenantContext> {
   const user = await getCurrentUser();
   if (!user) throw new HttpError(401, "unauthenticated", "Silakan login terlebih dahulu");
-  const ctx = await loadContext(tenantId);
-  if (!ctx || (tenantId && ctx.tenantId !== tenantId)) {
-    throw new HttpError(403, "forbidden", "Anda bukan anggota usaha ini");
-  }
   const sessionCookies = await cookies();
   if (!verifyStaffSession(sessionCookies.get(STAFF_SESSION_COOKIE)?.value, user.id)) {
     throw new HttpError(401, "pin_authentication_required", "Silakan masuk menggunakan username dan PIN.");
+  }
+  const ctx = await loadContext(tenantId);
+  if (!ctx || (tenantId && ctx.tenantId !== tenantId)) {
+    throw new HttpError(403, "forbidden", "Anda bukan anggota usaha ini");
   }
   if (permission && !can(ctx.permissions, permission)) {
     throw new HttpError(403, "forbidden", "Anda tidak memiliki hak akses untuk tindakan ini");
