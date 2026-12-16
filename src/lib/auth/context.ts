@@ -7,6 +7,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { can, isPermission, type Permission, type PermissionSet } from "@/lib/permissions/permissions";
 import { summarizeSubscription, type SubscriptionInfo } from "@/features/billing/subscription";
 import { HttpError } from "@/lib/utils/http";
+import { STAFF_SESSION_COOKIE, verifyStaffSession } from "@/lib/auth/staff-session";
 
 export const TENANT_COOKIE = "kp_tenant";
 export const BRANCH_COOKIE = "kp_branch";
@@ -137,6 +138,8 @@ export async function requirePageContext(permission?: Permission): Promise<Tenan
   if (!user) redirect("/login");
   const ctx = await getTenantContext();
   if (!ctx) redirect("/onboarding");
+  const sessionCookies = await cookies();
+  if (!verifyStaffSession(sessionCookies.get(STAFF_SESSION_COOKIE)?.value, user.id)) redirect("/staff-login");
   if (permission && !can(ctx.permissions, permission)) redirect("/forbidden");
   return ctx;
 }
@@ -152,6 +155,10 @@ export async function requireApiContext(permission?: Permission, tenantId?: stri
   const ctx = await loadContext(tenantId);
   if (!ctx || (tenantId && ctx.tenantId !== tenantId)) {
     throw new HttpError(403, "forbidden", "Anda bukan anggota usaha ini");
+  }
+  const sessionCookies = await cookies();
+  if (!verifyStaffSession(sessionCookies.get(STAFF_SESSION_COOKIE)?.value, user.id)) {
+    throw new HttpError(401, "pin_authentication_required", "Silakan masuk menggunakan username dan PIN.");
   }
   if (permission && !can(ctx.permissions, permission)) {
     throw new HttpError(403, "forbidden", "Anda tidak memiliki hak akses untuk tindakan ini");
