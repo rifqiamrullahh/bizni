@@ -45,7 +45,7 @@ export function StaffLoginForm() {
           </Field>
           <Button type="submit" className="w-full" size="lg" loading={pending} disabled={values.pin.length !== 6 || !values.username}>Masuk</Button>
           <p className="text-center text-sm text-muted-foreground">
-            Pemilik usaha? <Link href="/login" className="font-medium text-primary hover:underline">Login dengan email</Link>
+            Pemilik usaha? <Link href="/login" className="font-medium text-primary hover:underline">Login dengan email</Link> atau <Link href="/login?next=/owner-setup" className="font-medium text-primary hover:underline">aktifkan username & PIN</Link>
           </p>
         </form>
       </CardContent>
