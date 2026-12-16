@@ -17,7 +17,10 @@ const schema = z.object({
 export const POST = apiHandler(async (request: Request) => {
   const input = schema.parse(await readJson(request));
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
-  await rateLimit(`staff-login:${input.tenantSlug}:${input.username}:${ip}`, 8, 15 * 60_000);
+  await Promise.all([
+    rateLimit(`staff-login-user:${input.tenantSlug}:${input.username}`, 10, 15 * 60_000),
+    rateLimit(`staff-login-ip:${ip}`, 30, 15 * 60_000),
+  ]);
 
   const admin = createSupabaseAdminClient();
   const { data: rows, error: verifyError } = await admin.rpc("verify_staff_login", {
