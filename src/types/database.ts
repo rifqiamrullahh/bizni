@@ -3639,6 +3639,10 @@ export type Database = {
       }
     }
     Functions: {
+      reserve_owner_credentials: {
+        Args: { p_auth_user_id: string; p_email: string; p_pin: string; p_username: string }
+        Returns: undefined
+      }
       accept_invitation: { Args: { p_token: string }; Returns: string }
       adjust_stock: {
         Args: {
