@@ -58,7 +58,7 @@ async function loadContext(requestedTenantId?: string | null): Promise<TenantCon
 
   const { data: rows, error } = await supabase
     .from("tenant_users")
-    .select("tenant_id, status, roles(name), tenants(id, name, slug, status)")
+    .select("tenant_id, status, all_branches, roles(name), tenants(id, name, slug, status), tenant_user_branches(branch_id)")
     .eq("user_id", user.id)
     .eq("status", "active");
   if (error) throw error;
@@ -95,15 +95,10 @@ async function loadContext(requestedTenantId?: string | null): Promise<TenantCon
   };
 
   // Only branches the user may access
-  const { data: tu } = await supabase
-    .from("tenant_users")
-    .select("id, all_branches, tenant_user_branches(branch_id)")
-    .eq("tenant_id", active.tenantId)
-    .eq("user_id", user.id)
-    .single();
-  const allowedIds = new Set((tu?.tenant_user_branches ?? []).map((b) => b.branch_id));
+  const activeMembership = (rows ?? []).find((r) => r.tenant_id === active.tenantId);
+  const allowedIds = new Set((activeMembership?.tenant_user_branches ?? []).map((b) => b.branch_id));
   const branches = (branchRows ?? [])
-    .filter((b) => permissions.isOwner || tu?.all_branches || allowedIds.has(b.id))
+    .filter((b) => permissions.isOwner || activeMembership?.all_branches || allowedIds.has(b.id))
     .map((b) => ({ id: b.id, name: b.name, code: b.code }));
 
   const wantedBranch = cookieStore.get(BRANCH_COOKIE)?.value;
