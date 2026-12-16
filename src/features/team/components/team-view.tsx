@@ -139,12 +139,14 @@ export function TeamView({ members, roles, permissions }: { members: TeamMember[
         title="Karyawan & hak akses"
         description={`Kode usaha untuk login karyawan: ${tenant.tenantSlug}`}
         actions={
+          <>
           <Button variant="outline" onClick={() => void navigator.clipboard.writeText(tenant.tenantSlug).then(() => toast.success("Kode usaha disalin"))}>
             <Copy /> Salin kode usaha
           </Button>
           <Button onClick={() => setStaffOpen(true)}>
             <UserPlus /> Tambah karyawan
           </Button>
+          </>
         }
       />
       <Tabs defaultValue="members">
