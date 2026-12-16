@@ -51,6 +51,9 @@ export function LoginForm() {
             Masuk
           </Button>
           <p className="text-center text-sm text-muted-foreground">
+            Karyawan? <Link href="/staff-login" className="font-medium text-primary hover:underline">Masuk dengan username & PIN</Link>
+          </p>
+          <p className="text-center text-sm text-muted-foreground">
             Belum punya akun?{" "}
             <Link href="/register" className="font-medium text-primary hover:underline">
               Daftar gratis
