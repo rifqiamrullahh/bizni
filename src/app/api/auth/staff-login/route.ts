@@ -40,8 +40,12 @@ export const POST = apiHandler(async (request: Request) => {
   const { error: sessionError } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
   if (sessionError) throw new HttpError(500, "staff_session_failed", "Gagal memulai sesi karyawan.");
 
-  await admin.from("staff_accounts").update({ last_login_at: new Date().toISOString() }).eq("tenant_user_id", (
-    await admin.from("tenant_users").select("id").eq("tenant_id", (await admin.from("tenants").select("id").eq("slug", input.tenantSlug).single()).data?.id ?? "").eq("user_id", authUserId).single()
-  ).data?.id ?? "");
+  const { data: tenant } = await admin.from("tenants").select("id").eq("slug", input.tenantSlug).maybeSingle();
+  if (tenant) {
+    const { data: membership } = await admin.from("tenant_users").select("id").eq("tenant_id", tenant.id).eq("user_id", authUserId).maybeSingle();
+    if (membership) {
+      await admin.from("staff_accounts").update({ last_login_at: new Date().toISOString() }).eq("tenant_user_id", membership.id);
+    }
+  }
   return NextResponse.json({ data: { ok: true } });
 });
