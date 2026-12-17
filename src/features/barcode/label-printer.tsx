@@ -15,7 +15,7 @@ import { BarcodeSvg } from "./barcode-svg";
 import type { BarcodeFormat } from "./barcode";
 
 const SIZES = {
-  "33x15": { w: 33, h: 15, label: "33 × 15 mm (3 kolom)", cols: 3 },
+  "33x15": { w: 33, h: 15, label: "Label 108 — 33 × 15 mm (3 kolom)", cols: 3 },
   "38x25": { w: 38, h: 25, label: "38 × 25 mm", cols: 2 },
   "50x30": { w: 50, h: 30, label: "50 × 30 mm", cols: 2 },
   a4: { w: 63, h: 38, label: "A4 — 3 × 7 (63 × 38 mm)", cols: 3 },
@@ -35,7 +35,7 @@ export function LabelPrinter() {
   const params = useSearchParams();
   const productFilter = params.get("product");
   const [search, setSearch] = useState("");
-  const [size, setSize] = useState<SizeKey>("38x25");
+  const [size, setSize] = useState<SizeKey>("33x15");
   const [showPrice, setShowPrice] = useState(true);
   const [qty, setQty] = useState<Record<string, number>>({});
 
