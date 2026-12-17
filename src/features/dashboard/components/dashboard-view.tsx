@@ -320,7 +320,7 @@ export function DashboardView() {
                     <XAxis type="number" tickFormatter={(value: number) => compact.format(value)} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
                     <YAxis type="category" dataKey="name" width={96} tick={{ fontSize: 11, fill: "#334155" }} axisLine={false} tickLine={false} />
                     <Tooltip content={<BranchTooltip />} cursor={{ fill: "#f1f5f9" }} />
-                    <Bar dataKey="revenue" name="Omzet" fill="#059669" radius={[0, 4, 4, 0]} maxBarSize={22} />
+                    <Bar dataKey="revenue" name="Omzet" fill="#1F4BFF" radius={[0, 4, 4, 0]} maxBarSize={22} />
                   </BarChart>
                 </ResponsiveContainer>
               </CardContent>
