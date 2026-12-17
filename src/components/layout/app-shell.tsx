@@ -114,7 +114,7 @@ function Brand() {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, themeColor }: { children: React.ReactNode; themeColor: string }) {
   const tenant = useTenant();
   const router = useRouter();
   const online = useOnlineStatus();
@@ -136,7 +136,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-dvh">
+    <div className="flex min-h-dvh" style={{ "--primary": themeColor, "--ring": themeColor } as React.CSSProperties}>
       <aside className="glass-surface sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-5 border-r-0 border-r-white/70 p-4 lg:flex">
         <Brand />
         <NavLinks />
