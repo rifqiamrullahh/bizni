@@ -26,7 +26,8 @@ export interface DesktopCommandMap {
   "pos:get-catalog": { input: { search?: string }; output: LocalPosCatalogRow[] };
   "pos:get-payment-methods": { input: undefined; output: LocalPosPaymentMethod[] };
   "pos:get-tax-config": { input: undefined; output: { enabled: boolean; rateBp: number; inclusive: boolean } };
-  "pos:print-receipt": { input: undefined; output: { success: true } };
+  "pos:list-printers": { input: undefined; output: Array<{ name: string; displayName: string; isDefault: boolean }> };
+  "pos:print-receipt": { input: { paperWidth: 58 | 80; printerName?: string | null }; output: { success: true } };
   "pos:checkout": { input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null }; output: LocalPosCheckoutResult };
   "products:list": { input: { search?: string; status?: "active" | "inactive" | "all" }; output: LocalProductListRow[] };
   "products:get": { input: { productId: string }; output: LocalProductListRow | null };
@@ -92,7 +93,7 @@ export function registerDesktopIpc(
            channel === "products:get-options" || channel === "cash:get-session" ||
            channel === "inventory:movements" || channel === "suppliers:list" ||
            channel === "purchases:list" || channel === "pos:get-payment-methods" ||
-           channel === "pos:get-tax-config" || channel === "pos:print-receipt" || channel === "auth:logout" ||
+           channel === "pos:get-tax-config" || channel === "pos:list-printers" || channel === "auth:logout" ||
            channel === "auth:get-session") && input !== undefined) {
         throw new Error("Permintaan IPC ditolak: payload tidak diizinkan.");
       }
