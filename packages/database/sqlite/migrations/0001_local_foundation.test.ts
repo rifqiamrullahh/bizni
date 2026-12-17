@@ -9,7 +9,7 @@ const migration = readFileSync(
 );
 
 describe("SQLite foundation migration 0001", () => {
-  let db: DatabaseSync;
+  let db: DatabaseSync | undefined;
 
   afterEach(() => db?.close());
 
