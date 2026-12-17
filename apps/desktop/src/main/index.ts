@@ -1,7 +1,8 @@
-import { app, BrowserWindow, ipcMain, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
 import {
   registerDesktopIpc,
   type DesktopIpcMainPort,
@@ -9,7 +10,8 @@ import {
 import { NodeSqliteAdapter } from "../../../../packages/database/src/node-sqlite";
 import { applyMigrations, type SqliteMigrationAdapter } from "../../../../packages/database/src/migrations";
 import { readSqliteMigrations } from "../../../../packages/database/src/migration-files";
-import { hashLocalPassword } from "../../../../packages/database/src/credentials";
+import { hashLocalPassword, hashLocalPin, verifyLocalPin } from "../../../../packages/database/src/credentials";
+import { getLocalRecoveryRecord, recordLocalRecoveryFailure, resetLocalCredentials } from "../../../../packages/database/src/recovery";
 import { authenticateLocalUser } from "../../../../packages/database/src/auth";
 import { isBizniInitialized, setupLocalBusiness } from "../../../../packages/database/src/setup";
 import { assertLocalAuthorization } from "../../../../packages/database/src/authorization";
@@ -37,7 +39,49 @@ const loginFailures = new Map<string, { count: number; firstAt: number }>();
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 5;
 
-function migrationDirectory(): string {
+
+interface RecoveryFile {
+  format: "bizni-recovery-v1";
+  username: string;
+  userId: string;
+  secret: string;
+}
+function recoverySecretHash(secret: string): string {
+  return createHash("sha256").update(secret, "utf8").digest("hex");
+}
+async function saveRecoveryFile(username: string, userId: string, secret: string): Promise<void> {
+  if (!mainWindow) throw new Error("Jendela Bizni belum siap.");
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: "Simpan file pemulihan darurat Bizni",
+    defaultPath: `Bizni-${username}-recovery.bizni-recovery`,
+    buttonLabel: "Simpan file pemulihan",
+    filters: [{ name: "File Pemulihan Bizni", extensions: ["bizni-recovery"] }],
+  });
+  if (result.canceled || !result.filePath) throw new Error("Penyimpanan file pemulihan dibatalkan. Setup/pemulihan tidak dilanjutkan.");
+  const file: RecoveryFile = { format: "bizni-recovery-v1", username, userId, secret };
+  await writeFile(result.filePath, JSON.stringify(file, null, 2) + "\\n", { encoding: "utf8", mode: 0o600 });
+}
+async function chooseRecoveryFile(): Promise<RecoveryFile> {
+  if (!mainWindow) throw new Error("Jendela Bizni belum siap.");
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Pilih file pemulihan darurat Bizni",
+    properties: ["openFile"],
+    filters: [{ name: "File Pemulihan Bizni", extensions: ["bizni-recovery"] }],
+  });
+  if (result.canceled || !result.filePaths[0]) throw new Error("Pemilihan file pemulihan dibatalkan.");
+  let parsed: unknown;
+  try { parsed = JSON.parse(await readFile(result.filePaths[0], "utf8")); }
+  catch { throw new Error("File pemulihan tidak dapat dibaca atau formatnya rusak."); }
+  if (!parsed || typeof parsed !== "object") throw new Error("Format file pemulihan tidak valid.");
+  const file = parsed as Record<string, unknown>;
+  if (file.format !== "bizni-recovery-v1" || typeof file.username !== "string" ||
+      typeof file.userId !== "string" || typeof file.secret !== "string" ||
+      !/^[0-9a-f]{64}$/i.test(file.secret)) {
+    throw new Error("Format file pemulihan tidak valid.");
+  }
+  return file as unknown as RecoveryFile;
+}
+\nfunction migrationDirectory(): string {
   if (app.isPackaged) return join(process.resourcesPath, "sqlite", "migrations");
   return resolve(currentDirectory, "../../../../packages/database/sqlite/migrations");
 }
@@ -514,19 +558,60 @@ async function registerApplicationIpc(): Promise<void> {
       const ownerName = requiredText(value.ownerName, "Nama pemilik", 2, 120);
       const username = requiredText(value.username, "Username", 3, 60).toLowerCase();
       const password = requiredText(value.password, "Kata sandi", 8, 256);
+      const pin = requiredText(value.pin, "PIN pemulihan", 6, 6);
+      if (!/^\\d{6}$/.test(pin)) throw new Error("PIN pemulihan harus tepat 6 digit.");
       const branchName = requiredText(value.branchName, "Nama cabang", 2, 120);
       const now = new Date().toISOString();
       const tenantId = randomUUID();
       const profileId = randomUUID();
       const branchId = randomUUID();
+      const secret = randomBytes(32).toString("hex");
+      await saveRecoveryFile(username, profileId, secret);
       await setupLocalBusiness(requireDatabase(), {
         tenantId, tenantName: businessName, businessType: "retail",
         profileId, username, fullName: ownerName, passwordHash: await hashLocalPassword(password),
+        pinHash: await hashLocalPin(pin), recoverySecretHash: recoverySecretHash(secret),
         roleId: randomUUID(), tenantUserId: randomUUID(),
         branchId, branchCode: "PUSAT", branchName,
         warehouseId: randomUUID(), warehouseCode: "UTAMA", warehouseName: "Gudang Utama",
         storeName: businessName, paymentMethodIds: { cash: randomUUID(), transfer: randomUUID(), qris: randomUUID() },
         createdAt: now,
+      });
+      localSession = null;
+      return { success: true as const };
+    },
+    "auth:recover": async (raw) => {
+      const value = inputObject(raw);
+      const username = requiredText(value.username, "Username", 3, 60).toLowerCase();
+      const pin = requiredText(value.pin, "PIN pemulihan", 6, 6);
+      const newPassword = requiredText(value.newPassword, "Kata sandi baru", 8, 256);
+      const newPin = requiredText(value.newPin, "PIN baru", 6, 6);
+      if (!/^\\d{6}$/.test(pin) || !/^\\d{6}$/.test(newPin)) throw new Error("PIN harus tepat 6 digit.");
+      const db = requireDatabase();
+      const record = await getLocalRecoveryRecord(db, username);
+      if (!record || !record.pinHash) throw new Error("Data pemulihan tidak cocok atau tidak tersedia.");
+      const now = new Date();
+      if (record.lockedUntil && Date.parse(record.lockedUntil) > now.getTime()) {
+        throw new Error("Pemulihan dikunci sementara karena terlalu banyak percobaan. Coba lagi 15 menit kemudian.");
+      }
+      const file = await chooseRecoveryFile();
+      const suppliedHash = recoverySecretHash(file.secret);
+      const expected = Buffer.from(record.secretHash, "hex");
+      const supplied = Buffer.from(suppliedHash, "hex");
+      const fileMatches = file.username.toLowerCase() === record.username.toLowerCase() &&
+        file.userId === record.userId && expected.length === supplied.length &&
+        timingSafeEqual(expected, supplied);
+      const pinMatches = await verifyLocalPin(pin, record.pinHash);
+      if (!fileMatches || !pinMatches) {
+        await recordLocalRecoveryFailure(db, record.userId, now.toISOString());
+        throw new Error("File pemulihan atau PIN tidak sesuai.");
+      }
+      const nextSecret = randomBytes(32).toString("hex");
+      await saveRecoveryFile(record.username, record.userId, nextSecret);
+      await resetLocalCredentials(db, {
+        userId: record.userId, passwordHash: await hashLocalPassword(newPassword),
+        pinHash: await hashLocalPin(newPin), secretHash: recoverySecretHash(nextSecret),
+        now: new Date().toISOString(),
       });
       localSession = null;
       return { success: true as const };
