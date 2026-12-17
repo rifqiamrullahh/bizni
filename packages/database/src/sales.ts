@@ -1,4 +1,5 @@
 import type { SqliteMigrationAdapter } from "./migrations";
+import { assertLocalAuthorization } from "./authorization";
 
 export interface LocalSaleItemInput {
   id: string;
@@ -205,6 +206,12 @@ export async function commitLocalSale(
   assertSaleTotals(input);
 
   return database.transaction(async () => {
+    await assertLocalAuthorization(database, {
+      userId: input.cashierId,
+      tenantId: input.tenantId,
+      permission: "sales.create",
+      branchId: input.branchId,
+    });
     const existing = await database.query<ExistingSale>(
       "SELECT id, invoice_number, branch_id FROM sales WHERE tenant_id = ? AND client_tx_id = ?;",
       [input.tenantId, input.clientTxId],
