@@ -29,22 +29,33 @@ Production and SaaS staging: untouched
 - Database migration/RLS integration tests passed in run `50008900307`.
 - Do not claim the complete CI pipeline is green until the corrected run also passes the generated-types check and production build.
 
+## Milestone 2 — Local SQLite foundation and business schema
+
+- [x] Add a platform-neutral SQLite migration runner with sequential history validation, atomic migration records, foreign-key enforcement, and integrity checks.
+- [x] Add migration `0001_local_foundation.sql` for local tenant identity, profiles, permissions, roles, branches, warehouses, and store settings.
+- [x] Add migration `0002_catalog_inventory.sql` for catalog, variants, barcodes, stock movement ledger, and stock balance projection.
+- [x] Add migration `0003_sales.sql` for customers, memberships, payment methods, cash sessions, sales, sale items, payments, discounts, held carts, and idempotency keys.
+- [x] Add SQLite tests for catalog/inventory and sales/cash constraints, ledgers, and tenant-scoped references.
+- [ ] Verify the latest GitHub Actions run after the generated database-types ordering correction and new sales migration.
+
+### Current CI note
+
+The latest completed CI before the type-order correction passed lint, typecheck, Vitest, and database integration tests; it failed only because generated `store_settings.theme_color` fields were ordered differently from the committed generated type file. The corrected type file and sales migration are committed on `desktop-migration`; the newest CI run is pending/in progress and must pass before this milestone is considered validated.
+
 ## Current commit scope
 
-The current work adds a separate domain package and tests. It does not switch existing SaaS imports to the new package yet. This deliberate duplication is temporary: first prove parity, then migrate consumers in small groups.
+The work adds a separate domain package and a local SQLite foundation. It does not switch existing SaaS imports to the new package yet. This deliberate duplication is temporary: first prove parity, then migrate consumers in small groups.
 
 ## Next milestones
 
-1. Define typed application ports/repository contracts.
-2. Design the local SQLite schema from the verified PostgreSQL schema and business rules.
-3. Implement versioned SQLite migrations and migration tests.
-4. Port local identity, roles, permissions, and branch scoping.
-5. Port catalog and stock ledger.
-6. Port atomic checkout, payments, voids, returns, and invoice sequencing.
-7. Add the Windows local service and Electron shell.
-8. Add the Android SQLite adapter and Capacitor shell.
-9. Implement Windows-hosted LAN API, Android client outbox, idempotency, and reconciliation.
-10. Add backup/restore, signed offline licensing, installers, and release verification.
+1. Verify CI and fix any migration/test issues on `desktop-migration`.
+2. Port sale returns and void workflows with append-only stock and payment ledger semantics.
+3. Port purchasing, receiving, purchase returns, receivables, and loyalty in dependency order.
+4. Define typed application ports/repository contracts and connect the domain package to local repositories.
+5. Add the Windows local service and Electron shell.
+6. Add the Android SQLite adapter and Capacitor shell.
+7. Implement Windows-hosted LAN API, Android client outbox, idempotency, and reconciliation.
+8. Add backup/restore, signed offline licensing, installers, and release verification.
 
 ## Safety rules
 
