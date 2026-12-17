@@ -84,7 +84,8 @@ declare global {
       getPosCatalog(input: { search?: string }): Promise<PosCatalogRow[]>;
       getPosPaymentMethods(): Promise<PosPaymentMethod[]>;
       getPosTaxConfig(): Promise<PosTaxConfig>;
-      printReceipt(): Promise<{ success: true }>;
+      listPrinters(): Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
+      printReceipt(input: { paperWidth: 58 | 80; printerName?: string | null }): Promise<{ success: true }>;
       checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null }): Promise<PosCheckoutResult>;
       listProducts(input: { search?: string; status?: "active" | "inactive" | "all" }): Promise<ProductRow[]>;
       getProduct(input: { productId: string }): Promise<ProductRow | null>;
@@ -124,7 +125,13 @@ function showMessage(message: string, kind: "error" | "success" = "error"): void
   if (element) { element.textContent = message; element.className = `message ${kind}`; }
 }
 interface BizniBranding { primary: string; accent: string; logo: string | null }
+interface BizniPrintSettings { paperWidth: 58 | 80; printerName: string }
 const BRANDING_KEY = "bizni.branding.v1";
+const PRINT_KEY = "bizni.print.v1";
+function readPrintSettings(): BizniPrintSettings {
+  try { const v = JSON.parse(localStorage.getItem(PRINT_KEY) ?? "null") as Partial<BizniPrintSettings> | null; return { paperWidth: v?.paperWidth === 58 ? 58 : 80, printerName: typeof v?.printerName === "string" ? v.printerName : "" }; }
+  catch { return { paperWidth: 80, printerName: "" }; }
+}
 function readBranding(): BizniBranding {
   try {
     const value = JSON.parse(localStorage.getItem(BRANDING_KEY) ?? "null") as Partial<BizniBranding> | null;
@@ -291,8 +298,11 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
 async function renderSettings(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
   if (!appRoot) return;
   const branding = readBranding();
+  const printSettings = readPrintSettings();
+  let printers: Array<{ name: string; displayName: string; isDefault: boolean }> = [];
+  try { printers = await window.bizni.listPrinters(); } catch { /* Keep settings accessible even if no printer is installed. */ }
   appRoot.innerHTML = `
-    <div class="page-heading"><div><p class="eyebrow">PERSONALISASI</p><h1>Tampilan usaha</h1>
+    <div class="page-heading"><div><p class="eyebrow">PERSONALISASI</p><h1>Tampilan usaha & printer</h1>
       <p class="description">Atur identitas visual Bizni di perangkat ini. Pengaturan tetap tersimpan meski aplikasi offline.</p></div>
       <div class="heading-actions"><button id="settings-back" class="secondary" type="button">Dashboard</button></div></div>
     <form id="branding-form" class="panel branding-panel">
@@ -303,6 +313,12 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
         <label>Warna utama<input name="primary" type="color" value="${branding.primary}" /></label>
         <label>Warna aksen<input name="accent" type="color" value="${branding.accent}" /></label>
       </div>
+      <h2 class="settings-section-title">Printer nota</h2>
+      <div class="form-grid">
+        <label>Ukuran kertas<select name="paperWidth"><option value="58" ${printSettings.paperWidth === 58 ? "selected" : ""}>58 mm</option><option value="80" ${printSettings.paperWidth === 80 ? "selected" : ""}>80 mm</option></select></label>
+        <label>Printer<select name="printerName"><option value="">Printer default Windows</option>${printers.map(printer => `<option value="${escapeHtml(printer.name)}" ${printSettings.printerName === printer.name ? "selected" : ""}>${escapeHtml(printer.displayName || printer.name)}${printer.isDefault ? " (Default)" : ""}</option>`).join("")}</select></label>
+      </div>
+      <p class="muted printer-help">Pilih ukuran sesuai kertas thermal. Jika memilih printer default Windows, Bizni mengikuti printer default sistem.</p>
       <p id="form-message" class="message" role="status"></p>
       <div class="form-actions"><button type="submit">Simpan tampilan</button><button id="branding-reset" class="secondary" type="button">Kembalikan default</button></div>
     </form>`;
@@ -327,6 +343,7 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
       localStorage.setItem(BRANDING_KEY, JSON.stringify({
         primary: String(data.get("primary")), accent: String(data.get("accent")), logo,
       }));
+      localStorage.setItem(PRINT_KEY, JSON.stringify({ paperWidth: Number(data.get("paperWidth")) === 58 ? 58 : 80, printerName: String(data.get("printerName") ?? "") }));
       applyBranding();
       showMessage("Tampilan berhasil disimpan.", "success");
     };
@@ -1011,6 +1028,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         paymentMethodId: method.id, tendered, cashSessionId: cashSession.id, note,
       });
       const receiptTime = new Date().toLocaleString("id-ID");
+      document.documentElement.style.setProperty("--receipt-width", readPrintSettings().paperWidth + "mm");
       appRoot.innerHTML = `
         <section class="receipt-print">
           <div class="receipt-brand">${readBranding().logo ? `<img src="${readBranding().logo}" alt="Logo" />` : "<strong>BIZNI</strong>"}</div>
@@ -1025,7 +1043,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         </section>
         <div class="receipt-actions"><p class="message success">Transaksi tersimpan. Mengirim nota ke printer…</p><button id="receipt-return" type="button">Kembali ke kasir</button><button id="receipt-reprint" class="secondary" type="button">Cetak ulang</button></div>`;
       const print = async (): Promise<boolean> => {
-        try { await window.bizni.printReceipt(); return true; }
+        try { await window.bizni.printReceipt(readPrintSettings()); return true; }
         catch (error) {
           const status = document.querySelector<HTMLElement>(".receipt-actions .message");
           if (status) { status.className = "message error"; status.textContent = "Transaksi tersimpan, tetapi cetak nota gagal: " + (error instanceof Error ? error.message : "printer tidak tersedia"); }
