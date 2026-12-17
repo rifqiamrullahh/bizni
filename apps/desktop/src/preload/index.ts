@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld("bizni", {
   returnPurchase: (input: DesktopCommandMap["purchases:return"]["input"]) => invoke("purchases:return", input),
   createBusiness: (input: DesktopCommandMap["setup:create"]["input"]) => invoke("setup:create", input),
   login: (input: DesktopCommandMap["auth:login"]["input"]) => invoke("auth:login", input),
+  recoverAccount: (input: DesktopCommandMap["auth:recover"]["input"]) => invoke("auth:recover", input),
   logout: () => invoke("auth:logout"),
   getSession: () => invoke("auth:get-session"),
 });
