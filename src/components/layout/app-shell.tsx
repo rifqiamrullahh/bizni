@@ -110,7 +110,6 @@ function Brand() {
         <p className="text-sm font-semibold leading-tight">{APP_NAME}</p>
         <p className="truncate text-xs text-muted-foreground">{tenant.tenantName}</p>
       </div>
-      <MobileBottomNav onMore={() => setMobileOpen(true)} />
     </div>
   );
 }
@@ -254,6 +253,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <SubscriptionBanner />
         <main className="flex-1 px-3 pt-5 pb-24 sm:px-6 sm:pt-7 lg:px-8 lg:pb-7">{children}</main>
       </div>
+      <MobileBottomNav onMore={() => setMobileOpen(true)} />
     </div>
   );
 }
