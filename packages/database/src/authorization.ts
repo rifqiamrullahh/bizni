@@ -1,4 +1,4 @@
-import type { Permission } from "../../domain/src/permissions";
+import { can, isPermission, type Permission } from "../../domain/src/permissions";
 import type { SqliteMigrationAdapter } from "./migrations";
 
 export interface LocalAuthorizationInput {
@@ -53,6 +53,10 @@ export async function assertLocalAuthorization(
     throw new Error("Pengguna tidak memiliki akses aktif ke usaha ini.");
   }
 
+  if (!isPermission(input.permission)) {
+    throw new Error("Kode izin tidak dikenal.");
+  }
+  let grantedPermissions: Permission[] = [];
   if (membership.is_owner !== 1) {
     const permissions = await database.query<{ code: string }>(
       `SELECT rp.permission_code AS code
@@ -61,7 +65,15 @@ export async function assertLocalAuthorization(
        LIMIT 1;`,
       [input.tenantId, membership.role_id, input.permission],
     );
-    if (!permissions[0]) throw new Error("Anda tidak memiliki izin untuk melakukan tindakan ini.");
+    grantedPermissions = permissions
+      .map((row) => row.code)
+      .filter(isPermission);
+  }
+  if (!can({
+    isOwner: membership.is_owner === 1,
+    codes: new Set(grantedPermissions),
+  }, input.permission)) {
+    throw new Error("Anda tidak memiliki izin untuk melakukan tindakan ini.");
   }
 
   if (input.branchId) {
