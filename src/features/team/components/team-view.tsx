@@ -24,7 +24,7 @@ export interface TeamMember {
   roleId: string;
   roleName: string;
   isOwner: boolean;
-  status: "active" | "disabled";
+  status: "active" | "invited" | "disabled";
   allBranches: boolean;
   branchIds: string[];
 }
