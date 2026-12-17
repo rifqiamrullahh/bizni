@@ -28,6 +28,14 @@ jobs:
           node-version: 24
           cache: npm
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client python3
+      - name: Regenerate lockfile with security overrides
+        run: npm install --package-lock-only --ignore-scripts --no-audit
+      - name: Upload regenerated lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: patched-package-lock
+          path: package-lock.json
+          retention-days: 1
       - run: npm ci
       - name: Dependency vulnerability audit
         run: |
