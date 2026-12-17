@@ -56,7 +56,11 @@
   },
   "overrides": {
     "exceljs": {
-      "archiver": "8.0.0",
+      "archiver": {
+        "readdir-glob": {
+          "minimatch": "11.0.13"
+        }
+      },
       "unzipper": "0.12.5",
       "uuid": "11.1.1"
     }
