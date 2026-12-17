@@ -1,6 +1,6 @@
 import type { SqliteMigrationAdapter } from "./migrations";
 import { assertLocalAuthorization } from "./authorization";
-import { divRoundHalfUp, toSafeNumber } from "../../domain/src/money";
+import { assertRupiah, divRoundHalfUp, toSafeNumber } from "../../domain/src/money";
 
 export interface PurchaseOrderItemInput {
   id: string;
@@ -91,6 +91,17 @@ function assertInteger(value: number, field: string, allowZero = true): void {
   }
 }
 
+function assertMoney(value: number, field: string, allowZero = true): void {
+  try {
+    assertRupiah(value, field);
+  } catch {
+    throw new Error(`${field} harus berupa bilangan Rupiah bulat ${allowZero ? "nonnegatif" : "positif"}.`);
+  }
+  if (!allowZero && value === 0) {
+    throw new Error(`${field} harus berupa bilangan Rupiah bulat positif.`);
+  }
+}
+
 async function assertPurchaseLocation(
   database: SqliteMigrationAdapter,
   tenantId: string,
@@ -114,13 +125,13 @@ export async function createLocalPurchaseOrder(
     additionalCost: input.additionalCost,
     taxAmount: input.taxAmount,
     grandTotal: input.grandTotal,
-  })) assertInteger(value, field);
+  })) assertMoney(value, field);
   if (input.items.length === 0) throw new Error("Pesanan pembelian harus memiliki minimal satu item.");
   for (const item of input.items) {
     assertInteger(item.quantityMilli, "quantityMilli", false);
-    assertInteger(item.unitCost, "unitCost");
-    assertInteger(item.discountAmount, "discountAmount");
-    assertInteger(item.lineTotal, "lineTotal");
+    assertMoney(item.unitCost, "unitCost");
+    assertMoney(item.discountAmount, "discountAmount");
+    assertMoney(item.lineTotal, "lineTotal");
   }
 
   const grossItems = input.items.reduce((sum, item) => sum + toSafeNumber(
@@ -202,7 +213,7 @@ export async function receiveLocalPurchase(
   if (input.items.length === 0) throw new Error("Penerimaan harus memiliki minimal satu item.");
   for (const item of input.items) {
     assertInteger(item.quantityMilli, "quantityMilli", false);
-    assertInteger(item.unitCost, "unitCost");
+    assertMoney(item.unitCost, "unitCost");
   }
 
   return database.transaction(async () => {
@@ -247,7 +258,7 @@ export async function payLocalSupplier(
   database: SqliteMigrationAdapter,
   input: SupplierPaymentInput,
 ): Promise<LocalWorkflowResult> {
-  assertInteger(input.amount, "amount", false);
+  assertMoney(input.amount, "amount", false);
   return database.transaction(async () => {
     const purchase = await database.query<{ branch_id: string }>(
       "SELECT branch_id FROM purchases WHERE tenant_id = ? AND id = ?;",
@@ -281,13 +292,13 @@ export async function returnLocalPurchase(
   database: SqliteMigrationAdapter,
   input: PurchaseReturnInput,
 ): Promise<LocalWorkflowResult> {
-  assertInteger(input.totalAmount, "totalAmount");
+  assertMoney(input.totalAmount, "totalAmount");
   if (input.items.length === 0) throw new Error("Retur pembelian harus memiliki minimal satu item.");
   const itemAmount = input.items.reduce((sum, item) => sum + item.amount, 0);
-  if (itemAmount !== input.totalAmount) throw new Error("Total retur tidak cocok dengan rincian item.");
+  if (!Number.isSafeInteger(itemAmount) || itemAmount !== input.totalAmount) throw new Error("Total retur tidak cocok dengan rincian item.");
   for (const item of input.items) {
     assertInteger(item.quantityMilli, "quantityMilli", false);
-    assertInteger(item.amount, "amount");
+    assertMoney(item.amount, "amount");
   }
 
   return database.transaction(async () => {
