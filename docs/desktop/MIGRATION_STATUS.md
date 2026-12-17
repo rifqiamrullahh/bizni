@@ -38,11 +38,14 @@ Production and SaaS staging: untouched
 - [x] Add migration `0004_sales_returns.sql` for return headers/items, quantity limits, stock restoration, and audited sale voids.
 - [x] Add tests for sales, payments, cash sessions, returns, voids, and append-only ledgers.
 - [x] Verify CI for migration 0003 and generated database types (run `50019848232`, commit `d4ed5fd`).
-- [ ] Verify CI for migration 0004 and its return/void tests.
+- [x] Verify CI for migration 0004 and its return/void tests (run `50020962785`, commit `d609984`).
+- [x] Add migration `0005_purchasing.sql` for suppliers, purchase orders, receipts, supplier payments, and purchase returns.
+- [x] Add tests for partial/full receiving, stock effects, supplier payments, over-receipt, over-return, and immutable ledgers.
+- [ ] Verify CI for migration 0005 and all purchasing tests.
 
 ### Validation
 
-CI run `50019848232` passed on commit `d4ed5fd`. Migration 0004 and the added return/void tests were committed afterward; their CI run is pending and must pass before this milestone is considered fully validated.
+CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 and its tests were committed afterward; the newest CI run must pass before purchasing is considered validated.
 
 ## Current commit scope
 
@@ -52,7 +55,7 @@ The work adds a separate domain package and a local SQLite foundation. It does n
 
 1. Verify CI and fix any migration/test issues on `desktop-migration`.
 2. Port sale returns and void workflows with append-only stock and payment ledger semantics.
-3. Port purchasing, receiving, purchase returns, receivables, and loyalty in dependency order.
+3. Port receivables, customer credit, loyalty, and supplier-credit settlement in dependency order.
 4. Define typed application ports/repository contracts and connect the domain package to local repositories.
 5. Add the Windows local service and Electron shell.
 6. Add the Android SQLite adapter and Capacitor shell.
