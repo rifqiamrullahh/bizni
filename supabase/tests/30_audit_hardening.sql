@@ -96,6 +96,16 @@ select tst.assert(
   'authenticated cannot query arbitrary-user branch access'
 );
 select tst.assert(
+  has_function_privilege('service_role', 'app.user_has_permission(uuid,uuid,text)', 'execute')
+  and has_function_privilege('service_role', 'app.user_can_access_branch(uuid,uuid,uuid)', 'execute'),
+  'trusted server role retains internal authorization helper access'
+);
+select tst.assert(
+  has_function_privilege('authenticated', 'app.has_permission(uuid,text)', 'execute')
+  and has_function_privilege('authenticated', 'app.can_access_branch(uuid,uuid)', 'execute'),
+  'authenticated retains auth.uid-scoped authorization wrappers'
+);
+select tst.assert(
   has_column_privilege('authenticated', 'public.notifications', 'read_at', 'update')
   and not has_column_privilege('authenticated', 'public.notifications', 'title', 'update'),
   'notification updates are restricted to read_at'
