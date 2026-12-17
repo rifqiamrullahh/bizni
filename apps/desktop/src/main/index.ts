@@ -53,7 +53,7 @@ async function saveRecoveryFile(username: string, userId: string, secret: string
   if (!mainWindow) throw new Error("Jendela Bizni belum siap.");
   const result = await dialog.showSaveDialog(mainWindow, {
     title: "Simpan file pemulihan darurat Bizni",
-    defaultPath: `Bizni-${username}-recovery.bizni-recovery`,
+    defaultPath: `Bizni-${username.replace(/[^a-z0-9_-]/gi, "_")}-recovery.bizni-recovery`,
     buttonLabel: "Simpan file pemulihan",
     filters: [{ name: "File Pemulihan Bizni", extensions: ["bizni-recovery"] }],
   });
@@ -614,6 +614,7 @@ async function registerApplicationIpc(): Promise<void> {
         now: new Date().toISOString(),
       });
       localSession = null;
+      loginFailures.delete(username);
       return { success: true as const };
     },
     "auth:login": async (raw) => {
