@@ -47,3 +47,5 @@ next-env.d.ts
 # Electron desktop build output
 /apps/desktop/dist/
 /apps/desktop/out/
+
+/apps/desktop/release/
