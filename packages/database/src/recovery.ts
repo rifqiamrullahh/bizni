@@ -36,14 +36,15 @@ export async function recordLocalRecoveryFailure(
   userId: string,
   now: string,
 ): Promise<void> {
+  const lockUntil = new Date(Date.parse(now) + 15 * 60 * 1000).toISOString();
   await database.query(
     `UPDATE account_recovery
      SET failed_attempts = MIN(failed_attempts + 1, 20),
          locked_until = CASE WHEN failed_attempts + 1 >= 5
-           THEN datetime(?, '+15 minutes') ELSE locked_until END,
+           THEN ? ELSE locked_until END,
          updated_at = ?
      WHERE user_id = ? RETURNING user_id;`,
-    [now, now, userId],
+    [lockUntil, now, userId],
   );
 }
 
