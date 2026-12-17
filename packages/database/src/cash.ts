@@ -1,5 +1,6 @@
 import type { SqliteMigrationAdapter } from "./migrations";
 import { assertLocalAuthorization } from "./authorization";
+import { assertRupiah } from "../../domain/src/money";
 
 export interface OpenCashSessionInput {
   id: string;
@@ -38,8 +39,13 @@ export interface CashSessionResult {
 }
 
 function assertMoney(value: number, field: string, allowZero = false): void {
-  if (!Number.isSafeInteger(value) || (allowZero ? value < 0 : value <= 0)) {
+  try {
+    assertRupiah(value, field);
+  } catch {
     throw new Error(`${field} harus berupa bilangan Rupiah bulat ${allowZero ? "nonnegatif" : "positif"}.`);
+  }
+  if (!allowZero && value === 0) {
+    throw new Error(`${field} harus berupa bilangan Rupiah bulat positif.`);
   }
 }
 
