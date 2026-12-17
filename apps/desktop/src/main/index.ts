@@ -81,7 +81,8 @@ async function chooseRecoveryFile(): Promise<RecoveryFile> {
   }
   return file as unknown as RecoveryFile;
 }
-\nfunction migrationDirectory(): string {
+
+function migrationDirectory(): string {
   if (app.isPackaged) return join(process.resourcesPath, "sqlite", "migrations");
   return resolve(currentDirectory, "../../../../packages/database/sqlite/migrations");
 }
