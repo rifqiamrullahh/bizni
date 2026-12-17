@@ -39,6 +39,17 @@ values ('00000000-0000-0000-0000-00000000f001', 'billing-conc@test.id', now(), '
 on conflict (id) do nothing;
 SQL
 
+psql_db >/dev/null <<'SQL'
+set role service_role;
+select public.reserve_owner_credentials(
+  '00000000-0000-0000-0000-00000000f001',
+  'billing-conc@test.id',
+  'billing-conc-owner',
+  '123456'
+);
+reset role;
+SQL
+
 psql_db -v slug="$SLUG" >/dev/null <<'SQL'
 select bt.login('00000000-0000-0000-0000-00000000f001');
 select public.create_tenant('Billing Concurrency', :'slug', 'retail', 'Pusat');
