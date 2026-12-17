@@ -86,10 +86,11 @@ describe("SQLite foundation migration 0001", () => {
 
   it("rejects invalid theme colors and unknown foreign keys", () => {
     db = new DatabaseSync(":memory:");
-    db.exec("PRAGMA foreign_keys = ON;");
-    db.exec(migration);
+    const database = db;
+    database.exec("PRAGMA foreign_keys = ON;");
+    database.exec(migration);
 
-    db.prepare(
+    database.prepare(
       "INSERT INTO tenants (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
     ).run("tenant-1", "Toko Contoh", "2026-12-17T00:00:00.000Z", "2026-12-17T00:00:00.000Z");
 
@@ -100,7 +101,7 @@ describe("SQLite foundation migration 0001", () => {
     ).toThrow();
 
     expect(() =>
-      db.prepare(
+      database.prepare(
         "INSERT INTO branches (id, tenant_id, code, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
       ).run("branch-x", "missing-tenant", "X", "Cabang X", "2026-12-17T00:00:00.000Z", "2026-12-17T00:00:00.000Z"),
     ).toThrow();
