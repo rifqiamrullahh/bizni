@@ -138,18 +138,20 @@ export async function createLocalPurchaseOrder(
     divRoundHalfUp(BigInt(item.unitCost) * BigInt(item.quantityMilli), 1000n),
   ), 0);
   const itemDiscounts = input.items.reduce((sum, item) => sum + item.discountAmount, 0);
-  if (!Number.isSafeInteger(grossItems) || grossItems !== input.subtotal ||
-      input.discountAmount > input.subtotal || itemDiscounts > input.discountAmount) {
+  if (!Number.isSafeInteger(grossItems) || !Number.isSafeInteger(itemDiscounts) ||
+      grossItems !== input.subtotal || input.discountAmount > input.subtotal ||
+      itemDiscounts > input.discountAmount) {
     throw new Error("Subtotal atau diskon pembelian tidak cocok dengan rincian item.");
   }
-  if (input.grandTotal !== input.subtotal - input.discountAmount + input.additionalCost + input.taxAmount) {
+  const expectedGrandTotal = input.subtotal - input.discountAmount + input.additionalCost + input.taxAmount;
+  if (!Number.isSafeInteger(expectedGrandTotal) || input.grandTotal !== expectedGrandTotal) {
     throw new Error("Total pesanan pembelian tidak konsisten.");
   }
   for (const item of input.items) {
     assertInteger(item.quantityMilli, "quantityMilli", false);
-    assertInteger(item.unitCost, "unitCost");
-    assertInteger(item.discountAmount, "discountAmount");
-    assertInteger(item.lineTotal, "lineTotal");
+    assertMoney(item.unitCost, "unitCost");
+    assertMoney(item.discountAmount, "discountAmount");
+    assertMoney(item.lineTotal, "lineTotal");
     const gross = toSafeNumber(
       divRoundHalfUp(BigInt(item.unitCost) * BigInt(item.quantityMilli), 1000n),
     );
