@@ -2808,7 +2808,6 @@ export type Database = {
           allow_credit_sales: boolean;
           created_at: string;
           updated_at: string;
-
           theme_color: string;
         };
         Insert: {
@@ -2838,6 +2837,7 @@ export type Database = {
           theme_color?: string;
 
           theme_color?: string;
+          theme_color?: string;
         };
         Update: {
           tenant_id?: string;
@@ -2866,6 +2866,7 @@ export type Database = {
           updated_at?: string;
           theme_color?: string;
 
+          theme_color?: string;
           theme_color?: string;
         };
       subscription_payments: {
