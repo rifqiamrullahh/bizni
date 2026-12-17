@@ -673,7 +673,7 @@ async function registerApplicationIpc(): Promise<void> {
 
 function createWindow(): void {
   const window = new BrowserWindow({
-    width: 1280, height: 820, minWidth: 960, minHeight: 640, show: false,
+    width: 1280, height: 820, minWidth: 720, minHeight: 600, show: false,
     webPreferences: {
       preload: join(currentDirectory, "../preload/index.cjs"),
       contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
