@@ -16,16 +16,18 @@ function social(links: unknown, key: string): string | null {
 export default async function SettingsPage() {
   const ctx = await requirePageContext("settings.manage");
   const supabase = await createSupabaseServerClient();
-  const [{ data: s, error }, { data: t }, { data: methods }] = await Promise.all([
+  const [{ data: s, error }, { data: t }, { data: methods }, { data: branches }] = await Promise.all([
     supabase.from("store_settings").select("*").eq("tenant_id", ctx.tenantId).single(),
     supabase.from("receipt_templates").select("*").eq("tenant_id", ctx.tenantId).eq("is_default", true).maybeSingle(),
     supabase.from("payment_methods").select("id, type, name, is_active").eq("tenant_id", ctx.tenantId).order("sort_order"),
+    supabase.from("branches").select("id, code, name, address, phone, status").eq("tenant_id", ctx.tenantId).order("name"),
   ]);
   if (error || !s) throw new Error("Pengaturan toko tidak ditemukan");
   return (
     <SettingsView
       settings={{
         storeName: s.store_name,
+        themeColor: s.theme_color ?? "#2563EB",
         logoPath: s.logo_path,
         address: s.address,
         whatsapp: s.whatsapp,
@@ -60,6 +62,7 @@ export default async function SettingsPage() {
         footerText: t?.footer_text ?? null,
       }}
       methods={(methods ?? []).map((m) => ({ id: m.id, type: m.type, name: m.name, isActive: m.is_active }))}
+      branches={(branches ?? []).map((b) => ({ id: b.id, code: b.code, name: b.name, address: b.address, phone: b.phone, active: b.status === "active" }))}
     />
   );
 }
