@@ -10,7 +10,7 @@ import {
   percentOf,
   toSafeNumber,
   type Rupiah,
-} from "./money.js";
+} from "./money";
 
 export type PriceTier = "retail" | "member" | "wholesale";
 export type DiscountInput =
