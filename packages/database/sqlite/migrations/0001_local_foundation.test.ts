@@ -42,10 +42,11 @@ describe("SQLite foundation migration 0001", () => {
 
   it("enforces business ownership and one default warehouse per branch", () => {
     db = new DatabaseSync(":memory:");
-    db.exec("PRAGMA foreign_keys = ON;");
-    db.exec(migration);
+    const database = db;
+    database.exec("PRAGMA foreign_keys = ON;");
+    database.exec(migration);
 
-    db.prepare(
+    database.prepare(
       "INSERT INTO tenants (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
     ).run("tenant-1", "Toko Contoh", "2026-12-17T00:00:00.000Z", "2026-12-17T00:00:00.000Z");
 
@@ -93,7 +94,7 @@ describe("SQLite foundation migration 0001", () => {
     ).run("tenant-1", "Toko Contoh", "2026-12-17T00:00:00.000Z", "2026-12-17T00:00:00.000Z");
 
     expect(() =>
-      db.prepare(
+      database.prepare(
         "INSERT INTO store_settings (tenant_id, store_name, theme_color, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
       ).run("tenant-1", "Toko Contoh", "not-a-color", "2026-12-17T00:00:00.000Z", "2026-12-17T00:00:00.000Z"),
     ).toThrow();
