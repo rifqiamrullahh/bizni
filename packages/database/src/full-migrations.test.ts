@@ -1,0 +1,25 @@
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { applyMigrations } from "./migrations";
+import { NodeSqliteAdapter } from "./node-sqlite";
+import { readSqliteMigrations } from "./migration-files";
+
+describe("full local SQLite schema", () => {
+  let database: NodeSqliteAdapter | undefined;
+  afterEach(() => database?.close());
+
+  it("loads and applies all numbered migrations idempotently", async () => {
+    database = new NodeSqliteAdapter(":memory:");
+    const directory = fileURLToPath(new URL("../sqlite/migrations/", import.meta.url));
+    const migrations = await readSqliteMigrations(directory);
+
+    const first = await applyMigrations(database, migrations, () => "2026-12-17T00:00:00.000Z");
+    const second = await applyMigrations(database, migrations);
+
+    expect(first.currentVersion).toBe(6);
+    expect(first.applied).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(second).toEqual({ currentVersion: 6, applied: [] });
+    expect(await database.query("SELECT version FROM schema_migrations ORDER BY version;"))
+      .toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }]);
+  });
+});
