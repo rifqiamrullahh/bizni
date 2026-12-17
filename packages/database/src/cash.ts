@@ -1,4 +1,5 @@
 import type { SqliteMigrationAdapter } from "./migrations";
+import { assertLocalAuthorization } from "./authorization";
 
 export interface OpenCashSessionInput {
   id: string;
@@ -26,6 +27,7 @@ export interface CloseCashSessionInput {
   cashSessionId: string;
   closedAt: string;
   countedCash: number;
+  closedBy: string;
   note?: string | null;
 }
 
@@ -126,7 +128,7 @@ export async function closeLocalCashSession(
   assertMoney(input.countedCash, "Uang fisik saat tutup kas", true);
   return database.transaction(async () => {
     const sessions = await database.query<{
-      id: string; opening_cash: number; closed_at: string | null;
+      id: string; branch_id: string; opening_cash: number; closed_at: string | null;
       expected_cash: number | null; counted_cash: number | null;
     }>(
       `SELECT id, opening_cash, closed_at, expected_cash, counted_cash
