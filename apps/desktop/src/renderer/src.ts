@@ -21,6 +21,15 @@ interface PosTaxConfig { enabled: boolean; rateBp: number; inclusive: boolean }
 interface PosCashSession { id: string; openingCash: number; openedAt: string }
 interface PosPaymentMethod { id: string; name: string; type: "cash" | "transfer" | "qris" | "ewallet" | "card" }
 interface PosCheckoutResult { saleId: string; invoiceNumber: string; grandTotal: number; paidAmount: number; changeAmount: number; duplicate: boolean }
+interface InventoryRow {
+  variantId: string; productId: string; productName: string; variantName: string; sku: string;
+  barcode: string | null; unitName: string | null; costPrice: number; sellPrice: number;
+  quantityMilli: number; minStockMilli: number; trackStock: boolean;
+}
+interface InventoryMovement {
+  id: string; variantId: string; productName: string; sku: string; movementType: string;
+  quantityMilli: number; balanceAfterMilli: number | null; note: string | null; createdAt: string;
+}
 interface ProductVariant {
   id?: string | null; sku: string; name: string; costPrice: number; sellPrice: number;
   wholesalePrice: number | null; wholesaleMinQtyMilli: number | null; memberPrice: number | null;
@@ -66,6 +75,9 @@ declare global {
       getProductOptions(): Promise<ProductOptions>;
       saveProduct(input: { product: ProductSaveInput }): Promise<{ id: string; created: boolean; variantsSaved: number }>;
       archiveProduct(input: { productId: string }): Promise<{ success: true }>;
+      listInventory(input: { search?: string }): Promise<InventoryRow[]>;
+      getInventoryMovements(): Promise<InventoryMovement[]>;
+      adjustInventory(input: { variantId: string; deltaMilli: number; unitCost: number; reason: string; clientTxId: string }): Promise<{ id: string; duplicate: boolean; quantityMilli: number }>;
       createBusiness(input: { businessName: string; ownerName: string; username: string; password: string; branchName: string }): Promise<{ success: true }>;
       login(input: { username: string; password: string }): Promise<{ success: true; user: BizniUser; businessName: string; branchName: string }>;
       logout(): Promise<{ success: true }>;
@@ -160,7 +172,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
     <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
+    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
@@ -171,6 +183,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
     <div class="dashboard-footer"><span>Data tersimpan di perangkat ini.</span></div>`;
   document.querySelector<HTMLButtonElement>("#pos-button")?.addEventListener("click", () => void renderPos(session));
   document.querySelector<HTMLButtonElement>("#products-button")?.addEventListener("click", () => void renderProducts(session));
+  document.querySelector<HTMLButtonElement>("#inventory-button")?.addEventListener("click", () => void renderInventory(session));
   document.querySelector<HTMLButtonElement>("#logout-button")?.addEventListener("click", async () => { await window.bizni.logout(); renderLogin(); });
   try {
     const summary = await window.bizni.getDashboardSummary(); const number = new Intl.NumberFormat("id-ID");
@@ -184,6 +197,93 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   } catch (error) {
     const recent = document.getElementById("recent-sales");
     if (recent) recent.textContent = error instanceof Error ? error.message : "Ringkasan belum dapat dimuat.";
+  }
+}
+async function renderInventory(session: Extract<BizniSession, { authenticated: true }>, search = ""): Promise<void> {
+  if (!appRoot) return;
+  appRoot.innerHTML = `
+    <div class="page-heading"><div><p class="eyebrow">PERSEDIAAN</p><h1>Stok barang</h1><p class="description">Pantau saldo stok dan catat penyesuaian masuk atau keluar. Semua perubahan tersimpan di buku pergerakan stok.</p></div>
+    <div class="heading-actions"><button id="back-dashboard" class="secondary" type="button">Dashboard</button><button id="inventory-products" class="secondary" type="button">Kelola produk</button></div></div>
+    <form id="inventory-search" class="search-bar"><input name="search" value="${escapeHtml(search)}" placeholder="Cari produk, SKU, atau barcode…" /><button type="submit">Cari</button></form>
+    <div id="inventory-list" class="product-list"><p class="muted">Memuat stok…</p></div>
+    <section class="panel recent-panel inventory-history"><div class="section-heading"><div><p class="eyebrow">BUKU STOK</p><h2>Pergerakan terbaru</h2></div></div><div id="inventory-movements"><p class="muted">Memuat riwayat…</p></div></section>`;
+  document.querySelector<HTMLButtonElement>("#back-dashboard")?.addEventListener("click", () => void renderHome(session));
+  document.querySelector<HTMLButtonElement>("#inventory-products")?.addEventListener("click", () => void renderProducts(session));
+  document.querySelector<HTMLFormElement>("#inventory-search")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget as HTMLFormElement);
+    void renderInventory(session, String(data.get("search") ?? ""));
+  });
+  try {
+    const [rows, movements] = await Promise.all([
+      window.bizni.listInventory({ search }),
+      window.bizni.getInventoryMovements(),
+    ]);
+    const list = document.getElementById("inventory-list");
+    if (list) {
+      if (!rows.length) {
+        list.innerHTML = '<div class="empty-state"><strong>Belum ada stok</strong><span>Tambahkan produk yang melacak stok untuk mulai mengelola persediaan.</span></div>';
+      } else {
+        list.innerHTML = rows.map(row => {
+          const low = row.trackStock && row.minStockMilli > 0 && row.quantityMilli <= row.minStockMilli;
+          return `<article class="product-row inventory-row">
+            <div class="product-info"><strong>${escapeHtml(row.productName)}${row.variantName ? " · " + escapeHtml(row.variantName) : ""}</strong>
+              <span>SKU: ${escapeHtml(row.sku)}${row.barcode ? " · Barcode: " + escapeHtml(row.barcode) : ""}</span>
+              <small>${escapeHtml(row.unitName ?? "Satuan belum diatur")} · Modal ${moneyFormat(row.costPrice)}</small></div>
+            <div class="product-meta"><strong class="${low ? "stock-low" : ""}">${row.trackStock ? quantityFormat(row.quantityMilli) : "—"} ${escapeHtml(row.unitName ?? "")}</strong>
+              <span>${row.trackStock ? (low ? "Stok menipis" : "Stok tersedia") : "Tidak dilacak"}</span></div>
+            <div class="row-actions">${row.trackStock ? `<button class="secondary small" data-adjust="${row.variantId}" type="button">Sesuaikan stok</button>` : ""}</div>
+          </article>`;
+        }).join("");
+        list.querySelectorAll<HTMLButtonElement>("[data-adjust]").forEach(button => button.addEventListener("click", async () => {
+          const row = rows.find(item => item.variantId === button.dataset.adjust);
+          if (!row) return;
+          const amountText = prompt("Perubahan stok untuk " + row.productName + " (" + row.sku + ").\nMasukkan jumlah: positif untuk stok masuk, negatif untuk stok keluar. Contoh: 5 atau -2,5.");
+          if (amountText === null) return;
+          const amount = Number(amountText.replace(",", "."));
+          if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 1_000_000) {
+            alert("Jumlah stok tidak valid."); return;
+          }
+          const reason = prompt("Alasan penyesuaian stok (wajib diisi):");
+          if (reason === null) return;
+          const unitCostText = prompt("Harga modal per satuan (Rp):", String(row.costPrice));
+          if (unitCostText === null) return;
+          try {
+            const result = await window.bizni.adjustInventory({
+              variantId: row.variantId,
+              deltaMilli: Math.round(amount * 1000),
+              unitCost: parseMoney(unitCostText, "Harga modal"),
+              reason,
+              clientTxId: crypto.randomUUID(),
+            });
+            alert((result.duplicate ? "Penyesuaian sudah tercatat sebelumnya. " : "Penyesuaian berhasil. ") +
+              "Stok sekarang: " + quantityFormat(result.quantityMilli));
+            await renderInventory(session, search);
+          } catch (error) {
+            alert(error instanceof Error ? error.message : "Penyesuaian stok gagal.");
+          }
+        }));
+      }
+    }
+    const history = document.getElementById("inventory-movements");
+    if (history) history.innerHTML = movements.length
+      ? `<div class="sales-list">${movements.map(move => {
+          const incoming = move.quantityMilli > 0;
+          const labels: Record<string,string> = {
+            initial: "Stok awal", sale: "Penjualan", sale_void: "Pembatalan penjualan",
+            sale_return: "Retur penjualan", purchase_receipt: "Penerimaan pembelian",
+            purchase_return: "Retur pembelian", adjustment_in: "Penyesuaian masuk",
+            adjustment_out: "Penyesuaian keluar", damage: "Barang rusak",
+            opname: "Stok opname", transfer_in: "Transfer masuk", transfer_out: "Transfer keluar",
+          };
+          return `<div class="sale-row"><div><strong>${escapeHtml(move.productName)} · ${escapeHtml(labels[move.movementType] ?? move.movementType)}</strong>
+            <span>${escapeHtml(move.sku)} · ${escapeHtml(new Date(move.createdAt).toLocaleString("id-ID"))}${move.note ? " · " + escapeHtml(move.note) : ""}</span></div>
+            <strong class="${incoming ? "stock-in" : "stock-out"}">${incoming ? "+" : ""}${quantityFormat(move.quantityMilli)}</strong></div>`;
+        }).join("")}</div>`
+      : '<p class="muted">Belum ada pergerakan stok.</p>';
+  } catch (error) {
+    const list = document.getElementById("inventory-list");
+    if (list) list.textContent = error instanceof Error ? error.message : "Persediaan tidak dapat dimuat.";
   }
 }
 async function renderProducts(session: Extract<BizniSession, { authenticated: true }>, search = ""): Promise<void> {
