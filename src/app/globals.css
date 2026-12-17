@@ -3,27 +3,49 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: oklch(0.985 0.002 247);
-  --foreground: oklch(0.21 0.034 264.7);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.034 264.7);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.21 0.034 264.7);
-  --primary: oklch(0.596 0.145 163.2); /* emerald-600 */
-  --primary-foreground: oklch(0.985 0.002 247);
-  --secondary: oklch(0.968 0.007 247.9); /* slate-100 */
-  --secondary-foreground: oklch(0.279 0.041 260);
-  --muted: oklch(0.968 0.007 247.9);
-  --muted-foreground: oklch(0.554 0.046 257.4);
-  --accent: oklch(0.95 0.052 163.1); /* emerald-100 */
-  --accent-foreground: oklch(0.432 0.095 166.9);
+  color-scheme: light;
+  --background: oklch(0.978 0.008 252);
+  --foreground: oklch(0.22 0.035 264);
+  --card: oklch(1 0 0 / 0.88);
+  --card-foreground: oklch(0.22 0.035 264);
+  --popover: oklch(1 0 0 / 0.96);
+  --popover-foreground: oklch(0.22 0.035 264);
+  --primary: oklch(0.53 0.23 264); /* Bizni blue */
+  --primary-foreground: oklch(0.99 0.002 247);
+  --secondary: oklch(0.955 0.018 250);
+  --secondary-foreground: oklch(0.31 0.07 264);
+  --muted: oklch(0.955 0.012 252);
+  --muted-foreground: oklch(0.53 0.035 258);
+  --accent: oklch(0.93 0.045 252);
+  --accent-foreground: oklch(0.42 0.17 264);
   --destructive: oklch(0.577 0.245 27.3);
   --warning: oklch(0.769 0.188 70.1);
   --success: oklch(0.627 0.17 149.2);
-  --border: oklch(0.929 0.013 255.5);
-  --input: oklch(0.929 0.013 255.5);
-  --ring: oklch(0.696 0.17 162.5);
-  --radius: 0.625rem;
+  --border: oklch(0.91 0.018 252);
+  --input: oklch(0.91 0.018 252);
+  --ring: oklch(0.62 0.2 264);
+  --radius: 0.9rem;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.17 0.025 264);
+  --foreground: oklch(0.96 0.008 252);
+  --card: oklch(0.22 0.03 264 / 0.92);
+  --card-foreground: oklch(0.96 0.008 252);
+  --popover: oklch(0.22 0.03 264);
+  --popover-foreground: oklch(0.96 0.008 252);
+  --primary: oklch(0.68 0.17 264);
+  --primary-foreground: oklch(0.16 0.025 264);
+  --secondary: oklch(0.28 0.03 264);
+  --secondary-foreground: oklch(0.92 0.01 252);
+  --muted: oklch(0.28 0.03 264);
+  --muted-foreground: oklch(0.7 0.025 258);
+  --accent: oklch(0.3 0.055 264);
+  --accent-foreground: oklch(0.82 0.1 264);
+  --border: oklch(1 0 0 / 0.1);
+  --input: oklch(1 0 0 / 0.14);
+  --ring: oklch(0.68 0.17 264);
 }
 
 @theme inline {
@@ -56,11 +78,14 @@
 }
 
 @layer base {
-  * {
-    border-color: var(--color-border);
-  }
+  * { border-color: var(--color-border); }
+  html { min-height: 100%; }
   body {
-    background: var(--background);
+    min-height: 100%;
+    background:
+      radial-gradient(ellipse at 12% 0%, oklch(0.93 0.055 252 / 0.55), transparent 34rem),
+      radial-gradient(ellipse at 92% 8%, oklch(0.95 0.045 55 / 0.28), transparent 28rem),
+      var(--background);
     color: var(--foreground);
     font-family: var(--font-sans), system-ui, sans-serif;
     -webkit-tap-highlight-color: transparent;
@@ -70,36 +95,29 @@
     -webkit-appearance: none;
     margin: 0;
   }
+  ::selection { background: oklch(0.78 0.11 264 / 0.35); }
+}
+
+/* Shared glass surfaces: restrained blur keeps business data readable. */
+.glass-surface {
+  background: oklch(1 0 0 / 0.76);
+  border: 1px solid oklch(1 0 0 / 0.82);
+  box-shadow: 0 8px 28px oklch(0.32 0.07 264 / 0.055), inset 0 1px 0 oklch(1 0 0 / 0.8);
+  backdrop-filter: blur(18px);
+}
+.dark .glass-surface {
+  background: oklch(0.22 0.03 264 / 0.78);
+  border-color: oklch(1 0 0 / 0.09);
+  box-shadow: 0 8px 28px oklch(0 0 0 / 0.16);
 }
 
 /* ---------- Thermal receipt printing ---------- */
 @media print {
-  @page {
-    margin: 0;
-  }
-  body * {
-    visibility: hidden;
-  }
-  .print-area,
-  .print-area * {
-    visibility: visible;
-  }
-  .print-area {
-    position: absolute;
-    left: 0;
-    top: 0;
-  }
-  .no-print {
-    display: none !important;
-  }
+  @page { margin: 0; }
+  body * { visibility: hidden; }
+  .print-area, .print-area * { visibility: visible; }
+  .print-area { position: absolute; left: 0; top: 0; }
+  .no-print { display: none !important; }
 }
-.receipt-58 {
-  width: 58mm;
-  padding: 2mm 3mm;
-  font-size: 10.5px;
-}
-.receipt-80 {
-  width: 80mm;
-  padding: 3mm 4mm;
-  font-size: 11.5px;
-}
+.receipt-58 { width: 58mm; padding: 2mm 3mm; font-size: 10.5px; }
+.receipt-80 { width: 80mm; padding: 3mm 4mm; font-size: 11.5px; }
