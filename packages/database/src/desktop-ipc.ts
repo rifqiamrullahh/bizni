@@ -1,6 +1,7 @@
 import type { LocalProductInput, LocalProductListRow, LocalProductOptions } from "./products";
 import type { LocalPosCatalogRow, LocalPosPaymentMethod, LocalPosCheckoutResult } from "./pos";
 import type { LocalCashSessionSummary, CashSessionResult } from "./cash";
+import type { LocalInventoryRow, LocalInventoryMovement } from "./inventory";
 
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
@@ -25,17 +26,17 @@ export interface DesktopCommandMap {
   "pos:get-payment-methods": { input: undefined; output: LocalPosPaymentMethod[] };
   "pos:get-tax-config": { input: undefined; output: { enabled: boolean; rateBp: number; inclusive: boolean } };
   "pos:checkout": { input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null }; output: LocalPosCheckoutResult };
-  "products:list": {
-    input: { search?: string; status?: "active" | "inactive" | "all" };
-    output: LocalProductListRow[];
-  };
+  "products:list": { input: { search?: string; status?: "active" | "inactive" | "all" }; output: LocalProductListRow[] };
   "products:get": { input: { productId: string }; output: LocalProductListRow | null };
   "products:get-options": { input: undefined; output: LocalProductOptions };
-  "products:save": {
-    input: { product: LocalProductInput };
-    output: { id: string; created: boolean; variantsSaved: number };
-  };
+  "products:save": { input: { product: LocalProductInput }; output: { id: string; created: boolean; variantsSaved: number } };
   "products:archive": { input: { productId: string }; output: { success: true } };
+  "inventory:list": { input: { search?: string }; output: LocalInventoryRow[] };
+  "inventory:movements": { input: undefined; output: LocalInventoryMovement[] };
+  "inventory:adjust": {
+    input: { variantId: string; deltaMilli: number; unitCost: number; reason: string; clientTxId: string };
+    output: { id: string; duplicate: boolean; quantityMilli: number };
+  };
   "setup:create": {
     input: { businessName: string; ownerName: string; username: string; password: string; branchName: string };
     output: { success: true };
@@ -77,7 +78,8 @@ export function registerDesktopIpc(
       if ((channel === "app:get-version" || channel === "database:get-status" ||
            channel === "setup:get-status" || channel === "dashboard:get-summary" ||
            channel === "products:get-options" || channel === "cash:get-session" ||
-           channel === "pos:get-payment-methods" || channel === "pos:get-tax-config" || channel === "auth:logout" ||
+           channel === "inventory:movements" || channel === "pos:get-payment-methods" ||
+           channel === "pos:get-tax-config" || channel === "auth:logout" ||
            channel === "auth:get-session") && input !== undefined) {
         throw new Error("Permintaan IPC ditolak: payload tidak diizinkan.");
       }
