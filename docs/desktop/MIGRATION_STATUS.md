@@ -87,3 +87,20 @@ The work adds a separate domain package, six local SQLite migrations, a Node/Ele
 - Do not remove or disable Supabase from the existing app during the early migration milestones.
 - Do not alter the live Supabase project or production deployments for this desktop migration.
 - Do not expose private signing keys or require an always-online license check.
+
+
+## Milestone 3 — Windows Electron shell (initial implementation)
+
+- [x] Add an isolated `apps/desktop` npm workspace without replacing the existing Next.js application.
+- [x] Add Electron main/preload/renderer entry points using Electron Vite.
+- [x] Open a per-installation SQLite database under Electron's `userData` directory.
+- [x] Load the existing ordered SQLite migration files and apply them on startup.
+- [x] Keep SQLite access in the Electron main process; expose only a typed status method through context-isolated preload IPC.
+- [x] Disable renderer Node integration, enable context isolation and sandboxing, restrict navigation, and deny arbitrary new windows.
+- [ ] Verify the new Electron workspace build in GitHub Actions.
+- [ ] Add Windows packaging configuration and verify an actual Windows installer.
+- [ ] Add the application use-case IPC/API surface; the current renderer is only a startup/database diagnostic screen.
+
+### Current implementation boundary
+
+The Electron shell is an initial technical foundation, not a usable POS application. It currently opens and migrates a local database and reports its status. No Windows installer has been generated, no Android shell exists yet, and no LAN host/client service has been implemented. CI is being extended to build the Electron shell; the result must pass before this milestone is considered validated.
