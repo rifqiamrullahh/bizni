@@ -53,7 +53,6 @@ export async function openLocalCashSession(
       userId: input.cashierId, tenantId: input.tenantId,
       permission: "cash.manage", branchId: input.branchId,
     });
-    await assertLocalAuthorization(database, { userId: input.cashierId, tenantId: input.tenantId, permission: "cash.manage", branchId: input.branchId });
     const existing = await database.query<{
       id: string; tenant_id: string; branch_id: string; cashier_id: string;
       opening_cash: number; closed_at: string | null;
@@ -125,7 +124,6 @@ export async function recordLocalCashMovement(
       [input.tenantId, input.cashSessionId],
     );
     if (!session[0]) throw new Error("Sesi kas tidak ditemukan atau sudah ditutup.");
-    await assertLocalAuthorization(database, { userId: input.createdBy, tenantId: input.tenantId, permission: "cash.manage", branchId: session[0].branch_id });
     await database.query(
       `INSERT INTO cash_movements (
         id, tenant_id, cash_session_id, type, amount, reason, created_by, created_at
@@ -152,7 +150,6 @@ export async function closeLocalCashSession(
     );
     const session = sessions[0];
     if (!session) throw new Error("Sesi kas tidak ditemukan.");
-    await assertLocalAuthorization(database, { userId: input.closedBy, tenantId: input.tenantId, permission: "cash.manage", branchId: session.branch_id });
     await assertLocalAuthorization(database, {
       userId: input.closedBy, tenantId: input.tenantId,
       permission: "cash.manage", branchId: session.branch_id,
