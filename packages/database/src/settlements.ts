@@ -1,0 +1,260 @@
+import type { SqliteMigrationAdapter } from "./migrations";
+
+export interface LocalSaleReturnInput {
+  id: string;
+  tenantId: string;
+  saleId: string;
+  returnNumber: string;
+  branchId: string;
+  warehouseId: string;
+  refundAmount: number;
+  refundMethodId?: string | null;
+  reason: string;
+  restock: boolean;
+  createdBy: string;
+  createdAt: string;
+  items: Array<{
+    id: string;
+    saleItemId: string;
+    variantId: string;
+    quantityMilli: number;
+    refundAmount: number;
+  }>;
+}
+
+export interface LocalSaleVoidInput {
+  tenantId: string;
+  saleId: string;
+  voidedAt: string;
+  voidedBy: string;
+  reason: string;
+}
+
+export interface LocalReceivablePaymentInput {
+  id: string;
+  tenantId: string;
+  receivableId: string;
+  paymentMethodId: string;
+  clientTxId: string;
+  amount: number;
+  reference?: string | null;
+  paidAt: string;
+  createdBy: string;
+}
+
+export interface LocalLoyaltyInput {
+  id: string;
+  tenantId: string;
+  customerId: string;
+  type: "earn" | "redeem" | "expire" | "adjust" | "reverse";
+  points: number;
+  saleId?: string | null;
+  expiresAt?: string | null;
+  note?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+}
+
+export interface LocalLoyaltyRedemptionInput {
+  id: string;
+  transaction: LocalLoyaltyInput;
+  saleId?: string | null;
+  valueAmount: number;
+}
+
+function assertPositiveInteger(value: number, field: string): void {
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new Error(`${field} harus berupa bilangan bulat positif.`);
+  }
+}
+function assertNonNegativeInteger(value: number, field: string): void {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${field} harus berupa bilangan bulat nonnegatif.`);
+  }
+}
+
+export async function returnLocalSale(
+  database: SqliteMigrationAdapter,
+  input: LocalSaleReturnInput,
+): Promise<{ id: string; duplicate: boolean }> {
+  assertNonNegativeInteger(input.refundAmount, "refundAmount");
+  if (!input.items.length) throw new Error("Retur penjualan harus memiliki minimal satu item.");
+  const itemRefund = input.items.reduce((sum, item) => sum + item.refundAmount, 0);
+  if (!Number.isSafeInteger(itemRefund) || itemRefund !== input.refundAmount) {
+    throw new Error("Total pengembalian dana tidak cocok dengan rincian item retur.");
+  }
+  for (const item of input.items) {
+    assertPositiveInteger(item.quantityMilli, "quantityMilli");
+    assertNonNegativeInteger(item.refundAmount, "refundAmount item");
+  }
+
+  return database.transaction(async () => {
+    const existing = await database.query<{ id: string }>(
+      "SELECT id FROM sale_returns WHERE tenant_id = ? AND return_number = ?;",
+      [input.tenantId, input.returnNumber],
+    );
+    if (existing[0]) return { id: existing[0].id, duplicate: true };
+
+    const sale = await database.query<{ status: string; branch_id: string }>(
+      "SELECT status, branch_id FROM sales WHERE tenant_id = ? AND id = ?;",
+      [input.tenantId, input.saleId],
+    );
+    if (!sale[0] || !["completed", "partially_returned"].includes(sale[0].status)) {
+      throw new Error("Penjualan tidak ditemukan atau sudah tidak dapat diretur.");
+    }
+    if (sale[0].branch_id !== input.branchId) {
+      throw new Error("Retur harus diproses pada cabang asal penjualan.");
+    }
+
+    await database.query(
+      `INSERT INTO sale_returns (
+        id, tenant_id, sale_id, return_number, branch_id, warehouse_id,
+        refund_amount, refund_method_id, reason, restock, created_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+      [
+        input.id, input.tenantId, input.saleId, input.returnNumber, input.branchId,
+        input.warehouseId, input.refundAmount, input.refundMethodId ?? null,
+        input.reason, input.restock ? 1 : 0, input.createdBy, input.createdAt,
+      ],
+    );
+
+    for (const item of input.items) {
+      await database.query(
+        `INSERT INTO sale_return_items (
+          id, tenant_id, sale_return_id, sale_item_id, variant_id,
+          quantity_milli, refund_amount
+        ) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+        [
+          item.id, input.tenantId, input.id, item.saleItemId, item.variantId,
+          item.quantityMilli, item.refundAmount,
+        ],
+      );
+    }
+    return { id: input.id, duplicate: false };
+  });
+}
+
+export async function voidLocalSale(
+  database: SqliteMigrationAdapter,
+  input: LocalSaleVoidInput,
+): Promise<{ saleId: string; duplicate: boolean }> {
+  if (!input.reason.trim()) throw new Error("Alasan pembatalan wajib diisi.");
+  return database.transaction(async () => {
+    const rows = await database.query<{ status: string }>(
+      "SELECT status FROM sales WHERE tenant_id = ? AND id = ?;",
+      [input.tenantId, input.saleId],
+    );
+    if (!rows[0]) throw new Error("Penjualan tidak ditemukan.");
+    if (rows[0].status === "voided") return { saleId: input.saleId, duplicate: true };
+    if (rows[0].status !== "completed") throw new Error("Hanya penjualan selesai tanpa retur yang dapat dibatalkan.");
+
+    await database.query(
+      `UPDATE sales SET status = 'voided', voided_at = ?, voided_by = ?, void_reason = ?
+       WHERE tenant_id = ? AND id = ? RETURNING id;`,
+      [input.voidedAt, input.voidedBy, input.reason.trim(), input.tenantId, input.saleId],
+    );
+    return { saleId: input.saleId, duplicate: false };
+  });
+}
+
+export async function collectLocalReceivable(
+  database: SqliteMigrationAdapter,
+  input: LocalReceivablePaymentInput,
+): Promise<{ id: string; duplicate: boolean }> {
+  assertPositiveInteger(input.amount, "amount");
+  return database.transaction(async () => {
+    const existing = await database.query<{ id: string }>(
+      "SELECT id FROM receivable_payments WHERE tenant_id = ? AND client_tx_id = ?;",
+      [input.tenantId, input.clientTxId],
+    );
+    if (existing[0]) return { id: existing[0].id, duplicate: true };
+
+    await database.query(
+      `INSERT INTO receivable_payments (
+        id, tenant_id, receivable_id, payment_method_id, client_tx_id,
+        amount, reference, paid_at, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+      [
+        input.id, input.tenantId, input.receivableId, input.paymentMethodId,
+        input.clientTxId, input.amount, input.reference ?? null,
+        input.paidAt, input.createdBy,
+      ],
+    );
+    return { id: input.id, duplicate: false };
+  });
+}
+
+export async function recordLocalLoyaltyTransaction(
+  database: SqliteMigrationAdapter,
+  input: LocalLoyaltyInput,
+): Promise<{ id: string; duplicate: boolean }> {
+  if (!Number.isSafeInteger(input.points) || input.points === 0) {
+    throw new Error("Jumlah poin harus bilangan bulat dan tidak boleh nol.");
+  }
+  if (input.type === "earn" && input.points < 0) throw new Error("Poin perolehan harus positif.");
+  if (input.type === "redeem" && input.points > 0) throw new Error("Poin penukaran harus negatif.");
+  if (input.type === "expire" && input.points > 0) throw new Error("Poin kedaluwarsa harus negatif.");
+
+  return database.transaction(async () => {
+    const existing = await database.query<{ id: string }>(
+      "SELECT id FROM loyalty_transactions WHERE tenant_id = ? AND id = ?;",
+      [input.tenantId, input.id],
+    );
+    if (existing[0]) return { id: input.id, duplicate: true };
+
+    const customer = await database.query<{ points_balance: number }>(
+      "SELECT points_balance FROM customers WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL;",
+      [input.tenantId, input.customerId],
+    );
+    if (!customer[0]) throw new Error("Pelanggan tidak ditemukan atau sudah diarsipkan.");
+    const balanceAfter = Number(customer[0].points_balance) + input.points;
+    if (!Number.isSafeInteger(balanceAfter) || balanceAfter < 0) {
+      throw new Error("Saldo poin pelanggan tidak mencukupi.");
+    }
+
+    await database.query(
+      `INSERT INTO loyalty_transactions (
+        id, tenant_id, customer_id, type, points, balance_after,
+        sale_id, expires_at, note, created_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+      [
+        input.id, input.tenantId, input.customerId, input.type, input.points,
+        balanceAfter, input.saleId ?? null, input.expiresAt ?? null,
+        input.note ?? null, input.createdBy ?? null, input.createdAt,
+      ],
+    );
+    return { id: input.id, duplicate: false };
+  });
+}
+
+export async function redeemLocalLoyalty(
+  database: SqliteMigrationAdapter,
+  input: LocalLoyaltyRedemptionInput,
+): Promise<{ id: string; duplicate: boolean }> {
+  assertPositiveInteger(input.valueAmount, "valueAmount");
+  if (input.transaction.type !== "redeem" || input.transaction.points >= 0) {
+    throw new Error("Transaksi penukaran harus menggunakan poin negatif.");
+  }
+  return database.transaction(async () => {
+    const existing = await database.query<{ id: string }>(
+      "SELECT id FROM loyalty_redemptions WHERE tenant_id = ? AND id = ?;",
+      [input.transaction.tenantId, input.id],
+    );
+    if (existing[0]) return { id: input.id, duplicate: true };
+
+    const transaction = await recordLocalLoyaltyTransaction(database, input.transaction);
+    if (transaction.duplicate) throw new Error("Transaksi poin sudah digunakan oleh penukaran lain.");
+    await database.query(
+      `INSERT INTO loyalty_redemptions (
+        id, tenant_id, customer_id, sale_id, loyalty_transaction_id,
+        points, value_amount, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+      [
+        input.id, input.transaction.tenantId, input.transaction.customerId,
+        input.saleId ?? input.transaction.saleId ?? null, input.transaction.id,
+        Math.abs(input.transaction.points), input.valueAmount, input.transaction.createdAt,
+      ],
+    );
+    return { id: input.id, duplicate: false };
+  });
+}
