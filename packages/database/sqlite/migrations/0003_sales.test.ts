@@ -185,6 +185,8 @@ describe("SQLite sales and cash migration", () => {
       .toEqual({ movement_type: "sale_return" });
     expect(() => database.prepare("DELETE FROM stock_movements WHERE reference_id = 'return-1'").run())
       .toThrow(/append-only/);
+    expect(() => database.prepare("UPDATE stock_movements SET quantity_milli = 1 WHERE reference_id = 'return-1'").run())
+      .toThrow(/append-only/);
     expect(() => database.prepare("UPDATE sale_return_items SET refund_amount = 0 WHERE id = 'return-item-1'").run())
       .toThrow(/append-only/);
   });
