@@ -67,7 +67,7 @@ export async function verifyLocalPassword(password: string, encoded: string): Pr
 
 /** Hash a six-digit local recovery PIN with the same deliberately expensive KDF. */
 export async function hashLocalPin(pin: string): Promise<string> {
-  if (!/^\\d{6}$/.test(pin)) throw new Error("PIN pemulihan harus tepat 6 digit.");
+  if (!/^\d{6}$/.test(pin)) throw new Error("PIN pemulihan harus tepat 6 digit.");
   const salt = crypto.getRandomValues(new Uint8Array(SALT_LENGTH_BYTES));
   const digest = await derive(pin, salt, ITERATIONS);
   return `pbkdf2-sha256-pin$${ITERATIONS}$${toHex(salt)}$${toHex(digest)}`;
@@ -75,7 +75,7 @@ export async function hashLocalPin(pin: string): Promise<string> {
 
 /** Verify a recovery PIN in constant time. */
 export async function verifyLocalPin(pin: string, encoded: string): Promise<boolean> {
-  if (!/^\\d{6}$/.test(pin)) return false;
+  if (!/^\d{6}$/.test(pin)) return false;
   const parts = encoded.split("$");
   if (parts.length !== 4 || parts[0] !== "pbkdf2-sha256-pin") return false;
   const iterations = Number(parts[1]);
