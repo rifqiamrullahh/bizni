@@ -115,9 +115,12 @@ export async function createLocalPurchaseOrder(
   })) assertInteger(value, field);
   if (input.items.length === 0) throw new Error("Pesanan pembelian harus memiliki minimal satu item.");
 
-  const grossItems = input.items.reduce((sum, item) => sum + Math.round(item.unitCost * item.quantityMilli / 1000), 0);
+  const grossItems = input.items.reduce((sum, item) => sum + Number(
+    (BigInt(item.unitCost) * BigInt(item.quantityMilli) + 500n) / 1000n,
+  ), 0);
   const itemDiscounts = input.items.reduce((sum, item) => sum + item.discountAmount, 0);
-  if (!Number.isSafeInteger(grossItems) || grossItems !== input.subtotal || itemDiscounts > input.discountAmount) {
+  if (!Number.isSafeInteger(grossItems) || grossItems !== input.subtotal ||
+      input.discountAmount > input.subtotal || itemDiscounts > input.discountAmount) {
     throw new Error("Subtotal atau diskon pembelian tidak cocok dengan rincian item.");
   }
   if (input.grandTotal !== input.subtotal - input.discountAmount + input.additionalCost + input.taxAmount) {
@@ -128,7 +131,7 @@ export async function createLocalPurchaseOrder(
     assertInteger(item.unitCost, "unitCost");
     assertInteger(item.discountAmount, "discountAmount");
     assertInteger(item.lineTotal, "lineTotal");
-    const gross = Math.round(item.unitCost * item.quantityMilli / 1000);
+    const gross = Number((BigInt(item.unitCost) * BigInt(item.quantityMilli) + 500n) / 1000n);
     if (item.lineTotal !== gross - item.discountAmount) {
       throw new Error("Nilai item pembelian tidak cocok dengan kuantitas dan harga modal.");
     }
