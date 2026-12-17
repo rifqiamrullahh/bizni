@@ -100,6 +100,7 @@ declare global {
       getPurchase(input: { purchaseId: string }): Promise<PurchaseDetail | null>;
       createPurchase(input: { supplierId: string; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
       receivePurchase(input: { purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
+      payPurchase(input: { purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }): Promise<{ id: string; duplicate: boolean }>;
       createBusiness(input: { businessName: string; ownerName: string; username: string; password: string; branchName: string }): Promise<{ success: true }>;
       login(input: { username: string; password: string }): Promise<{ success: true; user: BizniUser; businessName: string; branchName: string }>;
       logout(): Promise<{ success: true }>;
@@ -350,8 +351,37 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
   const purchases = await window.bizni.listPurchases();
   const purchaseList = document.getElementById("purchase-list");
   if (purchaseList) purchaseList.innerHTML = purchases.length
-    ? purchases.map(p => `<div class="purchase-row"><div><strong>${escapeHtml(p.poNumber)} · ${escapeHtml(p.supplierName)}</strong><span>${escapeHtml(p.orderDate)} · ${p.itemCount} item · ${escapeHtml(p.status.replaceAll("_"," "))}</span><small>${moneyFormat(p.grandTotal)} · Dibayar ${moneyFormat(p.paidAmount)} · ${escapeHtml(p.paymentStatus)}</small></div><button class="secondary small" type="button" data-purchase-detail="${p.id}">Detail / terima</button></div>`).join("")
+    ? purchases.map(p => `<div class="purchase-row"><div><strong>${escapeHtml(p.poNumber)} · ${escapeHtml(p.supplierName)}</strong><span>${escapeHtml(p.orderDate)} · ${p.itemCount} item · ${escapeHtml(p.status.replaceAll("_"," "))}</span><small>${moneyFormat(p.grandTotal)} · Dibayar ${moneyFormat(p.paidAmount)} · ${escapeHtml(p.paymentStatus)}</small></div><div class="row-actions">${p.paymentStatus !== "paid" && !["draft","canceled"].includes(p.status) ? `<button class="secondary small" type="button" data-pay-purchase="${p.id}">Catat bayar</button>` : ""}<button class="secondary small" type="button" data-purchase-detail="${p.id}">Detail / terima</button></div></div>`).join("")
     : '<p class="muted">Belum ada pesanan pembelian.</p>';
+  purchaseList?.querySelectorAll<HTMLButtonElement>("[data-pay-purchase]").forEach(button => button.addEventListener("click", async () => {
+    const purchase = purchases.find(item => item.id === button.dataset.payPurchase);
+    if (!purchase) return;
+    try {
+      const remaining = purchase.grandTotal - purchase.paidAmount - purchase.returnedAmount;
+      if (remaining <= 0) throw new Error("Tagihan pembelian sudah lunas.");
+      const methods = await window.bizni.getPosPaymentMethods();
+      if (!methods.length) throw new Error("Belum ada metode pembayaran aktif.");
+      const methodPrompt = methods.map((method, index) => (index + 1) + ". " + method.name).join("\\n");
+      const methodChoice = prompt("Pilih metode pembayaran:\\n" + methodPrompt, "1");
+      if (methodChoice === null) return;
+      const methodIndex = Number(methodChoice) - 1;
+      const method = methods[methodIndex];
+      if (!Number.isInteger(methodIndex) || !method) throw new Error("Pilihan metode pembayaran tidak valid.");
+      const amountText = prompt("Sisa tagihan " + moneyFormat(remaining) + "\\nNominal pembayaran (Rp):", String(remaining));
+      if (amountText === null) return;
+      const amount = parseMoney(amountText, "Nominal pembayaran");
+      if (amount <= 0 || amount > remaining) throw new Error("Nominal harus lebih dari 0 dan tidak melebihi sisa tagihan.");
+      const reference = prompt("Nomor referensi (opsional):") ?? "";
+      await window.bizni.payPurchase({
+        purchaseId: purchase.id, paymentMethodId: method.id, amount,
+        reference: reference.trim() || null,
+      });
+      alert("Pembayaran supplier berhasil dicatat.");
+      await renderPurchasing(session);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Pembayaran supplier gagal dicatat.");
+    }
+  }));
   purchaseList?.querySelectorAll<HTMLButtonElement>("[data-purchase-detail]").forEach(button => button.addEventListener("click", async () => {
     try {
       const detail = await window.bizni.getPurchase({ purchaseId: button.dataset.purchaseDetail! });
