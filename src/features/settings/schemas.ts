@@ -4,6 +4,7 @@ const optionalText = (max: number) => z.string().trim().max(max).nullable().tran
 
 export const storeSettingsSchema = z.object({
   storeName: z.string().trim().min(1, "Nama toko wajib diisi").max(120),
+  themeColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Warna harus berupa HEX, contoh #2563EB"),
   logoPath: z.string().max(300).nullable(),
   address: optionalText(300),
   whatsapp: z
