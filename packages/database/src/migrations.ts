@@ -33,6 +33,10 @@ interface TableRow extends Record<string, unknown> {
   name: string;
 }
 
+interface IntegrityRow extends Record<string, unknown> {
+  integrity_check: string;
+}
+
 function assertMigrationList(migrations: readonly SqliteMigration[]): void {
   const versions = new Set<number>();
   let expected = 1;
@@ -111,6 +115,18 @@ export async function applyMigrations(
     });
     applied.push(migration.version);
     currentVersion = migration.version;
+  }
+
+  const integrity = await database.query<IntegrityRow>("PRAGMA integrity_check;");
+  if (integrity.length !== 1 || integrity[0]?.integrity_check !== "ok") {
+    throw new Error("Pemeriksaan integritas SQLite gagal.");
+  }
+
+  const foreignKeyViolations = await database.query<Record<string, unknown>>(
+    "PRAGMA foreign_key_check;",
+  );
+  if (foreignKeyViolations.length > 0) {
+    throw new Error("Pemeriksaan foreign key SQLite menemukan data yang tidak konsisten.");
   }
 
   return { currentVersion, applied };
