@@ -14,13 +14,7 @@ import { useTenant } from "@/features/tenants/tenant-context";
 import { BarcodeSvg } from "./barcode-svg";
 import type { BarcodeFormat } from "./barcode";
 
-const SIZES = {
-  "33x15": { w: 33, h: 15, label: "Label 108 — 33 × 15 mm (3 kolom)", cols: 3 },
-  "38x25": { w: 38, h: 25, label: "38 × 25 mm", cols: 2 },
-  "50x30": { w: 50, h: 30, label: "50 × 30 mm", cols: 2 },
-  a4: { w: 63, h: 38, label: "A4 — 3 × 7 (63 × 38 mm)", cols: 3 },
-} as const;
-type SizeKey = keyof typeof SIZES;
+const LABEL = { w: 33, h: 15, cols: 5, gap: 2 } as const;
 
 interface LabelItem {
   variantId: string;
@@ -35,7 +29,7 @@ export function LabelPrinter() {
   const params = useSearchParams();
   const productFilter = params.get("product");
   const [search, setSearch] = useState("");
-  const [size, setSize] = useState<SizeKey>("33x15");
+  const [margins, setMargins] = useState({ top: 10, right: 18.5, bottom: 10, left: 18.5 });
   const [showPrice, setShowPrice] = useState(true);
   const [qty, setQty] = useState<Record<string, number>>({});
 
@@ -72,7 +66,11 @@ export function LabelPrinter() {
   }, [items.data, search]);
 
   const labels = useMemo(() => (items.data ?? []).flatMap((i) => Array.from({ length: qty[i.variantId] ?? 0 }, () => i)), [items.data, qty]);
-  const s = SIZES[size];
+  const s = LABEL;
+  const updateMargin = (key: keyof typeof margins, value: string) => {
+    const parsed = Number(value);
+    setMargins((current) => ({ ...current, [key]: Number.isFinite(parsed) ? Math.max(0, Math.min(50, parsed)) : 0 }));
+  };
 
   return (
     <div>
@@ -126,15 +124,26 @@ export function LabelPrinter() {
               <CardTitle>Pengaturan label</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <Field label="Ukuran label" htmlFor="size">
-                <NativeSelect id="size" value={size} onChange={(e) => setSize(e.target.value as SizeKey)}>
-                  {Object.entries(SIZES).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v.label}
-                    </option>
+              <div className="rounded-md border p-3">
+                <p className="text-sm font-medium">Format kertas</p>
+                <p className="text-xs text-muted-foreground">Label 108 · 33 × 15 mm · 5 kolom · kertas A4</p>
+              </div>
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Penyesuaian margin (mm)</p>
+                <div className="grid grid-cols-2 gap-3">
+                  {([
+                    ["top", "Atas"],
+                    ["right", "Kanan"],
+                    ["bottom", "Bawah"],
+                    ["left", "Kiri"],
+                  ] as const).map(([key, label]) => (
+                    <Field key={key} label={label} htmlFor={`margin-${key}`}>
+                      <Input id={`margin-${key}`} type="number" min="0" max="50" step="0.5" inputMode="decimal" value={margins[key]} onChange={(e) => updateMargin(key, e.target.value)} />
+                    </Field>
                   ))}
-                </NativeSelect>
-              </Field>
+                </div>
+                <p className="text-xs text-muted-foreground">Atur sesuai posisi area stiker pada merek kertas yang digunakan.</p>
+              </div>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} className="size-4 accent-emerald-600" />
                 Tampilkan harga
@@ -152,7 +161,17 @@ export function LabelPrinter() {
         <h2 className="mb-2 mt-6 text-sm font-semibold text-muted-foreground">Pratinjau</h2>
       </div>
 
-      <div className="print-area grid gap-[2mm] bg-white p-[2mm]" style={{ gridTemplateColumns: `repeat(${s.cols}, ${s.w}mm)` }}>
+      <div
+        className="print-area grid bg-white"
+        style={{
+          width: "210mm",
+          boxSizing: "border-box",
+          padding: `${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm`,
+          gridTemplateColumns: `repeat(5, ${s.w}mm)`,
+          columnGap: `${s.gap}mm`,
+          rowGap: `${s.gap}mm`,
+        }}
+      >
         {labels.map((l, idx) => (
           <div key={`${l.variantId}-${idx}`} className="flex flex-col items-center justify-center overflow-hidden border border-dashed border-slate-300 text-center print:border-0" style={{ width: `${s.w}mm`, height: `${s.h}mm` }}>
             <p className="w-full truncate px-1 text-[8px] font-medium leading-tight">{l.name}</p>
