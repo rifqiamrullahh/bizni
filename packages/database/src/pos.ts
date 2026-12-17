@@ -35,6 +35,7 @@ export interface LocalPosCheckoutInput {
   branchId: string;
   lines: Array<{ variantId: string; quantityMilli: number }>;
   paymentMethodId: string;
+  cashSessionId: string;
   tendered: number;
   note?: string | null;
 }
