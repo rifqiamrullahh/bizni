@@ -395,7 +395,7 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
       const reason = prompt("Alasan retur pembelian " + detail.poNumber + " (wajib diisi):");
       if (reason === null) return;
       if (reason.trim().length < 3) throw new Error("Alasan retur minimal 3 karakter.");
-      const items: Array<{purchaseItemId:string;variantId:string;quantityMilli:number}> = [];
+      const items: Array<{purchaseItemId:string;quantityMilli:number}> = [];
       for (const item of returnable) {
         const left = item.receivedQuantityMilli - item.returnedQuantityMilli;
         const input = prompt(item.productName + " · " + item.sku +
