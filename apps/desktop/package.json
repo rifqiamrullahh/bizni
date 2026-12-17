@@ -9,7 +9,7 @@
     "build": "electron-vite build"
   },
   "dependencies": {
-    "electron": "^39.2.7"
+    "electron": "45.8.1"
   },
   "devDependencies": {
     "electron-vite": "^5.0.0"
