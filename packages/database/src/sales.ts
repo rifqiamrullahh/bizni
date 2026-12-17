@@ -140,15 +140,26 @@ function assertSaleTotals(input: LocalSaleCommitInput): void {
   if (input.dueAmount > 0 && !input.customerId) {
     throw new Error("Penjualan kredit harus memiliki pelanggan.");
   }
+  if (!Number.isSafeInteger(input.taxRateBp) || input.taxRateBp > 10_000) {
+    throw new Error("Tarif pajak harus berada pada rentang 0–100%.");
+  }
+  if (input.transactionDiscount > input.subtotal - input.itemDiscountTotal) {
+    throw new Error("Diskon transaksi melebihi subtotal setelah diskon item.");
+  }
+  if (input.taxableAmount !== input.subtotal - input.itemDiscountTotal - input.transactionDiscount) {
+    throw new Error("Dasar pengenaan pajak tidak cocok dengan subtotal dan diskon.");
+  }
   if (input.taxInclusive && input.taxAmount > input.taxableAmount) {
     throw new Error("Pajak inklusif tidak boleh melebihi dasar pengenaan pajak.");
   }
 
   const lineSubtotal = input.items.reduce((sum, item) => sum + item.lineSubtotal, 0);
   const lineDiscount = input.items.reduce((sum, item) => sum + item.discountAmount, 0);
-  if (lineSubtotal !== input.subtotal || lineDiscount !== input.itemDiscountTotal) {
+  if (!Number.isSafeInteger(lineSubtotal) || !Number.isSafeInteger(lineDiscount) ||
+      lineSubtotal !== input.subtotal || lineDiscount !== input.itemDiscountTotal) {
     throw new Error("Subtotal atau diskon item tidak cocok dengan rincian barang.");
   }
+  let expectedTotalCost = 0;
   for (const item of input.items) {
     assertNonNegativeInteger(item.quantityMilli, "quantityMilli");
     assertNonNegativeInteger(item.unitPrice, "unitPrice");
@@ -156,9 +167,22 @@ function assertSaleTotals(input: LocalSaleCommitInput): void {
     assertNonNegativeInteger(item.lineSubtotal, "lineSubtotal");
     assertNonNegativeInteger(item.discountAmount, "discountAmount");
     assertNonNegativeInteger(item.lineTotal, "lineTotal");
-    if (item.quantityMilli === 0 || item.lineTotal !== item.lineSubtotal - item.discountAmount) {
+    const expectedLineSubtotal = Number(
+      (BigInt(item.unitPrice) * BigInt(item.quantityMilli) + 500n) / 1000n,
+    );
+    expectedTotalCost += Number(
+      (BigInt(item.unitCost) * BigInt(item.quantityMilli) + 500n) / 1000n,
+    );
+    if (
+      item.quantityMilli === 0 ||
+      item.lineSubtotal !== expectedLineSubtotal ||
+      item.lineTotal !== item.lineSubtotal - item.discountAmount
+    ) {
       throw new Error("Rincian item penjualan tidak valid.");
     }
+  }
+  if (!Number.isSafeInteger(expectedTotalCost) || expectedTotalCost !== input.totalCost) {
+    throw new Error("Total harga pokok tidak cocok dengan rincian item.");
   }
   for (const payment of input.payments) {
     if (!Number.isSafeInteger(payment.amount) || payment.amount <= 0 ||
