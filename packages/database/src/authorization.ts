@@ -1,4 +1,4 @@
-import type { Permission } from "@bizni/domain";
+import type { Permission } from "../../domain/src/permissions";
 import type { SqliteMigrationAdapter } from "./migrations";
 
 export interface LocalAuthorizationInput {
