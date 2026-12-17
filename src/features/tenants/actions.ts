@@ -94,7 +94,7 @@ export async function createBranchAction(input: z.input<typeof branchInputSchema
     }).select("id").single();
     if (error || !branch) throw new Error(error?.code === "23505" ? "Kode cabang sudah digunakan" : error?.message ?? "Gagal membuat cabang");
     const { error: warehouseError } = await admin.from("warehouses").insert({
-      tenant_id: ctx.tenantId, branch_id: branch.id, code: `GD-${v.code}`, name: `Gudang ${v.name}`, is_default: false,
+      tenant_id: ctx.tenantId, branch_id: branch.id, code: `GD-${v.code}`, name: `Gudang ${v.name}`, is_default: true,
     });
     if (warehouseError) {
       await admin.from("branches").delete().eq("tenant_id", ctx.tenantId).eq("id", branch.id);
