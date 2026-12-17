@@ -164,3 +164,14 @@ WHEN OLD.status = 'voided'
 BEGIN
   SELECT RAISE(ABORT, 'Metadata pembatalan tidak dapat diubah');
 END;
+
+CREATE TRIGGER trg_stock_movements_immutable_update
+BEFORE UPDATE ON stock_movements
+BEGIN
+  SELECT RAISE(ABORT, 'Ledger stok bersifat append-only');
+END;
+CREATE TRIGGER trg_stock_movements_immutable_delete
+BEFORE DELETE ON stock_movements
+BEGIN
+  SELECT RAISE(ABORT, 'Ledger stok bersifat append-only');
+END;
