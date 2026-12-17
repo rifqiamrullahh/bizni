@@ -255,6 +255,15 @@ async function registerApplicationIpc(): Promise<void> {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
       });
     },
+    "pos:print-receipt": async () => {
+      if (!localSession || !mainWindow) throw new Error("Sesi aplikasi tidak tersedia untuk mencetak nota.");
+      await new Promise<void>((resolve, reject) => {
+        mainWindow!.webContents.print({ silent: true, printBackground: true }, (success, failureReason) => {
+          if (success) resolve(); else reject(new Error(failureReason || "Printer tidak dapat menerima pekerjaan cetak."));
+        });
+      });
+      return { success: true as const };
+    },
     "pos:checkout": async (raw) => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk membuat transaksi.");
