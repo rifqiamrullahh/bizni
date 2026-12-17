@@ -120,8 +120,10 @@ async function registerApplicationIpc(): Promise<void> {
         db.query<{ count: number }>(
           `SELECT COUNT(*) AS count FROM product_variants pv
            JOIN products p ON p.tenant_id = pv.tenant_id AND p.id = pv.product_id
+           JOIN warehouses w ON w.tenant_id = pv.tenant_id AND w.branch_id = ?
+             AND w.is_default = 1
            LEFT JOIN stock_balances sb ON sb.tenant_id = pv.tenant_id
-             AND sb.variant_id = pv.id AND sb.warehouse_id = ?
+             AND sb.variant_id = pv.id AND sb.warehouse_id = w.id
            WHERE pv.tenant_id = ? AND p.status = 'active' AND p.deleted_at IS NULL
              AND pv.status = 'active' AND pv.deleted_at IS NULL
              AND p.track_stock = 1 AND pv.min_stock_milli > 0
