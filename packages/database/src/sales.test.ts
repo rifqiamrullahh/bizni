@@ -1,0 +1,158 @@
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { applyMigrations } from "./migrations";
+import { readSqliteMigrations } from "./migration-files";
+import { NodeSqliteAdapter } from "./node-sqlite";
+import { commitLocalSale, type LocalSaleCommitInput } from "./sales";
+
+describe("atomic local sale workflow", () => {
+  let database: NodeSqliteAdapter | undefined;
+  afterEach(() => database?.close());
+
+  async function setup() {
+    database = new NodeSqliteAdapter(":memory:");
+    const directory = fileURLToPath(new URL("../sqlite/migrations/", import.meta.url));
+    await applyMigrations(database, await readSqliteMigrations(directory));
+    const ts = "2026-12-17T10:00:00.000Z";
+
+    await database.query("INSERT INTO tenants(id, name, created_at, updated_at) VALUES (?, ?, ?, ?) RETURNING id;",
+      ["tenant-1", "Toko Lokal", ts, ts]);
+    await database.query("INSERT INTO profiles(id, username, full_name, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;",
+      ["user-1", "kasir01", "Kasir", "test-hash", ts, ts]);
+    await database.query("INSERT INTO branches(id, tenant_id, code, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;",
+      ["branch-1", "tenant-1", "PST", "Pusat", ts, ts]);
+    await database.query("INSERT INTO warehouses(id, tenant_id, branch_id, code, name, is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?) RETURNING id;",
+      ["warehouse-1", "tenant-1", "branch-1", "UTAMA", "Gudang", ts, ts]);
+    await database.query("INSERT INTO products(id, tenant_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id;",
+      ["product-1", "tenant-1", "Beras", ts, ts]);
+    await database.query("INSERT INTO product_variants(id, tenant_id, product_id, sku, sell_price, cost_price, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;",
+      ["variant-1", "tenant-1", "product-1", "BR-001", 10000, 5000, ts, ts]);
+    await database.query("INSERT INTO payment_methods(id, tenant_id, type, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;",
+      ["cash-1", "tenant-1", "cash", "Tunai", ts, ts]);
+    await database.query("INSERT INTO customers(id, tenant_id, name, credit_limit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;",
+      ["customer-1", "tenant-1", "Pelanggan", 30000, ts, ts]);
+    await database.query(`INSERT INTO stock_movements(
+      id, tenant_id, branch_id, warehouse_id, variant_id, movement_type,
+      quantity_milli, unit_cost, reference_type, reference_id, created_by, created_at
+    ) VALUES (?, ?, ?, ?, ?, 'initial', ?, ?, 'initial', ?, ?, ?) RETURNING id;`,
+      ["initial-1", "tenant-1", "branch-1", "warehouse-1", "variant-1", 5000, 5000, "opening-1", "user-1", ts]);
+    return { ts };
+  }
+
+  function sale(ts: string, overrides: Partial<LocalSaleCommitInput> = {}): LocalSaleCommitInput {
+    return {
+      tenantId: "tenant-1",
+      saleId: "sale-1",
+      clientTxId: "tx-1",
+      branchId: "branch-1",
+      warehouseId: "warehouse-1",
+      cashierId: "user-1",
+      customerId: null,
+      createdAt: ts,
+      source: "offline",
+      priceTier: "retail",
+      subtotal: 20000,
+      itemDiscountTotal: 0,
+      transactionDiscount: 0,
+      taxableAmount: 20000,
+      taxRateBp: 0,
+      taxInclusive: false,
+      taxAmount: 0,
+      shippingFee: 0,
+      grandTotal: 20000,
+      paidAmount: 20000,
+      tenderedAmount: 20000,
+      changeAmount: 0,
+      dueAmount: 0,
+      totalCost: 10000,
+      items: [{
+        id: "sale-item-1",
+        variantId: "variant-1",
+        productName: "Beras",
+        variantName: "",
+        sku: "BR-001",
+        quantityMilli: 2000,
+        unitPrice: 10000,
+        priceTier: "retail",
+        unitCost: 5000,
+        lineSubtotal: 20000,
+        discountAmount: 0,
+        lineTotal: 20000,
+      }],
+      payments: [{
+        id: "sale-payment-1",
+        paymentMethodId: "cash-1",
+        type: "cash",
+        amount: 20000,
+        tendered: 20000,
+        createdAt: ts,
+      }],
+      ...overrides,
+    };
+  }
+
+  it("commits sale, stock ledger, payment ledger, and invoice number atomically", async () => {
+    const { ts } = await setup();
+    const result = await commitLocalSale(database!, sale(ts));
+
+    expect(result).toEqual({
+      saleId: "sale-1",
+      invoiceNumber: "PST-20261217-000001",
+      duplicate: false,
+    });
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id = 'warehouse-1' AND variant_id = 'variant-1';"))
+      .toEqual([{ quantity_milli: 3000 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sale_payments WHERE sale_id = 'sale-1';"))
+      .toEqual([{ count: 1 }]);
+
+    const duplicate = await commitLocalSale(database!, sale(ts, { saleId: "sale-retry", clientTxId: "tx-1" }));
+    expect(duplicate).toEqual({ ...result, duplicate: true });
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id = 'warehouse-1' AND variant_id = 'variant-1';"))
+      .toEqual([{ quantity_milli: 3000 }]);
+  });
+
+  it("creates a receivable for an authorized credit balance", async () => {
+    const { ts } = await setup();
+    const input = sale(ts, {
+      saleId: "sale-credit",
+      clientTxId: "tx-credit",
+      customerId: "customer-1",
+      paidAmount: 5000,
+      tenderedAmount: 5000,
+      dueAmount: 15000,
+      payments: [{
+        id: "payment-credit",
+        paymentMethodId: "cash-1",
+        type: "cash",
+        amount: 5000,
+        tendered: 5000,
+        createdAt: ts,
+      }],
+    });
+    await commitLocalSale(database!, input);
+    expect(await database!.query("SELECT original_amount, balance, status FROM receivables WHERE sale_id = 'sale-credit';"))
+      .toEqual([{ original_amount: 15000, balance: 15000, status: "open" }]);
+  });
+
+  it("rejects insufficient stock without leaving a partial sale or invoice sequence", async () => {
+    const { ts } = await setup();
+    await expect(commitLocalSale(database!, sale(ts, {
+      items: [{
+        id: "sale-item-1", variantId: "variant-1", productName: "Beras",
+        variantName: "", sku: "BR-001", quantityMilli: 6000, unitPrice: 10000,
+        priceTier: "retail", unitCost: 5000, lineSubtotal: 60000,
+        discountAmount: 0, lineTotal: 60000,
+      }],
+      subtotal: 60000, taxableAmount: 60000, grandTotal: 60000,
+      paidAmount: 60000, tenderedAmount: 60000, dueAmount: 0,
+      payments: [{
+        id: "payment-overstock", paymentMethodId: "cash-1", type: "cash",
+        amount: 60000, tendered: 60000, createdAt: ts,
+      }],
+      totalCost: 30000,
+    }))).rejects.toThrow(/Stok tidak mencukupi/);
+
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sales;")).toEqual([{ count: 0 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM invoice_sequences;")).toEqual([{ count: 0 }]);
+  });
+});
