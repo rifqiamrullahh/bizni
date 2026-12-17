@@ -2,6 +2,7 @@ export * from "./migrations";
 export * from "./migration-catalog";
 export * from "./migration-files";
 export * from "./node-sqlite";
+export * from "./desktop-ipc";
 export * from "./credentials";
 export * from "./auth";
 export * from "./setup";
