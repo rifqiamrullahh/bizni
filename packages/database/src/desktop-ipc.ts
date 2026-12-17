@@ -1,15 +1,11 @@
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
- *
- * This module deliberately knows nothing about Electron. The shell adapts
- * ipcMain to DesktopIpcMainPort and exposes only the matching allowlisted
- * methods from its preload. Renderer code never receives SQLite or SQL access.
+ * The renderer never receives SQLite handles or arbitrary SQL access.
  */
-
 export interface DesktopCommandMap {
   "app:get-version": {
     input: undefined;
-    output: { version: string; platform: "win32" };
+    output: { version: string; platform: string };
   };
   "database:get-status": {
     input: undefined;
@@ -38,10 +34,7 @@ export type DesktopCommandHandlers = {
   ) => Promise<DesktopCommandMap[K]["output"]> | DesktopCommandMap[K]["output"];
 };
 
-/**
- * Registers the only commands that the renderer is allowed to invoke.
- * A caller must provide a sender check tied to the application's own window.
- */
+/** Register allowlisted commands and reject untrusted senders or payloads. */
 export function registerDesktopIpc(
   ipc: DesktopIpcMainPort,
   handlers: DesktopCommandHandlers,
