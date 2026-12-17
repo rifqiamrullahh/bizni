@@ -2787,6 +2787,7 @@ export type Database = {
         Row: {
           tenant_id: string;
           store_name: string;
+          theme_color: string;
           logo_path: string | null;
           address: string | null;
           whatsapp: string | null;
@@ -2808,11 +2809,11 @@ export type Database = {
           allow_credit_sales: boolean;
           created_at: string;
           updated_at: string;
-          theme_color: string;
         };
         Insert: {
           tenant_id: string;
           store_name: string;
+          theme_color?: string;
           logo_path?: string | null;
           address?: string | null;
           whatsapp?: string | null;
@@ -2834,11 +2835,11 @@ export type Database = {
           allow_credit_sales?: boolean;
           created_at?: string;
           updated_at?: string;
-          theme_color?: string;
         };
         Update: {
           tenant_id?: string;
           store_name?: string;
+          theme_color?: string;
           logo_path?: string | null;
           address?: string | null;
           whatsapp?: string | null;
@@ -2860,8 +2861,17 @@ export type Database = {
           allow_credit_sales?: boolean;
           created_at?: string;
           updated_at?: string;
-          theme_color?: string;
         };
+        Relationships: [
+          {
+            foreignKeyName: "store_settings_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: true
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ];
+      };
       subscription_payments: {
         Row: {
           id: string;
