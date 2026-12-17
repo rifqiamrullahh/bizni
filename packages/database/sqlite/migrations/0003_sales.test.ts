@@ -55,6 +55,7 @@ describe("SQLite sales and cash migration", () => {
       warehouse_id: "warehouse-1",
       cashier_id: "user-1",
       customer_id: null,
+      cash_session_id: null,
       status: "completed",
       payment_status: "paid",
       subtotal: 10000,
@@ -67,11 +68,11 @@ describe("SQLite sales and cash migration", () => {
     database.prepare(
       `INSERT INTO sales (
         id, tenant_id, client_tx_id, invoice_number, branch_id, warehouse_id,
-        cashier_id, customer_id, status, payment_status, subtotal,
+        cashier_id, customer_id, cash_session_id, status, payment_status, subtotal,
         taxable_amount, grand_total, paid_amount, created_at
       ) VALUES (
         @id, @tenant_id, @client_tx_id, @invoice_number, @branch_id, @warehouse_id,
-        @cashier_id, @customer_id, @status, @payment_status, @subtotal,
+        @cashier_id, @customer_id, @cash_session_id, @status, @payment_status, @subtotal,
         @taxable_amount, @grand_total, @paid_amount, @created_at
       )`,
     ).run({ ...values, created_at: ts });
