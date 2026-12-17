@@ -244,7 +244,7 @@ begin
   end if;
   select lower(email) into v_email from auth.users where id = v_uid;
   select * into v_inv from public.tenant_invitations
-  where token_hash = encode(digest(p_token, 'sha256'), 'hex')
+  where token_hash = encode(extensions.digest(p_token, 'sha256'), 'hex')
     and accepted_at is null and revoked_at is null and expires_at > now()
   for update;
   if not found then
