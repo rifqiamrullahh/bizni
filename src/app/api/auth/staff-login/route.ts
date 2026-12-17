@@ -19,8 +19,8 @@ export const POST = apiHandler(async (request: Request) => {
   const input = schema.parse(await readJson(request));
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
   await Promise.all([
-    rateLimit(`staff-login-user:${input.username}`, 10, 15 * 60_000),
-    rateLimit(`staff-login-ip:${ip}`, 30, 15 * 60_000),
+    rateLimit(`staff-login-user:${input.username}`, 5, 15 * 60_000),
+    rateLimit(`staff-login-ip:${ip}`, 20, 15 * 60_000),
   ]);
 
   const admin = createSupabaseAdminClient();
