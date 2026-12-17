@@ -54,6 +54,11 @@ export function registerDesktopIpc(
       if (!isTrustedSender(event.sender)) {
         throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
       }
+      if ((channel === "app:get-version" || channel === "database:get-status" ||
+           channel === "setup:get-status" || channel === "auth:logout" ||
+           channel === "auth:get-session") && input !== undefined) {
+        throw new Error("Permintaan IPC ditolak: payload tidak diizinkan.");
+      }
       return handlers[channel](input as never, event);
     });
   }
