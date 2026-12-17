@@ -51,7 +51,7 @@ Production and SaaS staging: untouched
 
 ### Validation
 
-CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 initially exposed two test assertion mismatches (the immutable triggers returned a more specific message); the error text was corrected. Migrations 0005–0006 and their tests are committed. CI run `50022390617` passed after the loyalty assertion correction. The Node adapter and full migration chain passed CI run `50023089810`. The local sale workflow, all six migrations, generated DB types, and production build passed CI run `50023202309`. Local purchasing services and tests were added afterward; CI run `50023721843` is validating that milestone.
+CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 initially exposed two test assertion mismatches (the immutable triggers returned a more specific message); the error text was corrected. Migrations 0005–0006 and their tests are committed. CI run `50022390617` passed after the loyalty assertion correction. The Node adapter and full migration chain passed CI run `50023089810`. The local sale workflow, all six migrations, generated DB types, and production build passed CI run `50023202309`. Local purchasing services and tests passed in CI run `50024000939` on commit `e5f79d4`. Settlement services and tests were added afterward; the latest CI run is pending.
 
 ## Current commit scope
 
@@ -59,9 +59,8 @@ The work adds a separate domain package, local SQLite schema, a Node/Electron ad
 
 ## Next milestones
 
-1. Verify CI for local purchasing workflows and fix any failures.
-2. Add transactional services for sale returns/voids, receivable settlement, and loyalty workflows.
-3. Connect shared pricing and permission domain modules to the local application services.
+1. Verify CI for sale returns/voids, receivable settlement, and loyalty workflows; cash refund settlement and automatic loyalty-rule accrual remain follow-up work.
+2. Connect shared pricing and permission domain modules to the local application services.
 4. Add the Windows local service and Electron shell, then package SQL migrations as app resources.
 5. Add the Android SQLite adapter and Capacitor shell.
 6. Implement Windows-hosted LAN API, Android client outbox, idempotency, and reconciliation.
