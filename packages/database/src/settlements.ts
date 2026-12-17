@@ -242,17 +242,42 @@ export async function redeemLocalLoyalty(
     );
     if (existing[0]) return { id: input.id, duplicate: true };
 
-    const transaction = await recordLocalLoyaltyTransaction(database, input.transaction);
-    if (transaction.duplicate) throw new Error("Transaksi poin sudah digunakan oleh penukaran lain.");
+    const pointInput = input.transaction;
+    const existingTransaction = await database.query<{ id: string }>(
+      "SELECT id FROM loyalty_transactions WHERE tenant_id = ? AND id = ?;",
+      [pointInput.tenantId, pointInput.id],
+    );
+    if (existingTransaction[0]) throw new Error("Transaksi poin sudah digunakan oleh penukaran lain.");
+    const customer = await database.query<{ points_balance: number }>(
+      "SELECT points_balance FROM customers WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL;",
+      [pointInput.tenantId, pointInput.customerId],
+    );
+    if (!customer[0]) throw new Error("Pelanggan tidak ditemukan atau sudah diarsipkan.");
+    const balanceAfter = Number(customer[0].points_balance) + pointInput.points;
+    if (!Number.isSafeInteger(balanceAfter) || balanceAfter < 0) {
+      throw new Error("Saldo poin pelanggan tidak mencukupi.");
+    }
+    await database.query(
+      `INSERT INTO loyalty_transactions (
+        id, tenant_id, customer_id, type, points, balance_after,
+        sale_id, expires_at, note, created_by, created_at
+      ) VALUES (?, ?, ?, 'redeem', ?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+      [
+        pointInput.id, pointInput.tenantId, pointInput.customerId,
+        pointInput.points, balanceAfter, pointInput.saleId ?? null,
+        pointInput.expiresAt ?? null, pointInput.note ?? null,
+        pointInput.createdBy ?? null, pointInput.createdAt,
+      ],
+    );
     await database.query(
       `INSERT INTO loyalty_redemptions (
         id, tenant_id, customer_id, sale_id, loyalty_transaction_id,
         points, value_amount, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
       [
-        input.id, input.transaction.tenantId, input.transaction.customerId,
-        input.saleId ?? input.transaction.saleId ?? null, input.transaction.id,
-        Math.abs(input.transaction.points), input.valueAmount, input.transaction.createdAt,
+        input.id, pointInput.tenantId, pointInput.customerId,
+        input.saleId ?? pointInput.saleId ?? null, pointInput.id,
+        Math.abs(pointInput.points), input.valueAmount, pointInput.createdAt,
       ],
     );
     return { id: input.id, duplicate: false };
