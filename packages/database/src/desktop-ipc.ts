@@ -2,6 +2,7 @@ import type { LocalProductInput, LocalProductListRow, LocalProductOptions } from
 import type { LocalPosCatalogRow, LocalPosPaymentMethod, LocalPosCheckoutResult } from "./pos";
 import type { LocalCashSessionSummary, CashSessionResult } from "./cash";
 import type { LocalInventoryRow, LocalInventoryMovement } from "./inventory";
+import type { LocalSupplierRow, LocalPurchaseRow, LocalPurchaseDetail } from "./purchasing";
 
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
@@ -37,6 +38,13 @@ export interface DesktopCommandMap {
     input: { variantId: string; deltaMilli: number; unitCost: number; reason: string; clientTxId: string };
     output: { id: string; duplicate: boolean; quantityMilli: number };
   };
+  "suppliers:list": { input: undefined; output: LocalSupplierRow[] };
+  "suppliers:save": { input: { id?: string | null; name: string; contactName?: string | null; phone?: string | null; email?: string | null; address?: string | null; paymentTermDays: number; note?: string | null }; output: { id: string; created: boolean } };
+  "suppliers:archive": { input: { supplierId: string }; output: { success: true } };
+  "purchases:list": { input: undefined; output: LocalPurchaseRow[] };
+  "purchases:get": { input: { purchaseId: string }; output: LocalPurchaseDetail | null };
+  "purchases:create": { input: { supplierId: string; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }; output: { id: string; duplicate: boolean } };
+  "purchases:receive": { input: { purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }; output: { id: string; duplicate: boolean } };
   "setup:create": {
     input: { businessName: string; ownerName: string; username: string; password: string; branchName: string };
     output: { success: true };
@@ -78,7 +86,8 @@ export function registerDesktopIpc(
       if ((channel === "app:get-version" || channel === "database:get-status" ||
            channel === "setup:get-status" || channel === "dashboard:get-summary" ||
            channel === "products:get-options" || channel === "cash:get-session" ||
-           channel === "inventory:movements" || channel === "pos:get-payment-methods" ||
+           channel === "inventory:movements" || channel === "suppliers:list" ||
+           channel === "purchases:list" || channel === "pos:get-payment-methods" ||
            channel === "pos:get-tax-config" || channel === "auth:logout" ||
            channel === "auth:get-session") && input !== undefined) {
         throw new Error("Permintaan IPC ditolak: payload tidak diizinkan.");
