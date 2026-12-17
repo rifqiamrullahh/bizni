@@ -173,7 +173,7 @@ export async function closeLocalCashSession(
        FROM sale_payments sp
        JOIN sales s ON s.tenant_id = sp.tenant_id AND s.id = sp.sale_id
        WHERE s.tenant_id = ? AND s.cash_session_id = ?
-         AND sp.type = 'cash' AND s.status <> 'voided';`,
+         AND sp.type = 'cash';`,
       [input.tenantId, input.cashSessionId],
     );
     const expectedCash = Number(session.opening_cash) +
