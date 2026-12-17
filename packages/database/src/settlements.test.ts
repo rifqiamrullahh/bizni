@@ -24,6 +24,8 @@ describe("atomic local settlement workflows", () => {
     await exec("INSERT INTO tenants(id,name,created_at,updated_at) VALUES(?,?,?,?) RETURNING id;", ["t1","Toko",ts,ts]);
     await exec("INSERT INTO profiles(id,username,full_name,password_hash,created_at,updated_at) VALUES(?,?,?,?,?,?) RETURNING id;", ["u1","admin","Admin","hash",ts,ts]);
     await exec("INSERT INTO branches(id,tenant_id,code,name,created_at,updated_at) VALUES(?,?,?,?,?,?) RETURNING id;", ["b1","t1","PST","Pusat",ts,ts]);
+    await exec("INSERT INTO roles(id,tenant_id,code,name,is_owner,is_system,created_at,updated_at) VALUES(?,?,?,?,1,1,?,?) RETURNING id;", ["role-owner","t1","owner","Pemilik",ts,ts]);
+    await exec("INSERT INTO tenant_users(id,tenant_id,user_id,role_id,status,all_branches,created_at,updated_at) VALUES(?,?,?,?, 'active',1,?,?) RETURNING id;", ["membership-1","t1","u1","role-owner",ts,ts]);
     await exec("INSERT INTO warehouses(id,tenant_id,branch_id,code,name,is_default,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?) RETURNING id;", ["w1","t1","b1","UTAMA","Gudang",ts,ts]);
     await exec("INSERT INTO products(id,tenant_id,name,created_at,updated_at) VALUES(?,?,?,?,?) RETURNING id;", ["p1","t1","Beras",ts,ts]);
     await exec("INSERT INTO product_variants(id,tenant_id,product_id,sku,sell_price,cost_price,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) RETURNING id;", ["v1","t1","p1","BR-1",10000,5000,ts,ts]);
