@@ -77,6 +77,13 @@ export async function applyMigrations(
     const rows = await database.query<MigrationRow>(
       "SELECT version, name FROM schema_migrations ORDER BY version ASC;",
     );
+    const databaseVersion = Math.max(0, ...rows.map((row) => Number(row.version)));
+    const latestVersion = migrations.at(-1)?.version ?? 0;
+    if (databaseVersion > latestVersion) {
+      throw new Error(
+        `Database memakai skema versi ${databaseVersion}, lebih baru daripada aplikasi (${latestVersion}).`,
+      );
+    }
     rows.forEach((row, index) => {
       const expectedVersion = index + 1;
       if (Number(row.version) !== expectedVersion) {
@@ -88,13 +95,6 @@ export async function applyMigrations(
       }
       currentVersion = expectedVersion;
     });
-  }
-
-  const latestVersion = migrations.at(-1)?.version ?? 0;
-  if (currentVersion > latestVersion) {
-    throw new Error(
-      `Database memakai skema versi ${currentVersion}, lebih baru daripada aplikasi (${latestVersion}).`,
-    );
   }
 
   const applied: number[] = [];
