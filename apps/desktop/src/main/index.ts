@@ -59,7 +59,7 @@ async function saveRecoveryFile(username: string, userId: string, secret: string
   });
   if (result.canceled || !result.filePath) throw new Error("Penyimpanan file pemulihan dibatalkan. Setup/pemulihan tidak dilanjutkan.");
   const file: RecoveryFile = { format: "bizni-recovery-v1", username, userId, secret };
-  await writeFile(result.filePath, JSON.stringify(file, null, 2) + "\\n", { encoding: "utf8", mode: 0o600 });
+  await writeFile(result.filePath, JSON.stringify(file, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
 }
 async function chooseRecoveryFile(): Promise<RecoveryFile> {
   if (!mainWindow) throw new Error("Jendela Bizni belum siap.");
