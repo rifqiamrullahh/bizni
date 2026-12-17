@@ -17,7 +17,7 @@ describe("local inventory adjustment validation", () => {
       userId: "user", tenantId: "tenant", branchId: "branch",
       variantId: "variant", deltaMilli: 0, unitCost: 1000,
       reason: "Koreksi stok", clientTxId: "tx-1",
-    })).rejects.toThrow(/nonzol/);
+    })).rejects.toThrow(/nonnol/);
     expect(db.transaction).not.toHaveBeenCalled();
     expect(db.query).not.toHaveBeenCalled();
   });
