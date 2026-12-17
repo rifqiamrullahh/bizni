@@ -1,0 +1,21 @@
+:root {
+  color: #201b18;
+  background: #f8f5ef;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; display: grid; place-items: center; }
+.shell { width: min(560px, calc(100% - 40px)); }
+.brand-mark { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 14px; color: white; background: #b91f27; font-size: 25px; font-weight: 800; }
+.eyebrow { margin: 34px 0 10px; color: #a32128; font-size: 12px; font-weight: 800; letter-spacing: .16em; }
+h1 { margin: 0; max-width: 500px; font-size: clamp(30px, 6vw, 46px); line-height: 1.08; letter-spacing: -.04em; }
+.description { margin: 18px 0 30px; color: #6e6861; line-height: 1.7; }
+.status-card { display: flex; align-items: center; gap: 14px; padding: 18px; border: 1px solid #e6dfd5; border-radius: 16px; background: white; }
+.status-dot { width: 11px; height: 11px; flex: 0 0 auto; border-radius: 50%; background: #d69a2d; }
+.status-dot.ready { background: #24865b; box-shadow: 0 0 0 4px #e6f4ec; }
+.status-dot.error { background: #bd3434; box-shadow: 0 0 0 4px #f9e9e9; }
+.status-card strong { display: block; font-size: 14px; }
+.status-card p { margin: 5px 0 0; color: #77716a; font-size: 13px; line-height: 1.5; }
+footer { margin-top: 18px; color: #938b81; font-size: 12px; }
