@@ -43,3 +43,7 @@ next-env.d.ts
 !.env.example
 /test-results/
 /playwright-report/
+
+# Electron desktop build output
+/apps/desktop/dist/
+/apps/desktop/out/
