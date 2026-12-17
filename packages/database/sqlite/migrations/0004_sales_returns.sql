@@ -167,8 +167,22 @@ END;
 
 CREATE TRIGGER trg_stock_movements_immutable_update
 BEFORE UPDATE ON stock_movements
+WHEN
+  NEW.id IS NOT OLD.id
+  OR NEW.tenant_id IS NOT OLD.tenant_id
+  OR NEW.branch_id IS NOT OLD.branch_id
+  OR NEW.warehouse_id IS NOT OLD.warehouse_id
+  OR NEW.variant_id IS NOT OLD.variant_id
+  OR NEW.movement_type IS NOT OLD.movement_type
+  OR NEW.quantity_milli IS NOT OLD.quantity_milli
+  OR NEW.unit_cost IS NOT OLD.unit_cost
+  OR NEW.reference_type IS NOT OLD.reference_type
+  OR NEW.reference_id IS NOT OLD.reference_id
+  OR NEW.note IS NOT OLD.note
+  OR NEW.created_by IS NOT OLD.created_by
+  OR NEW.created_at IS NOT OLD.created_at
 BEGIN
-  SELECT RAISE(ABORT, 'Ledger stok bersifat append-only');
+  SELECT RAISE(ABORT, 'Ledger stok bersifat append-only; hanya saldo proyeksi yang boleh diperbarui');
 END;
 CREATE TRIGGER trg_stock_movements_immutable_delete
 BEFORE DELETE ON stock_movements
