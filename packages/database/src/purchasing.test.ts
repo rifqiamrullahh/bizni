@@ -195,4 +195,12 @@ describe("atomic local purchasing workflows", () => {
     expect(await database!.query("SELECT COUNT(*) AS count FROM stock_movements;"))
       .toEqual([{ count: 0 }]);
   });
+  it("rejects fractional Rupiah amounts in purchase orders before writing", async () => {
+    const { ts } = await setup();
+    await expect(createLocalPurchaseOrder(database!, order(ts, {
+      subtotal: 20000.5,
+    }))).rejects.toThrow(/subtotal harus berupa bilangan Rupiah bulat/);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM purchases;"))
+      .toEqual([{ count: 0 }]);
+  });
 });
