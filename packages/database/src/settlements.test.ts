@@ -103,19 +103,49 @@ describe("atomic local settlement workflows", () => {
     )).toEqual([{count:1}]);
   });
 
-  it("voids a completed sale once and restores its stock", async () => {
+  it("voids a completed sale once, restores stock, and settles its cash refund", async () => {
     const { ts } = await setup();
+    await database!.query(
+      `INSERT INTO cash_sessions (
+        id, tenant_id, branch_id, cashier_id, opened_at, opening_cash
+      ) VALUES ('cs-void', 't1', 'b1', 'u1', ?, 100000) RETURNING id;`,
+      [ts],
+    );
+    await database!.query(
+      "UPDATE sales SET cash_session_id = 'cs-void' WHERE tenant_id = 't1' AND id = 's1' RETURNING id;",
+    );
+    await database!.query(
+      `INSERT INTO sale_payments (
+        id, tenant_id, sale_id, payment_method_id, type, amount, tendered, created_at
+      ) VALUES ('sp-void', 't1', 's1', 'pm1', 'cash', 10000, 10000, ?) RETURNING id;`,
+      [ts],
+    );
+
+    await expect(voidLocalSale(database!, {
+      tenantId:"t1",saleId:"s1",voidedAt:ts,voidedBy:"u1",reason:"Salah input",
+    })).rejects.toThrow(/sesi kas yang terbuka/);
     const result = await voidLocalSale(database!, {
       tenantId:"t1",saleId:"s1",voidedAt:ts,voidedBy:"u1",reason:"Salah input",
+      cashSessionId:"cs-void",
     });
     expect(result).toEqual({saleId:"s1",duplicate:false});
     expect(await database!.query("SELECT status,void_reason FROM sales WHERE id='s1';"))
       .toEqual([{status:"voided",void_reason:"Salah input"}]);
     expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id='w1' AND variant_id='v1';"))
       .toEqual([{quantity_milli:7000}]);
+    expect(await database!.query(
+      "SELECT type, amount FROM cash_movements WHERE id='sale-void-refund-s1';",
+    )).toEqual([{type:"cash_out",amount:10000}]);
+    expect(await database!.query(
+      "SELECT COALESCE(SUM(sp.amount),0) AS total FROM sale_payments sp JOIN sales s ON s.id=sp.sale_id WHERE s.cash_session_id='cs-void' AND sp.type='cash';",
+    )).toEqual([{total:10000}]);
     expect(await voidLocalSale(database!, {
       tenantId:"t1",saleId:"s1",voidedAt:ts,voidedBy:"u1",reason:"Retry",
+      cashSessionId:"cs-void",
     })).toEqual({saleId:"s1",duplicate:true});
+    expect(await database!.query(
+      "SELECT COUNT(*) AS count FROM cash_movements WHERE id='sale-void-refund-s1';",
+    )).toEqual([{count:1}]);
   });
 
   it("settles receivables idempotently and updates the sale due balance", async () => {
