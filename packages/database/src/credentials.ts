@@ -64,3 +64,28 @@ export async function verifyLocalPassword(password: string, encoded: string): Pr
   }
   return difference === 0;
 }
+
+/** Hash a six-digit local recovery PIN with the same deliberately expensive KDF. */
+export async function hashLocalPin(pin: string): Promise<string> {
+  if (!/^\\d{6}$/.test(pin)) throw new Error("PIN pemulihan harus tepat 6 digit.");
+  const salt = crypto.getRandomValues(new Uint8Array(SALT_LENGTH_BYTES));
+  const digest = await derive(pin, salt, ITERATIONS);
+  return `pbkdf2-sha256-pin$${ITERATIONS}$${toHex(salt)}$${toHex(digest)}`;
+}
+
+/** Verify a recovery PIN in constant time. */
+export async function verifyLocalPin(pin: string, encoded: string): Promise<boolean> {
+  if (!/^\\d{6}$/.test(pin)) return false;
+  const parts = encoded.split("$");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2-sha256-pin") return false;
+  const iterations = Number(parts[1]);
+  const salt = fromHex(parts[2] ?? "");
+  const expected = fromHex(parts[3] ?? "");
+  if (!Number.isSafeInteger(iterations) || iterations < 100_000 || iterations > 1_000_000 ||
+      !salt || salt.length !== SALT_LENGTH_BYTES || !expected || expected.length !== KEY_LENGTH_BITS / 8) return false;
+  const actual = await derive(pin, salt, iterations);
+  if (actual.length !== expected.length) return false;
+  let difference = 0;
+  for (let index = 0; index < actual.length; index += 1) difference |= actual[index]! ^ expected[index]!;
+  return difference === 0;
+}
