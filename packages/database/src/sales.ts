@@ -1,0 +1,370 @@
+import type { SqliteMigrationAdapter } from "./migrations";
+
+export interface LocalSaleItemInput {
+  id: string;
+  variantId: string;
+  productName: string;
+  variantName: string;
+  sku: string;
+  quantityMilli: number;
+  unitPrice: number;
+  priceTier: "retail" | "member" | "wholesale";
+  unitCost: number;
+  lineSubtotal: number;
+  discountAmount: number;
+  lineTotal: number;
+}
+
+export interface LocalSalePaymentInput {
+  id: string;
+  paymentMethodId: string;
+  type: "cash" | "transfer" | "qris" | "ewallet" | "card";
+  amount: number;
+  tendered: number;
+  reference?: string | null;
+  createdAt: string;
+}
+
+export interface LocalSaleCommitInput {
+  tenantId: string;
+  saleId: string;
+  clientTxId: string;
+  branchId: string;
+  warehouseId: string;
+  cashierId: string;
+  customerId?: string | null;
+  cashSessionId?: string | null;
+  createdAt: string;
+  dueDate?: string | null;
+  source: "online" | "offline";
+  deviceId?: string | null;
+  clientCreatedAt?: string | null;
+  note?: string | null;
+  priceTier: "retail" | "member" | "wholesale";
+  subtotal: number;
+  itemDiscountTotal: number;
+  transactionDiscount: number;
+  taxableAmount: number;
+  taxRateBp: number;
+  taxInclusive: boolean;
+  taxAmount: number;
+  shippingFee: number;
+  grandTotal: number;
+  paidAmount: number;
+  tenderedAmount: number;
+  changeAmount: number;
+  dueAmount: number;
+  totalCost: number;
+  needsReview?: boolean;
+  reviewReason?: string | null;
+  items: LocalSaleItemInput[];
+  payments: LocalSalePaymentInput[];
+}
+
+export interface LocalSaleCommitResult {
+  saleId: string;
+  invoiceNumber: string;
+  duplicate: boolean;
+}
+
+interface ExistingSale extends Record<string, unknown> {
+  id: string;
+  invoice_number: string;
+  branch_id: string;
+}
+
+interface BranchRow extends Record<string, unknown> {
+  code: string;
+}
+
+interface SequenceRow extends Record<string, unknown> {
+  last_value: number;
+}
+
+interface VariantRow extends Record<string, unknown> {
+  id: string;
+  track_stock: number;
+  is_available: number | null;
+  status: string;
+  deleted_at: string | null;
+}
+
+interface StockRow extends Record<string, unknown> {
+  quantity_milli: number | null;
+}
+
+interface PaymentMethodRow extends Record<string, unknown> {
+  id: string;
+  type: string;
+  is_active: number;
+}
+
+function assertNonNegativeInteger(value: number, field: string): void {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${field} harus berupa bilangan bulat nonnegatif.`);
+  }
+}
+
+function assertSaleTotals(input: LocalSaleCommitInput): void {
+  for (const [field, value] of Object.entries({
+    subtotal: input.subtotal,
+    itemDiscountTotal: input.itemDiscountTotal,
+    transactionDiscount: input.transactionDiscount,
+    taxableAmount: input.taxableAmount,
+    taxRateBp: input.taxRateBp,
+    taxAmount: input.taxAmount,
+    shippingFee: input.shippingFee,
+    grandTotal: input.grandTotal,
+    paidAmount: input.paidAmount,
+    tenderedAmount: input.tenderedAmount,
+    changeAmount: input.changeAmount,
+    dueAmount: input.dueAmount,
+    totalCost: input.totalCost,
+  })) assertNonNegativeInteger(value, field);
+
+  if (input.items.length === 0) throw new Error("Penjualan harus memiliki minimal satu item.");
+  if (input.grandTotal !== input.taxableAmount + (input.taxInclusive ? 0 : input.taxAmount) + input.shippingFee) {
+    throw new Error("Komponen total penjualan tidak konsisten.");
+  }
+  if (input.paidAmount + input.dueAmount !== input.grandTotal) {
+    throw new Error("Pembayaran dan sisa tagihan tidak sama dengan total penjualan.");
+  }
+  const paymentTotal = input.payments.reduce((sum, payment) => sum + payment.amount, 0);
+  const tenderedTotal = input.payments.reduce((sum, payment) => sum + payment.tendered, 0);
+  if (paymentTotal !== input.paidAmount || tenderedTotal !== input.tenderedAmount) {
+    throw new Error("Rincian pembayaran tidak sama dengan ringkasan pembayaran.");
+  }
+  if (input.changeAmount !== input.tenderedAmount - input.paidAmount) {
+    throw new Error("Uang kembalian tidak konsisten dengan nominal yang diterima.");
+  }
+  if (input.dueAmount > 0 && !input.customerId) {
+    throw new Error("Penjualan kredit harus memiliki pelanggan.");
+  }
+  if (input.taxInclusive && input.taxAmount > input.taxableAmount) {
+    throw new Error("Pajak inklusif tidak boleh melebihi dasar pengenaan pajak.");
+  }
+
+  const lineSubtotal = input.items.reduce((sum, item) => sum + item.lineSubtotal, 0);
+  const lineDiscount = input.items.reduce((sum, item) => sum + item.discountAmount, 0);
+  if (lineSubtotal !== input.subtotal || lineDiscount !== input.itemDiscountTotal) {
+    throw new Error("Subtotal atau diskon item tidak cocok dengan rincian barang.");
+  }
+  for (const item of input.items) {
+    assertNonNegativeInteger(item.quantityMilli, "quantityMilli");
+    assertNonNegativeInteger(item.unitPrice, "unitPrice");
+    assertNonNegativeInteger(item.unitCost, "unitCost");
+    assertNonNegativeInteger(item.lineSubtotal, "lineSubtotal");
+    assertNonNegativeInteger(item.discountAmount, "discountAmount");
+    assertNonNegativeInteger(item.lineTotal, "lineTotal");
+    if (item.quantityMilli === 0 || item.lineTotal !== item.lineSubtotal - item.discountAmount) {
+      throw new Error("Rincian item penjualan tidak valid.");
+    }
+  }
+  for (const payment of input.payments) {
+    if (!Number.isSafeInteger(payment.amount) || payment.amount <= 0 ||
+        !Number.isSafeInteger(payment.tendered) || payment.tendered < payment.amount) {
+      throw new Error("Rincian pembayaran tidak valid.");
+    }
+  }
+}
+
+/**
+ * Persists an already-priced sale atomically to local SQLite.
+ * Pricing is intentionally calculated by the shared domain layer before
+ * calling this function; this layer rechecks arithmetic and authoritative
+ * local catalog, payment, customer-credit, and stock constraints.
+ */
+export async function commitLocalSale(
+  database: SqliteMigrationAdapter,
+  input: LocalSaleCommitInput,
+): Promise<LocalSaleCommitResult> {
+  assertSaleTotals(input);
+
+  return database.transaction(async () => {
+    const existing = await database.query<ExistingSale>(
+      "SELECT id, invoice_number, branch_id FROM sales WHERE tenant_id = ? AND client_tx_id = ?;",
+      [input.tenantId, input.clientTxId],
+    );
+    if (existing[0]) {
+      if (existing[0].branch_id !== input.branchId) {
+        throw new Error("ID transaksi ini sudah digunakan pada cabang lain.");
+      }
+      return { saleId: existing[0].id, invoiceNumber: existing[0].invoice_number, duplicate: true };
+    }
+
+    const branch = await database.query<BranchRow>(
+      "SELECT code FROM branches WHERE tenant_id = ? AND id = ?;",
+      [input.tenantId, input.branchId],
+    );
+    if (!branch[0]) throw new Error("Cabang tidak ditemukan.");
+
+    const variantIds = [...new Set(input.items.map((item) => item.variantId))];
+    const variants = await database.query<VariantRow>(
+      `SELECT pv.id, p.track_stock, p.status, p.deleted_at,
+        bp.is_available
+       FROM product_variants pv
+       JOIN products p ON p.tenant_id = pv.tenant_id AND p.id = pv.product_id
+       LEFT JOIN branch_products bp ON bp.tenant_id = pv.tenant_id
+        AND bp.branch_id = ? AND bp.variant_id = pv.id
+       WHERE pv.tenant_id = ? AND pv.id IN (${variantIds.map(() => "?").join(",")})
+        AND pv.status = 'active' AND pv.deleted_at IS NULL;`,
+      [input.branchId, input.tenantId, ...variantIds],
+    );
+    const variantMap = new Map(variants.map((variant) => [variant.id, variant]));
+    if (variantMap.size !== variantIds.length) throw new Error("Satu atau lebih produk tidak aktif atau tidak ditemukan.");
+
+    const quantities = new Map<string, number>();
+    for (const item of input.items) {
+      quantities.set(item.variantId, (quantities.get(item.variantId) ?? 0) + item.quantityMilli);
+      const variant = variantMap.get(item.variantId)!;
+      if (variant.status !== "active" || variant.deleted_at || variant.is_available === 0) {
+        throw new Error("Produk tidak tersedia pada cabang ini.");
+      }
+    }
+
+    for (const [variantId, quantityMilli] of quantities) {
+      if (variantMap.get(variantId)?.track_stock !== 1) continue;
+      const stock = await database.query<StockRow>(
+        "SELECT quantity_milli FROM stock_balances WHERE tenant_id = ? AND warehouse_id = ? AND variant_id = ?;",
+        [input.tenantId, input.warehouseId, variantId],
+      );
+      if (Number(stock[0]?.quantity_milli ?? 0) < quantityMilli) {
+        throw new Error("Stok tidak mencukupi untuk menyelesaikan penjualan.");
+      }
+    }
+
+    const methods = await database.query<PaymentMethodRow>(
+      `SELECT id, type, is_active FROM payment_methods
+       WHERE tenant_id = ? AND id IN (${input.payments.map(() => "?").join(",")});`,
+      [input.tenantId, ...input.payments.map((payment) => payment.paymentMethodId)],
+    );
+    const methodMap = new Map(methods.map((method) => [method.id, method]));
+    for (const payment of input.payments) {
+      const method = methodMap.get(payment.paymentMethodId);
+      if (!method || method.is_active !== 1 || method.type !== payment.type) {
+        throw new Error("Metode pembayaran tidak aktif atau jenisnya tidak sesuai.");
+      }
+    }
+
+    if (input.customerId) {
+      const customers = await database.query<{
+        id: string;
+        deleted_at: string | null;
+        credit_limit: number | null;
+      }>(
+        "SELECT id, deleted_at, credit_limit FROM customers WHERE tenant_id = ? AND id = ?;",
+        [input.tenantId, input.customerId],
+      );
+      const customer = customers[0];
+      if (!customer || customer.deleted_at) throw new Error("Pelanggan tidak ditemukan atau sudah diarsipkan.");
+      if (input.dueAmount > 0 && customer.credit_limit !== null) {
+        const outstanding = await database.query<{ total: number }>(
+          "SELECT COALESCE(SUM(balance), 0) AS total FROM receivables WHERE tenant_id = ? AND customer_id = ?;",
+          [input.tenantId, input.customerId],
+        );
+        if (Number(outstanding[0]?.total ?? 0) + input.dueAmount > customer.credit_limit) {
+          throw new Error("Batas kredit pelanggan terlampaui.");
+        }
+      }
+    }
+
+    const period = input.createdAt.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(period)) throw new Error("Tanggal transaksi tidak valid.");
+    const sequence = await database.query<SequenceRow>(
+      `INSERT INTO invoice_sequences (tenant_id, branch_id, doc_type, period, last_value)
+       VALUES (?, ?, 'sale', ?, 1)
+       ON CONFLICT(branch_id, doc_type, period)
+       DO UPDATE SET last_value = last_value + 1
+       RETURNING last_value;`,
+      [input.tenantId, input.branchId, period],
+    );
+    const invoiceNumber = `${branch[0].code}-${period.replaceAll("-", "")}-${String(sequence[0]?.last_value).padStart(6, "0")}`;
+
+    await database.query(
+      `INSERT INTO sales (
+        id, tenant_id, client_tx_id, invoice_number, branch_id, warehouse_id,
+        cashier_id, customer_id, cash_session_id, status, payment_status, price_tier,
+        subtotal, item_discount_total, transaction_discount, taxable_amount,
+        tax_rate_bp, tax_inclusive, tax_amount, shipping_fee, grand_total,
+        paid_amount, tendered_amount, change_amount, due_amount, due_date,
+        total_cost, note, source, device_id, client_created_at, needs_review,
+        review_reason, created_at
+      ) VALUES (
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      ) RETURNING id;`,
+      [
+        input.saleId, input.tenantId, input.clientTxId, invoiceNumber, input.branchId,
+        input.warehouseId, input.cashierId, input.customerId ?? null, input.cashSessionId ?? null,
+        input.dueAmount === 0 ? "paid" : input.paidAmount === 0 ? "unpaid" : "partial",
+        input.priceTier, input.subtotal, input.itemDiscountTotal, input.transactionDiscount,
+        input.taxableAmount, input.taxRateBp, input.taxInclusive ? 1 : 0, input.taxAmount,
+        input.shippingFee, input.grandTotal, input.paidAmount, input.tenderedAmount,
+        input.changeAmount, input.dueAmount, input.dueDate ?? null, input.totalCost,
+        input.note ?? null, input.source, input.deviceId ?? null, input.clientCreatedAt ?? null,
+        input.needsReview ? 1 : 0, input.reviewReason ?? null, input.createdAt,
+      ],
+    );
+
+    for (const item of input.items) {
+      await database.query(
+        `INSERT INTO sale_items (
+          id, tenant_id, sale_id, variant_id, product_name, variant_name, sku,
+          quantity_milli, unit_price, price_tier, unit_cost, line_subtotal,
+          discount_amount, line_total
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+        [
+          item.id, input.tenantId, input.saleId, item.variantId, item.productName,
+          item.variantName, item.sku, item.quantityMilli, item.unitPrice,
+          item.priceTier, item.unitCost, item.lineSubtotal, item.discountAmount, item.lineTotal,
+        ],
+      );
+      if (variantMap.get(item.variantId)?.track_stock === 1) {
+        await database.query(
+          `INSERT INTO stock_movements (
+            id, tenant_id, branch_id, warehouse_id, variant_id, movement_type,
+            quantity_milli, unit_cost, reference_type, reference_id, note, created_by, created_at
+          ) VALUES (?, ?, ?, ?, ?, 'sale', ?, ?, 'sale', ?, ?, ?, ?) RETURNING id;`,
+          [
+            `sale-${item.id}`, input.tenantId, input.branchId, input.warehouseId,
+            item.variantId, -item.quantityMilli, item.unitCost, input.saleId,
+            `Penjualan ${invoiceNumber}`, input.cashierId, input.createdAt,
+          ],
+        );
+      }
+    }
+
+    for (const payment of input.payments) {
+      await database.query(
+        `INSERT INTO sale_payments (
+          id, tenant_id, sale_id, payment_method_id, type, amount, tendered, reference, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+        [
+          payment.id, input.tenantId, input.saleId, payment.paymentMethodId,
+          payment.type, payment.amount, payment.tendered, payment.reference ?? null, payment.createdAt,
+        ],
+      );
+    }
+
+    if (input.customerId) {
+      await database.query(
+        "UPDATE customers SET total_spent = total_spent + ?, updated_at = ? WHERE tenant_id = ? AND id = ? RETURNING id;",
+        [input.grandTotal, input.createdAt, input.tenantId, input.customerId],
+      );
+    }
+    if (input.dueAmount > 0 && input.customerId) {
+      await database.query(
+        `INSERT INTO receivables (
+          id, tenant_id, customer_id, sale_id, branch_id, original_amount,
+          due_date, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+        [
+          `ar-${input.saleId}`, input.tenantId, input.customerId, input.saleId,
+          input.branchId, input.dueAmount, input.dueDate ?? null, input.createdAt, input.createdAt,
+        ],
+      );
+    }
+
+    return { saleId: input.saleId, invoiceNumber, duplicate: false };
+  });
+}
