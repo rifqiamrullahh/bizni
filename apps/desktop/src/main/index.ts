@@ -255,10 +255,25 @@ async function registerApplicationIpc(): Promise<void> {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
       });
     },
-    "pos:print-receipt": async () => {
+    "pos:list-printers": async () => {
+      if (!localSession || !mainWindow) throw new Error("Silakan login untuk melihat printer.");
+      const printers = await mainWindow.webContents.getPrintersAsync();
+      return printers.map(printer => ({ name: printer.name, displayName: printer.displayName, isDefault: printer.isDefault }));
+    },
+    "pos:print-receipt": async (raw) => {
       if (!localSession || !mainWindow) throw new Error("Sesi aplikasi tidak tersedia untuk mencetak nota.");
+      const value = inputObject(raw);
+      const paperWidth = value.paperWidth === 58 ? 58 : value.paperWidth === 80 ? 80 : null;
+      if (!paperWidth) throw new Error("Ukuran kertas nota harus 58 atau 80 mm.");
+      const printers = await mainWindow.webContents.getPrintersAsync();
+      const requestedName = typeof value.printerName === "string" ? value.printerName : "";
+      if (requestedName && !printers.some(printer => printer.name === requestedName)) throw new Error("Printer yang dipilih tidak ditemukan. Periksa koneksi printer.");
+      const target = paperWidth === 58 ? 58000 : 80000;
       await new Promise<void>((resolve, reject) => {
-        mainWindow!.webContents.print({ silent: true, printBackground: true }, (success, failureReason) => {
+        mainWindow!.webContents.print({
+          silent: true, printBackground: true, deviceName: requestedName || undefined,
+          pageSize: { width: target, height: 2000000 }, margins: { marginType: "none" },
+        }, (success, failureReason) => {
           if (success) resolve(); else reject(new Error(failureReason || "Printer tidak dapat menerima pekerjaan cetak."));
         });
       });
