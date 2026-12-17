@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld("bizni", {
   getPosPaymentMethods: () => invoke("pos:get-payment-methods"),
   getPosTaxConfig: () => invoke("pos:get-tax-config"),
   checkoutPos: (input: DesktopCommandMap["pos:checkout"]["input"]) => invoke("pos:checkout", input),
+  printReceipt: () => invoke("pos:print-receipt"),
   listProducts: (input: DesktopCommandMap["products:list"]["input"]) => invoke("products:list", input),
   getProduct: (input: DesktopCommandMap["products:get"]["input"]) => invoke("products:get", input),
   getProductOptions: () => invoke("products:get-options"),
