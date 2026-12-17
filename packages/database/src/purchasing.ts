@@ -344,3 +344,204 @@ export async function returnLocalPurchase(
     return { id: input.id, duplicate: false };
   });
 }
+
+
+export interface LocalSupplierRow {
+  id: string; name: string; contactName: string | null; phone: string | null;
+  email: string | null; address: string | null; paymentTermDays: number; note: string | null;
+}
+export interface LocalPurchaseRow {
+  id: string; poNumber: string; supplierId: string; supplierName: string;
+  status: string; orderDate: string; dueDate: string | null; grandTotal: number;
+  paidAmount: number; returnedAmount: number; paymentStatus: string; itemCount: number;
+}
+export interface LocalPurchaseDetail extends LocalPurchaseRow {
+  branchId: string; warehouseId: string; note: string | null;
+  items: Array<{
+    id: string; variantId: string; productName: string; variantName: string;
+    sku: string; unitName: string | null; quantityMilli: number;
+    receivedQuantityMilli: number; unitCost: number; discountAmount: number; lineTotal: number;
+  }>;
+}
+
+export async function listLocalSuppliers(
+  database: SqliteMigrationAdapter,
+  input: { userId: string; tenantId: string },
+): Promise<LocalSupplierRow[]> {
+  await assertLocalAuthorization(database, {
+    userId: input.userId, tenantId: input.tenantId, permission: "purchases.view",
+  });
+  const rows = await database.query<{
+    id: string; name: string; contact_name: string | null; phone: string | null;
+    email: string | null; address: string | null; payment_term_days: number; note: string | null;
+  }>(
+    `SELECT id, name, contact_name, phone, email, address, payment_term_days, note
+     FROM suppliers WHERE tenant_id = ? AND deleted_at IS NULL
+     ORDER BY name COLLATE NOCASE LIMIT 1000;`,
+    [input.tenantId],
+  );
+  return rows.map(row => ({
+    id: row.id, name: row.name, contactName: row.contact_name, phone: row.phone,
+    email: row.email, address: row.address, paymentTermDays: Number(row.payment_term_days), note: row.note,
+  }));
+}
+
+export async function saveLocalSupplier(
+  database: SqliteMigrationAdapter,
+  input: {
+    id: string; tenantId: string; userId: string; name: string;
+    contactName?: string | null; phone?: string | null; email?: string | null;
+    address?: string | null; paymentTermDays: number; note?: string | null; updatedAt: string;
+  },
+): Promise<{ id: string; created: boolean }> {
+  const name = input.name.trim();
+  if (name.length < 1 || name.length > 120) throw new Error("Nama supplier harus 1–120 karakter.");
+  if (!Number.isSafeInteger(input.paymentTermDays) || input.paymentTermDays < 0 || input.paymentTermDays > 365) {
+    throw new Error("Tempo pembayaran harus 0–365 hari.");
+  }
+  for (const [label, value, max] of [
+    ["Nama kontak", input.contactName, 120], ["Nomor telepon", input.phone, 40],
+    ["Email", input.email, 160], ["Alamat", input.address, 500], ["Catatan", input.note, 500],
+  ] as const) {
+    if (value != null && value.length > max) throw new Error(label + " terlalu panjang.");
+  }
+  return database.transaction(async () => {
+    await assertLocalAuthorization(database, {
+      userId: input.userId, tenantId: input.tenantId, permission: "purchases.manage",
+    });
+    if (input.email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(input.email)) {
+      throw new Error("Format email supplier tidak valid.");
+    }
+    if (input.id) {
+      const existing = await database.query<{ id: string }>(
+        "SELECT id FROM suppliers WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL;",
+        [input.tenantId, input.id],
+      );
+      if (!existing[0]) throw new Error("Supplier tidak ditemukan.");
+      await database.query(
+        `UPDATE suppliers SET name = ?, contact_name = ?, phone = ?, email = ?,
+          address = ?, payment_term_days = ?, note = ?, updated_at = ?
+         WHERE tenant_id = ? AND id = ?;`,
+        [name, input.contactName ?? null, input.phone ?? null, input.email ?? null,
+          input.address ?? null, input.paymentTermDays, input.note ?? null,
+          input.updatedAt, input.tenantId, input.id],
+      );
+      return { id: input.id, created: false };
+    }
+    await database.query(
+      `INSERT INTO suppliers (id, tenant_id, name, contact_name, phone, email,
+        address, payment_term_days, note, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+      [input.id, input.tenantId, name, input.contactName ?? null, input.phone ?? null,
+        input.email ?? null, input.address ?? null, input.paymentTermDays,
+        input.note ?? null, input.updatedAt, input.updatedAt],
+    );
+    return { id: input.id, created: true };
+  });
+}
+
+export async function archiveLocalSupplier(
+  database: SqliteMigrationAdapter,
+  input: { userId: string; tenantId: string; supplierId: string; archivedAt: string },
+): Promise<void> {
+  await database.transaction(async () => {
+    await assertLocalAuthorization(database, {
+      userId: input.userId, tenantId: input.tenantId, permission: "purchases.manage",
+    });
+    const result = await database.query<{ id: string }>(
+      `UPDATE suppliers SET deleted_at = ?, updated_at = ?
+       WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL RETURNING id;`,
+      [input.archivedAt, input.archivedAt, input.tenantId, input.supplierId],
+    );
+    if (!result[0]) throw new Error("Supplier tidak ditemukan atau sudah diarsipkan.");
+  });
+}
+
+export async function listLocalPurchases(
+  database: SqliteMigrationAdapter,
+  input: { userId: string; tenantId: string; branchId: string },
+): Promise<LocalPurchaseRow[]> {
+  await assertLocalAuthorization(database, {
+    userId: input.userId, tenantId: input.tenantId,
+    permission: "purchases.view", branchId: input.branchId,
+  });
+  const rows = await database.query<{
+    id: string; po_number: string; supplier_id: string; supplier_name: string;
+    status: string; order_date: string; due_date: string | null; grand_total: number;
+    paid_amount: number; returned_amount: number; payment_status: string; item_count: number;
+  }>(
+    `SELECT p.id, p.po_number, p.supplier_id, s.name AS supplier_name, p.status,
+       p.order_date, p.due_date, p.grand_total, p.paid_amount, p.returned_amount,
+       p.payment_status, COUNT(pi.id) AS item_count
+     FROM purchases p JOIN suppliers s ON s.tenant_id = p.tenant_id AND s.id = p.supplier_id
+     LEFT JOIN purchase_items pi ON pi.tenant_id = p.tenant_id AND pi.purchase_id = p.id
+     WHERE p.tenant_id = ? AND p.branch_id = ?
+     GROUP BY p.id ORDER BY p.created_at DESC LIMIT 500;`,
+    [input.tenantId, input.branchId],
+  );
+  return rows.map(row => ({
+    id: row.id, poNumber: row.po_number, supplierId: row.supplier_id,
+    supplierName: row.supplier_name, status: row.status, orderDate: row.order_date,
+    dueDate: row.due_date, grandTotal: Number(row.grand_total),
+    paidAmount: Number(row.paid_amount), returnedAmount: Number(row.returned_amount),
+    paymentStatus: row.payment_status, itemCount: Number(row.item_count),
+  }));
+}
+
+export async function getLocalPurchase(
+  database: SqliteMigrationAdapter,
+  input: { userId: string; tenantId: string; branchId: string; purchaseId: string },
+): Promise<LocalPurchaseDetail | null> {
+  await assertLocalAuthorization(database, {
+    userId: input.userId, tenantId: input.tenantId,
+    permission: "purchases.view", branchId: input.branchId,
+  });
+  const rows = await database.query<{
+    id: string; po_number: string; supplier_id: string; supplier_name: string;
+    status: string; order_date: string; due_date: string | null; grand_total: number;
+    paid_amount: number; returned_amount: number; payment_status: string;
+    item_count: number; branch_id: string; warehouse_id: string; note: string | null;
+  }>(
+    `SELECT p.id, p.po_number, p.supplier_id, s.name AS supplier_name, p.status,
+       p.order_date, p.due_date, p.grand_total, p.paid_amount, p.returned_amount,
+       p.payment_status, p.branch_id, p.warehouse_id, p.note,
+       COUNT(pi.id) AS item_count
+     FROM purchases p JOIN suppliers s ON s.tenant_id = p.tenant_id AND s.id = p.supplier_id
+     LEFT JOIN purchase_items pi ON pi.tenant_id = p.tenant_id AND pi.purchase_id = p.id
+     WHERE p.tenant_id = ? AND p.branch_id = ? AND p.id = ?
+     GROUP BY p.id LIMIT 1;`,
+    [input.tenantId, input.branchId, input.purchaseId],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  const items = await database.query<{
+    id: string; variant_id: string; product_name: string; variant_name: string;
+    sku: string; unit_name: string | null; quantity_milli: number;
+    received_quantity_milli: number; unit_cost: number; discount_amount: number; line_total: number;
+  }>(
+    `SELECT pi.id, pi.variant_id, p.name AS product_name, pv.name AS variant_name,
+       pv.sku, u.name AS unit_name, pi.quantity_milli, pi.received_quantity_milli,
+       pi.unit_cost, pi.discount_amount, pi.line_total
+     FROM purchase_items pi
+     JOIN product_variants pv ON pv.tenant_id = pi.tenant_id AND pv.id = pi.variant_id
+     JOIN products p ON p.tenant_id = pv.tenant_id AND p.id = pv.product_id
+     LEFT JOIN units u ON u.tenant_id = p.tenant_id AND u.id = p.unit_id
+     WHERE pi.tenant_id = ? AND pi.purchase_id = ? ORDER BY pi.id;`,
+    [input.tenantId, input.purchaseId],
+  );
+  return {
+    id: row.id, poNumber: row.po_number, supplierId: row.supplier_id,
+    supplierName: row.supplier_name, status: row.status, orderDate: row.order_date,
+    dueDate: row.due_date, grandTotal: Number(row.grand_total),
+    paidAmount: Number(row.paid_amount), returnedAmount: Number(row.returned_amount),
+    paymentStatus: row.payment_status, itemCount: Number(row.item_count),
+    branchId: row.branch_id, warehouseId: row.warehouse_id, note: row.note,
+    items: items.map(item => ({
+      id: item.id, variantId: item.variant_id, productName: item.product_name,
+      variantName: item.variant_name, sku: item.sku, unitName: item.unit_name,
+      quantityMilli: Number(item.quantity_milli), receivedQuantityMilli: Number(item.received_quantity_milli),
+      unitCost: Number(item.unit_cost), discountAmount: Number(item.discount_amount),
+      lineTotal: Number(item.line_total),
+    })),
+  };
+}
