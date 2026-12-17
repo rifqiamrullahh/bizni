@@ -17,6 +17,7 @@ import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalPr
 import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
 import { getLocalCashSession, openLocalCashSession, closeLocalCashSession } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
+import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase } from "../../../../packages/database/src/purchasing";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -309,6 +310,142 @@ async function registerApplicationIpc(): Promise<void> {
         deltaMilli: Number(value.deltaMilli), unitCost: Number(value.unitCost),
         reason: requiredText(value.reason, "Alasan", 3, 500),
         clientTxId: requiredText(value.clientTxId, "ID transaksi", 1, 64),
+      });
+    },
+    "suppliers:list": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk melihat supplier.");
+      return listLocalSuppliers(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId });
+    },
+    "suppliers:save": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk menyimpan supplier.");
+      const value = inputObject(raw);
+      const id = value.id == null ? randomUUID() : requiredText(value.id, "ID supplier", 1, 64);
+      const optional = (key: string, label: string, max: number) =>
+        value[key] == null || value[key] === "" ? null : requiredText(value[key], label, 0, max);
+      return saveLocalSupplier(requireDatabase(), {
+        id, tenantId: session.tenantId, userId: session.user.id,
+        name: requiredText(value.name, "Nama supplier", 1, 120),
+        contactName: optional("contactName", "Nama kontak", 120),
+        phone: optional("phone", "Nomor telepon", 40),
+        email: optional("email", "Email", 160),
+        address: optional("address", "Alamat", 500),
+        paymentTermDays: value.paymentTermDays as number,
+        note: optional("note", "Catatan", 500),
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    "suppliers:archive": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk mengarsipkan supplier.");
+      const value = inputObject(raw);
+      await archiveLocalSupplier(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId,
+        supplierId: requiredText(value.supplierId, "ID supplier", 1, 64),
+        archivedAt: new Date().toISOString(),
+      });
+      return { success: true as const };
+    },
+    "purchases:list": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk melihat pembelian.");
+      return listLocalPurchases(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+      });
+    },
+    "purchases:get": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka pembelian.");
+      const value = inputObject(raw);
+      return getLocalPurchase(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId,
+        branchId: session.branchId, purchaseId: requiredText(value.purchaseId, "ID pembelian", 1, 64),
+      });
+    },
+    "purchases:create": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuat pembelian.");
+      const value = inputObject(raw);
+      if (!Array.isArray(value.items) || value.items.length < 1 || value.items.length > 100) {
+        throw new Error("Pembelian harus memiliki 1–100 item.");
+      }
+      const db = requireDatabase();
+      const warehouses = await db.query<{ id: string }>(
+        "SELECT id FROM warehouses WHERE tenant_id = ? AND branch_id = ? AND is_default = 1 AND status = 'active' LIMIT 1;",
+        [session.tenantId, session.branchId],
+      );
+      if (!warehouses[0]) throw new Error("Gudang utama cabang tidak ditemukan.");
+      const items = value.items.map((entry) => {
+        const item = inputObject(entry);
+        if (!Number.isSafeInteger(item.quantityMilli) || Number(item.quantityMilli) <= 0 ||
+            !Number.isSafeInteger(item.unitCost) || Number(item.unitCost) < 0) {
+          throw new Error("Kuantitas dan harga modal item pembelian tidak valid.");
+        }
+        return {
+          id: randomUUID(),
+          variantId: requiredText(item.variantId, "ID varian", 1, 64),
+          quantityMilli: Number(item.quantityMilli),
+          unitCost: Number(item.unitCost),
+          discountAmount: 0,
+          lineTotal: Number((BigInt(Number(item.unitCost)) * BigInt(Number(item.quantityMilli)) + 500n) / 1000n),
+        };
+      });
+      const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
+      const discountAmount = value.discountAmount ?? 0;
+      const additionalCost = value.additionalCost ?? 0;
+      const taxAmount = value.taxAmount ?? 0;
+      for (const [label, amount] of [["Diskon", discountAmount], ["Biaya tambahan", additionalCost], ["Pajak", taxAmount]] as const) {
+        if (!Number.isSafeInteger(amount) || Number(amount) < 0 || Number(amount) > 1_000_000_000_000) {
+          throw new Error(label + " harus berupa Rupiah bulat nonnegatif.");
+        }
+      }
+      const grandTotal = subtotal - Number(discountAmount) + Number(additionalCost) + Number(taxAmount);
+      if (!Number.isSafeInteger(subtotal) || !Number.isSafeInteger(grandTotal) || grandTotal < 0) {
+        throw new Error("Total pembelian melebihi batas yang didukung.");
+      }
+      const now = new Date();
+      const timestamp = now.toISOString();
+      const poNumber = "PO-" + timestamp.replace(/[-:TZ.]/g, "").slice(0, 14) + "-" + randomUUID().slice(0, 4).toUpperCase();
+      return createLocalPurchaseOrder(db, {
+        id: randomUUID(), tenantId: session.tenantId,
+        supplierId: requiredText(value.supplierId, "Supplier", 1, 64),
+        branchId: session.branchId, warehouseId: warehouses[0].id,
+        clientTxId: randomUUID(), poNumber, orderDate: timestamp.slice(0, 10),
+        dueDate: value.dueDate == null || value.dueDate === "" ? null : requiredText(value.dueDate, "Tanggal jatuh tempo", 10, 10),
+        createdAt: timestamp, createdBy: session.user.id,
+        note: value.note == null ? null : requiredText(value.note, "Catatan", 0, 500),
+        subtotal, discountAmount: Number(discountAmount),
+        additionalCost: Number(additionalCost), taxAmount: Number(taxAmount),
+        grandTotal, items,
+      });
+    },
+    "purchases:receive": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk menerima barang.");
+      const value = inputObject(raw);
+      if (!Array.isArray(value.items) || value.items.length < 1 || value.items.length > 100) {
+        throw new Error("Penerimaan harus memiliki 1–100 item.");
+      }
+      const purchaseId = requiredText(value.purchaseId, "ID pembelian", 1, 64);
+      const items = value.items.map((entry) => {
+        const item = inputObject(entry);
+        if (!Number.isSafeInteger(item.quantityMilli) || Number(item.quantityMilli) <= 0 ||
+            !Number.isSafeInteger(item.unitCost) || Number(item.unitCost) < 0) {
+          throw new Error("Kuantitas penerimaan dan harga modal tidak valid.");
+        }
+        return {
+          id: randomUUID(),
+          purchaseItemId: requiredText(item.purchaseItemId, "ID item pembelian", 1, 64),
+          quantityMilli: Number(item.quantityMilli), unitCost: Number(item.unitCost),
+        };
+      });
+      return receiveLocalPurchase(requireDatabase(), {
+        id: randomUUID(), tenantId: session.tenantId, purchaseId,
+        clientTxId: randomUUID(), receivedAt: new Date().toISOString(),
+        receivedBy: session.user.id,
+        note: value.note == null ? null : requiredText(value.note, "Catatan", 0, 500),
+        items,
       });
     },
     "setup:create": async (raw) => {
