@@ -48,10 +48,10 @@ describe("local cash-session workflows", () => {
     })).toEqual({id:"cm1",duplicate:true});
 
     expect(await closeLocalCashSession(database!, {
-      tenantId:"t1",cashSessionId:"cs1",closedAt:ts,closedBy:"u1",countedCash:105000,closedBy:"u1",
+      tenantId:"t1",cashSessionId:"cs1",closedAt:ts,closedBy:"u1",countedCash:105000,
     })).toEqual({id:"cs1",expectedCash:105000,duplicate:false});
     expect(await closeLocalCashSession(database!, {
-      tenantId:"t1",cashSessionId:"cs1",closedAt:ts,countedCash:105000,
+      tenantId:"t1",cashSessionId:"cs1",closedAt:ts,closedBy:"u1",countedCash:105000,
     })).toEqual({id:"cs1",expectedCash:105000,duplicate:true});
     await expect(recordLocalCashMovement(database!, {
       id:"cm3",tenantId:"t1",cashSessionId:"cs1",type:"cash_in",amount:1000,
