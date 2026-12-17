@@ -360,7 +360,7 @@ export interface LocalPurchaseDetail extends LocalPurchaseRow {
   items: Array<{
     id: string; variantId: string; productName: string; variantName: string;
     sku: string; unitName: string | null; quantityMilli: number;
-    receivedQuantityMilli: number; unitCost: number; discountAmount: number; lineTotal: number;
+    receivedQuantityMilli: number; returnedQuantityMilli: number; unitCost: number; discountAmount: number; lineTotal: number;
   }>;
 }
 
@@ -516,10 +516,13 @@ export async function getLocalPurchase(
   const items = await database.query<{
     id: string; variant_id: string; product_name: string; variant_name: string;
     sku: string; unit_name: string | null; quantity_milli: number;
-    received_quantity_milli: number; unit_cost: number; discount_amount: number; line_total: number;
+    received_quantity_milli: number; returned_quantity_milli: number; unit_cost: number; discount_amount: number; line_total: number;
   }>(
     `SELECT pi.id, pi.variant_id, p.name AS product_name, pv.name AS variant_name,
        pv.sku, u.name AS unit_name, pi.quantity_milli, pi.received_quantity_milli,
+       COALESCE((SELECT SUM(pri.quantity_milli) FROM purchase_return_items pri
+         JOIN purchase_returns pr ON pr.tenant_id = pri.tenant_id AND pr.id = pri.purchase_return_id
+         WHERE pri.tenant_id = pi.tenant_id AND pri.purchase_item_id = pi.id), 0) AS returned_quantity_milli,
        pi.unit_cost, pi.discount_amount, pi.line_total
      FROM purchase_items pi
      JOIN product_variants pv ON pv.tenant_id = pi.tenant_id AND pv.id = pi.variant_id
@@ -539,7 +542,7 @@ export async function getLocalPurchase(
       id: item.id, variantId: item.variant_id, productName: item.product_name,
       variantName: item.variant_name, sku: item.sku, unitName: item.unit_name,
       quantityMilli: Number(item.quantity_milli), receivedQuantityMilli: Number(item.received_quantity_milli),
-      unitCost: Number(item.unit_cost), discountAmount: Number(item.discount_amount),
+      returnedQuantityMilli: Number(item.returned_quantity_milli), unitCost: Number(item.unit_cost), discountAmount: Number(item.discount_amount),
       lineTotal: Number(item.line_total),
     })),
   };
