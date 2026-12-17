@@ -54,10 +54,7 @@ export function registerDesktopIpc(
       if (!isTrustedSender(event.sender)) {
         throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
       }
-      if (input !== undefined) {
-        throw new Error("Permintaan IPC ditolak: payload tidak diizinkan.");
-      }
-      return handlers[channel](undefined, event);
+      return handlers[channel](input as never, event);
     });
   }
 
