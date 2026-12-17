@@ -24,8 +24,10 @@ async function derive(password: string, salt: Uint8Array, iterations: number): P
     false,
     ["deriveBits"],
   );
+  // Copy to an ArrayBuffer-backed view for strict TypeScript BufferSource types.
+  const saltBuffer = new Uint8Array(salt).buffer;
   const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+    { name: "PBKDF2", hash: "SHA-256", salt: saltBuffer, iterations },
     material,
     KEY_LENGTH_BITS,
   );
