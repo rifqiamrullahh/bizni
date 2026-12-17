@@ -3268,84 +3268,6 @@ export type Database = {
           },
         ]
       }
-      tenant_invitations: {
-        Row: {
-          accepted_at: string | null
-          accepted_by: string | null
-          all_branches: boolean
-          branch_ids: string[]
-          created_at: string
-          email: string
-          expires_at: string
-          id: string
-          invited_by: string
-          revoked_at: string | null
-          role_id: string
-          tenant_id: string
-          token_hash: string
-        }
-        ComputedFields: never
-        Insert: {
-          accepted_at?: string | null
-          accepted_by?: string | null
-          all_branches?: boolean
-          branch_ids?: string[]
-          created_at?: string
-          email: string
-          expires_at?: string
-          id?: string
-          invited_by: string
-          revoked_at?: string | null
-          role_id: string
-          tenant_id: string
-          token_hash: string
-        }
-        Update: {
-          accepted_at?: string | null
-          accepted_by?: string | null
-          all_branches?: boolean
-          branch_ids?: string[]
-          created_at?: string
-          email?: string
-          expires_at?: string
-          id?: string
-          invited_by?: string
-          revoked_at?: string | null
-          role_id?: string
-          tenant_id?: string
-          token_hash?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "tenant_invitations_accepted_by_fkey"
-            columns: ["accepted_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "tenant_invitations_invited_by_fkey"
-            columns: ["invited_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "tenant_invitations_tenant_id_fkey"
-            columns: ["tenant_id"]
-            isOneToOne: false
-            referencedRelation: "tenants"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "tenant_invitations_tenant_id_role_id_fkey"
-            columns: ["tenant_id", "role_id"]
-            isOneToOne: false
-            referencedRelation: "roles"
-            referencedColumns: ["tenant_id", "id"]
-          },
-        ]
-      }
       tenant_user_branches: {
         Row: {
           branch_id: string
@@ -3644,7 +3566,6 @@ export type Database = {
         Args: { p_auth_user_id: string; p_email: string; p_pin: string; p_username: string }
         Returns: undefined
       }
-      accept_invitation: { Args: { p_token: string }; Returns: string }
       adjust_stock: {
         Args: {
           p_actor: string
