@@ -21,7 +21,7 @@ export interface PurchaseOrderInput {
   orderDate: string;
   dueDate?: string | null;
   createdAt: string;
-  createdBy?: string | null;
+  createdBy: string;
   note?: string | null;
   subtotal: number;
   discountAmount: number;
@@ -146,7 +146,7 @@ export async function createLocalPurchaseOrder(
 
   return database.transaction(async () => {
     await assertLocalAuthorization(database, {
-      userId: input.createdBy ?? "", tenantId: input.tenantId,
+      userId: input.createdBy, tenantId: input.tenantId,
       permission: "purchases.manage", branchId: input.branchId,
     });
     const existing = await database.query<{ id: string }>(
@@ -172,7 +172,7 @@ export async function createLocalPurchaseOrder(
         input.id, input.tenantId, input.supplierId, input.branchId, input.warehouseId,
         input.clientTxId, input.poNumber, input.orderDate, input.dueDate ?? null,
         input.subtotal, input.discountAmount, input.additionalCost, input.taxAmount,
-        input.grandTotal, input.note ?? null, input.createdBy ?? null, input.createdAt, input.createdAt,
+        input.grandTotal, input.note ?? null, input.createdBy, input.createdAt, input.createdAt,
       ],
     );
 
