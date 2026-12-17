@@ -43,7 +43,7 @@ Production and SaaS staging: untouched
 - [x] Add tests for partial/full receiving, stock effects, supplier payments, over-receipt, over-return, and immutable ledgers.
 - [x] Add migration `0006_receivables_loyalty.sql` for customer receivables, payment ledger, reminders, loyalty rules, point ledger, and redemptions.
 - [x] Add Node/Electron main-process SQLite adapter with real transaction boundaries.
-- [x] Add ordered migration-file loader and full six-migration integration test.
+- [x] Add ordered migration-file loader and full eight-migration integration test.
 - [x] Add atomic local sale commit workflow with idempotency, invoice sequence, stock/payment ledgers, customer credit checks, and receivable creation.
 - [x] Add local sale workflow tests for idempotency, stock decrement, credit receivables, and rollback.
 - [x] Add atomic local purchasing services for purchase orders, staged receiving, supplier payments, and purchase returns.
@@ -57,14 +57,16 @@ Production and SaaS staging: untouched
 - [x] Enforce permissions across local sales, purchasing, returns/voids, receivables, loyalty, and cash workflows.
 - [x] Record cash-method sale refunds as append-only cash-out movements in the matching open branch cash session; reject missing, closed, or cross-branch sessions.
 - [x] Accrue loyalty points automatically for customer sales when the tenant loyalty rule is active; calculate whole points from the sale grand total and configured spend-per-point threshold.
-- [x] Reverse the still-available points from a voided sale in the append-only loyalty ledger; add a unique sale-event index to prevent duplicate earn/reverse entries.
+- [x] Reverse the still-available points from a voided sale in the append-only loyalty ledger.
+- [x] Adjust earned loyalty points proportionally across multiple partial returns, with one immutable reversal event per return and a final full-return reconciliation.
+- [x] Prevent cumulative return refunds from exceeding the original sale total; keep void reversals idempotent and separate from return reversals.
 - [x] Require a creator identity for purchase orders and check authorization before idempotent purchase retries.
 - [x] Require dedicated `sales.discount` and `sales.credit` permissions when a sale applies discounts or creates a receivable.
 - [x] Add authorization tests for disabled accounts/memberships/tenants, role permissions, branch access, discounts, and credit sales.
 
 ### Validation
 
-CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 initially exposed two test assertion mismatches (the immutable triggers returned a more specific message); the error text was corrected. Migrations 0005–0006 and their tests are committed. CI run `50022390617` passed after the loyalty assertion correction. The Node adapter and full migration chain passed CI run `50023089810`. The local sale workflow, all six migrations, generated DB types, and production build passed CI run `50023202309`. Local purchasing services and tests passed in CI run `50024000939` on commit `e5f79d4`. Settlement services and tests were added and validated in run `50029522134` on commit `d883b35`. First-run setup, password hashing/authentication, and cash-session workflows were added afterward. Earlier typecheck runs exposed a strict `BufferSource` type mismatch in the PBKDF2 salt; this has been corrected by copying the salt to an `ArrayBuffer`. The authorization guard is enforced across local business write workflows. Purchase retry branch-scope regression coverage, required purchase creator identity, and cash-refund-to-cash-ledger settlement have been added; CI runs `50040829828`, `50040836647`, and `50040845313` passed. Automatic loyalty accrual and void reversal have now been added with dedicated tests; CI for these latest commits is still running. Earned points use the sale grand total and are only granted when the customer has an active tenant loyalty rule. A void reverses up to the customer's currently available balance; points already redeemed or expired are not driven into a negative balance. Partial-return loyalty adjustment remains pending. Earlier authorization and dedicated sales discount/credit permission runs passed.
+CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 initially exposed two test assertion mismatches (the immutable triggers returned a more specific message); the error text was corrected. Migrations 0005–0006 and their tests are committed. CI run `50022390617` passed after the loyalty assertion correction. The Node adapter and full migration chain passed CI run `50023089810`. The local sale workflow, all six migrations, generated DB types, and production build passed CI run `50023202309`. Local purchasing services and tests passed in CI run `50024000939` on commit `e5f79d4`. Settlement services and tests were added and validated in run `50029522134` on commit `d883b35`. First-run setup, password hashing/authentication, and cash-session workflows were added afterward. Earlier typecheck runs exposed a strict `BufferSource` type mismatch in the PBKDF2 salt; this has been corrected by copying the salt to an `ArrayBuffer`. The authorization guard is enforced across local business write workflows. Purchase retry branch-scope regression coverage, required purchase creator identity, and cash-refund-to-cash-ledger settlement have been added; CI runs `50040829828`, `50040836647`, and `50040845313` passed. Automatic loyalty accrual, void reversal, and proportional partial-return adjustment have been implemented with dedicated tests. Earned points use the sale grand total and are only granted when the customer has an active tenant loyalty rule. A void reverses up to the customer's currently available balance; points already redeemed or expired are not driven into a negative balance. Partial returns calculate a cumulative proportional reversal from total refunds against the sale grand total; each return gets its own append-only ledger event, and a full refund reconciles the full earned amount subject to the available balance. The new migration also blocks cumulative refunds above the original sale total. CI for the latest migration 0008 changes is pending. Earlier authorization and dedicated sales discount/credit permission runs passed.
 
 ## Current commit scope
 
@@ -73,7 +75,7 @@ The work adds a separate domain package, six local SQLite migrations, a Node/Ele
 ## Next milestones
 
 1. Verify CI for local authorization enforcement and the latest sales discount/credit permission tests.
-2. Complete partial-return loyalty adjustment and connect shared pricing and permission domain modules to local application services.
+2. Connect shared pricing and permission domain modules to local application services.
 3. Add the Windows local service and Electron shell, then package SQL migrations as app resources.
 4. Add the Android SQLite adapter and Capacitor shell.
 5. Implement Windows-hosted LAN API, Android client outbox, idempotency, and reconciliation.
