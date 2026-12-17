@@ -65,3 +65,18 @@ describe("registerDesktopIpc", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 });
+
+  it("rejects unexpected payloads on no-argument POS and cash commands", async () => {
+    const { listeners } = createIpcHarness();
+    const handler = vi.fn(() => null);
+    registerDesktopIpc({handle: (channel, listener) => { listeners.set(channel, listener); }, removeHandler: () => {}}, {
+      "cash:get-session": handler,
+      "pos:get-payment-methods": handler,
+      "pos:get-tax-config": handler,
+    } as never, () => true);
+    for (const channel of ["cash:get-session", "pos:get-payment-methods", "pos:get-tax-config"] as const) {
+      await expect(listeners.get(channel)!({sender:"bizni-window"}, {sql:"SELECT 1"}))
+        .rejects.toThrow(/payload tidak diizinkan/);
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });

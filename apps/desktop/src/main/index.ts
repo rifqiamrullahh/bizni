@@ -15,6 +15,7 @@ import { isBizniInitialized, setupLocalBusiness } from "../../../../packages/dat
 import { assertLocalAuthorization } from "../../../../packages/database/src/authorization";
 import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalProduct, archiveLocalProduct, type LocalProductInput } from "../../../../packages/database/src/products";
 import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
+import { getLocalCashSession, openLocalCashSession, closeLocalCashSession } from "../../../../packages/database/src/cash";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -149,6 +150,41 @@ async function registerApplicationIpc(): Promise<void> {
         })),
       };
     },
+    "cash:get-session": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka kasir.");
+      return getLocalCashSession(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+      });
+    },
+    "cash:open-session": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka sesi kas.");
+      const value = inputObject(raw);
+      if (!Number.isSafeInteger(value.openingCash) || Number(value.openingCash) < 0 || Number(value.openingCash) > 1_000_000_000_000) {
+        throw new Error("Modal awal harus berupa Rupiah bulat nonnegatif.");
+      }
+      const note = value.note == null ? null : requiredText(value.note, "Catatan", 0, 500);
+      return openLocalCashSession(requireDatabase(), {
+        id: randomUUID(), tenantId: session.tenantId, branchId: session.branchId,
+        cashierId: session.user.id, openedAt: new Date().toISOString(),
+        openingCash: Number(value.openingCash), note,
+      });
+    },
+    "cash:close-session": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk menutup sesi kas.");
+      const value = inputObject(raw);
+      const cashSessionId = requiredText(value.cashSessionId, "ID sesi kas", 1, 64);
+      if (!Number.isSafeInteger(value.countedCash) || Number(value.countedCash) < 0 || Number(value.countedCash) > 1_000_000_000_000) {
+        throw new Error("Uang fisik harus berupa Rupiah bulat nonnegatif.");
+      }
+      const note = value.note == null ? null : requiredText(value.note, "Catatan", 0, 500);
+      return closeLocalCashSession(requireDatabase(), {
+        tenantId: session.tenantId, cashSessionId, closedAt: new Date().toISOString(),
+        closedBy: session.user.id, countedCash: Number(value.countedCash), note,
+      });
+    },
     "pos:get-catalog": async (raw) => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk membuka kasir.");
@@ -191,7 +227,8 @@ async function registerApplicationIpc(): Promise<void> {
       const note = value.note == null ? null : requiredText(value.note, "Catatan", 0, 500);
       return checkoutLocalSale(requireDatabase(), {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
-        lines, paymentMethodId, tendered: Number(value.tendered), note,
+        lines, paymentMethodId, cashSessionId: requiredText(value.cashSessionId, "ID sesi kas", 1, 64),
+        tendered: Number(value.tendered), note,
       });
     },
     "products:list": async (raw) => {

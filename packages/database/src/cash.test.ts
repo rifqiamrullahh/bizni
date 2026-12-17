@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applyMigrations } from "./migrations";
 import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
-import { closeLocalCashSession, openLocalCashSession, recordLocalCashMovement } from "./cash";
+import { closeLocalCashSession, getLocalCashSession, openLocalCashSession, recordLocalCashMovement } from "./cash";
 
 describe("local cash-session workflows", () => {
   let database: NodeSqliteAdapter | undefined;
@@ -28,6 +28,9 @@ describe("local cash-session workflows", () => {
       id:"cs1",tenantId:"t1",branchId:"b1",cashierId:"u1",openedAt:ts,openingCash:100000,
     });
     expect(opened).toEqual({id:"cs1",duplicate:false});
+    await expect(getLocalCashSession(database!, {userId:"u1",tenantId:"t1",branchId:"b1"})).resolves.toEqual({
+      id:"cs1", openingCash:100000, openedAt:ts,
+    });
     expect(await openLocalCashSession(database!, {
       id:"cs1",tenantId:"t1",branchId:"b1",cashierId:"u1",openedAt:ts,openingCash:100000,
     })).toEqual({id:"cs1",duplicate:true});
@@ -48,6 +51,7 @@ describe("local cash-session workflows", () => {
     expect(await closeLocalCashSession(database!, {
       tenantId:"t1",cashSessionId:"cs1",closedAt:ts,closedBy:"u1",countedCash:105000,
     })).toEqual({id:"cs1",expectedCash:105000,duplicate:false});
+    await expect(getLocalCashSession(database!, {userId:"u1",tenantId:"t1",branchId:"b1"})).resolves.toBeNull();
     expect(await closeLocalCashSession(database!, {
       tenantId:"t1",cashSessionId:"cs1",closedAt:ts,closedBy:"u1",countedCash:105000,
     })).toEqual({id:"cs1",expectedCash:105000,duplicate:true});

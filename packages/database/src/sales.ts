@@ -240,6 +240,15 @@ export async function commitLocalSale(
       return { saleId: existing[0].id, invoiceNumber: existing[0].invoice_number, duplicate: true };
     }
 
+    if (input.cashSessionId) {
+      const cashSessions = await database.query<{ id: string }>(
+        `SELECT id FROM cash_sessions
+         WHERE tenant_id = ? AND id = ? AND branch_id = ? AND cashier_id = ? AND closed_at IS NULL;`,
+        [input.tenantId, input.cashSessionId, input.branchId, input.cashierId],
+      );
+      if (!cashSessions[0]) throw new Error("Sesi kas tidak ditemukan atau sudah ditutup.");
+    }
+
     const branch = await database.query<BranchRow>(
       "SELECT code FROM branches WHERE tenant_id = ? AND id = ?;",
       [input.tenantId, input.branchId],

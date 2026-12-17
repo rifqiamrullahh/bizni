@@ -192,6 +192,14 @@ export async function checkoutLocalSale(
     } },
   );
   if (totals.grandTotal <= 0) throw new Error("Total transaksi harus lebih dari Rp0.");
+  if (typeof input.cashSessionId !== "string" || input.cashSessionId.length < 1 || input.cashSessionId.length > 64) {
+    throw new Error("Sesi kas belum dibuka.");
+  }
+  const openSessions = await database.query<{ id: string }>(
+    "SELECT id FROM cash_sessions WHERE tenant_id = ? AND id = ? AND branch_id = ? AND cashier_id = ? AND closed_at IS NULL;",
+    [input.tenantId, input.cashSessionId, input.branchId, input.userId],
+  );
+  if (!openSessions[0]) throw new Error("Sesi kas tidak ditemukan atau sudah ditutup. Buka sesi kas baru.");
   if (typeof input.paymentMethodId !== "string" || input.paymentMethodId.length < 1 || input.paymentMethodId.length > 64) {
     throw new Error("Metode pembayaran tidak valid.");
   }
@@ -222,7 +230,7 @@ export async function checkoutLocalSale(
     tenantId: input.tenantId, saleId, clientTxId: randomUUID(),
     branchId: input.branchId,
     warehouseId: warehouseRows[0].id,
-    cashierId: input.userId, cashSessionId: null, createdAt: now,
+    cashierId: input.userId, cashSessionId: input.cashSessionId, createdAt: now,
     source: "offline", priceTier: totals.priceTier,
     subtotal: totals.subtotal, itemDiscountTotal: totals.itemDiscountTotal,
     transactionDiscount: totals.transactionDiscount, taxableAmount: totals.taxableAmount,

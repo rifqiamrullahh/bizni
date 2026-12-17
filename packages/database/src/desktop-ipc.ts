@@ -1,5 +1,6 @@
 import type { LocalProductInput, LocalProductListRow, LocalProductOptions } from "./products";
 import type { LocalPosCatalogRow, LocalPosPaymentMethod, LocalPosCheckoutResult } from "./pos";
+import type { LocalCashSessionSummary, CashSessionResult } from "./cash";
 
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
@@ -17,6 +18,9 @@ export interface DesktopCommandMap {
       recentSales: Array<{ invoiceNumber: string; grandTotal: number; createdAt: string; status: string }>;
     };
   };
+  "cash:get-session": { input: undefined; output: LocalCashSessionSummary | null };
+  "cash:open-session": { input: { openingCash: number; note?: string | null }; output: CashSessionResult };
+  "cash:close-session": { input: { cashSessionId: string; countedCash: number; note?: string | null }; output: CashSessionResult };
   "pos:get-catalog": { input: { search?: string }; output: LocalPosCatalogRow[] };
   "pos:get-payment-methods": { input: undefined; output: LocalPosPaymentMethod[] };
   "pos:get-tax-config": { input: undefined; output: { enabled: boolean; rateBp: number; inclusive: boolean } };
@@ -72,7 +76,8 @@ export function registerDesktopIpc(
       if (!isTrustedSender(event.sender)) throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
       if ((channel === "app:get-version" || channel === "database:get-status" ||
            channel === "setup:get-status" || channel === "dashboard:get-summary" ||
-           channel === "products:get-options" || channel === "auth:logout" ||
+           channel === "products:get-options" || channel === "cash:get-session" ||
+           channel === "pos:get-payment-methods" || channel === "pos:get-tax-config" || channel === "auth:logout" ||
            channel === "auth:get-session") && input !== undefined) {
         throw new Error("Permintaan IPC ditolak: payload tidak diizinkan.");
       }

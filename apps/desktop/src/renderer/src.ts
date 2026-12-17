@@ -18,6 +18,7 @@ interface PosCatalogRow {
   minStockMilli: number; trackStock: boolean; allowDecimal: boolean; available: boolean;
 }
 interface PosTaxConfig { enabled: boolean; rateBp: number; inclusive: boolean }
+interface PosCashSession { id: string; openingCash: number; openedAt: string }
 interface PosPaymentMethod { id: string; name: string; type: "cash" | "transfer" | "qris" | "ewallet" | "card" }
 interface PosCheckoutResult { saleId: string; invoiceNumber: string; grandTotal: number; paidAmount: number; changeAmount: number; duplicate: boolean }
 interface ProductVariant {
@@ -53,10 +54,13 @@ declare global {
       getDatabaseStatus(): Promise<BizniDatabaseStatus>;
       getSetupStatus(): Promise<{ initialized: boolean }>;
       getDashboardSummary(): Promise<BizniDashboardSummary>;
+      getCashSession(): Promise<PosCashSession | null>;
+      openCashSession(input: { openingCash: number; note?: string | null }): Promise<{ id: string; duplicate: boolean }>;
+      closeCashSession(input: { cashSessionId: string; countedCash: number; note?: string | null }): Promise<{ id: string; expectedCash?: number; duplicate: boolean }>;
       getPosCatalog(input: { search?: string }): Promise<PosCatalogRow[]>;
       getPosPaymentMethods(): Promise<PosPaymentMethod[]>;
       getPosTaxConfig(): Promise<PosTaxConfig>;
-      checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; tendered: number; note?: string | null }): Promise<PosCheckoutResult>;
+      checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null }): Promise<PosCheckoutResult>;
       listProducts(input: { search?: string; status?: "active" | "inactive" | "all" }): Promise<ProductRow[]>;
       getProduct(input: { productId: string }): Promise<ProductRow | null>;
       getProductOptions(): Promise<ProductOptions>;
@@ -327,6 +331,46 @@ async function renderProductForm(session: Extract<BizniSession, { authenticated:
 
 async function renderPos(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
   if (!appRoot) return;
+  let cashSession: PosCashSession | null;
+  try {
+    cashSession = await window.bizni.getCashSession();
+  } catch (error) {
+    appRoot.innerHTML = `<p class="message error">${escapeHtml(error instanceof Error ? error.message : "Tidak dapat memeriksa sesi kas.")}</p><button id="cash-back" class="secondary" type="button">Dashboard</button>`;
+    document.querySelector<HTMLButtonElement>("#cash-back")?.addEventListener("click", () => void renderHome(session));
+    return;
+  }
+  if (!cashSession) {
+    appRoot.innerHTML = `
+      <p class="eyebrow">KASIR</p><h1>Buka sesi kas</h1>
+      <p class="description">Masukkan modal awal sebelum mulai mencatat transaksi.</p>
+      <form id="cash-open-form" class="panel">
+        <label>Modal awal (Rp)<input name="openingCash" type="number" min="0" max="1000000000000" step="1" value="0" required /></label>
+        <label>Catatan (opsional)<input name="note" maxlength="500" /></label>
+        <p id="cash-message" class="message" role="alert"></p>
+        <div class="form-actions"><button id="cash-back" class="secondary" type="button">Dashboard</button><button type="submit">Buka sesi kas</button></div>
+      </form>`;
+    document.querySelector<HTMLButtonElement>("#cash-back")?.addEventListener("click", () => void renderHome(session));
+    document.querySelector<HTMLFormElement>("#cash-open-form")?.addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget as HTMLFormElement;
+      const data = new FormData(form);
+      const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (submit) { submit.disabled = true; submit.textContent = "Membuka sesi…"; }
+      try {
+        const openingCash = Number(data.get("openingCash"));
+        if (!Number.isSafeInteger(openingCash) || openingCash < 0 || openingCash > 1_000_000_000_000) {
+          throw new Error("Modal awal harus berupa Rupiah bulat nonnegatif.");
+        }
+        await window.bizni.openCashSession({openingCash, note:String(data.get("note") ?? "") || null});
+        await renderPos(session);
+      } catch(error) {
+        const message = document.getElementById("cash-message");
+        if (message) message.textContent = error instanceof Error ? error.message : "Sesi kas gagal dibuka.";
+        if (submit) { submit.disabled = false; submit.textContent = "Buka sesi kas"; }
+      }
+    });
+    return;
+  }
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">POINT OF SALE</p><h1>Kasir</h1><p class="description">Transaksi dihitung dari harga dan stok pada database lokal.</p></div>
       <div class="heading-actions"><button id="pos-back" class="secondary" type="button">Dashboard</button></div></div>
@@ -336,7 +380,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         <div id="pos-items" class="pos-items"><p class="muted">Memuat katalog…</p></div>
       </section>
       <aside class="pos-checkout panel">
-        <div class="section-heading"><div><p class="eyebrow">TRANSAKSI BARU</p><h2>Keranjang</h2></div><button id="pos-clear" class="secondary small" type="button">Kosongkan</button></div>
+        <div class="section-heading"><div><p class="eyebrow">TRANSAKSI BARU</p><h2>Keranjang</h2><p class="muted">Sesi kas dibuka · modal ${moneyFormat(cashSession.openingCash)}</p></div><div class="row-actions"><button id="pos-close-cash" class="secondary small" type="button">Tutup kas</button><button id="pos-clear" class="secondary small" type="button">Kosongkan</button></div></div>
         <div id="pos-cart" class="pos-cart"><p class="muted">Belum ada barang.</p></div>
         <div class="pos-total"><span>Subtotal</span><strong id="pos-subtotal">Rp0</strong></div>
         <div class="pos-total grand"><span>Total sementara</span><strong id="pos-total">Rp0</strong></div>
@@ -452,6 +496,26 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     catch(error) { if(itemsElement) itemsElement.textContent = error instanceof Error ? error.message : "Katalog gagal dimuat."; }
   });
   document.querySelector<HTMLButtonElement>("#pos-clear")?.addEventListener("click", () => { cart.clear(); renderCart(); renderTotals(); });
+  document.querySelector<HTMLButtonElement>("#pos-close-cash")?.addEventListener("click", async () => {
+    if (cart.size > 0) {
+      if (message) message.textContent = "Kosongkan keranjang sebelum menutup sesi kas.";
+      return;
+    }
+    const enteredCash = window.prompt("Masukkan jumlah uang tunai fisik saat ini (Rp):", "0");
+    if (enteredCash === null) return;
+    const countedCash = Number(enteredCash);
+    if (!Number.isSafeInteger(countedCash) || countedCash < 0 || countedCash > 1_000_000_000_000) return;
+    const confirmed = window.confirm("Tutup sesi kas sekarang? Transaksi baru akan memerlukan sesi kas baru.");
+    if (!confirmed) return;
+    try {
+      const result = await window.bizni.closeCashSession({cashSessionId:cashSession.id,countedCash});
+      window.alert("Sesi kas ditutup. Kas yang seharusnya: " + moneyFormat(result.expectedCash ?? 0) +
+        ". Selisih: " + moneyFormat(countedCash - (result.expectedCash ?? 0)) + ".");
+      await renderPos(session);
+    } catch(error) {
+      if (message) { message.className = "message error"; message.textContent = error instanceof Error ? error.message : "Gagal menutup kas."; }
+    }
+  });
   paymentSelect?.addEventListener("change", renderTotals);
   tenderedInput?.addEventListener("input", () => {
     if (checkoutButton) checkoutButton.disabled = cart.size === 0 || paymentMethods.length === 0;
@@ -466,6 +530,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         lines: [...cart.values()].map(line => ({variantId:line.item.variantId,quantityMilli:line.quantityMilli})),
         paymentMethodId: method.id,
         tendered: method.type === "cash" ? Number(tenderedInput?.value ?? 0) : quoteTotal,
+        cashSessionId: cashSession.id,
         note: document.querySelector<HTMLInputElement>("#pos-note")?.value || null,
       });
       cart.clear(); renderCart(); renderTotals();

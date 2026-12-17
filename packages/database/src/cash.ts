@@ -200,3 +200,26 @@ export async function closeLocalCashSession(
     return { id: session.id, expectedCash, duplicate: false };
   });
 }
+
+export interface LocalCashSessionSummary {
+  id: string;
+  openingCash: number;
+  openedAt: string;
+}
+export async function getLocalCashSession(
+  database: SqliteMigrationAdapter,
+  input: { userId: string; tenantId: string; branchId: string },
+): Promise<LocalCashSessionSummary | null> {
+  await assertLocalAuthorization(database, {
+    userId: input.userId, tenantId: input.tenantId,
+    permission: "pos.access", branchId: input.branchId,
+  });
+  const rows = await database.query<{ id: string; opening_cash: number; opened_at: string }>(
+    `SELECT id, opening_cash, opened_at FROM cash_sessions
+     WHERE tenant_id = ? AND branch_id = ? AND cashier_id = ? AND closed_at IS NULL
+     ORDER BY opened_at DESC LIMIT 1;`,
+    [input.tenantId, input.branchId, input.userId],
+  );
+  const row = rows[0];
+  return row ? { id: row.id, openingCash: Number(row.opening_cash), openedAt: row.opened_at } : null;
+}
