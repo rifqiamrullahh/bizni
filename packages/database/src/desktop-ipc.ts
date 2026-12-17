@@ -6,6 +6,14 @@ export interface DesktopCommandMap {
   "app:get-version": { input: undefined; output: { version: string; platform: string } };
   "database:get-status": { input: undefined; output: { ready: boolean; schemaVersion: number } };
   "setup:get-status": { input: undefined; output: { initialized: boolean } };
+  "dashboard:get-summary": {
+    input: undefined;
+    output: {
+      todaySales: number; todayTransactions: number; activeProducts: number;
+      lowStockVariants: number;
+      recentSales: Array<{ invoiceNumber: string; grandTotal: number; createdAt: string; status: string }>;
+    };
+  };
   "setup:create": {
     input: { businessName: string; ownerName: string; username: string; password: string; branchName: string };
     output: { success: true };
@@ -55,7 +63,7 @@ export function registerDesktopIpc(
         throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
       }
       if ((channel === "app:get-version" || channel === "database:get-status" ||
-           channel === "setup:get-status" || channel === "auth:logout" ||
+           channel === "setup:get-status" || channel === "dashboard:get-summary" || channel === "auth:logout" ||
            channel === "auth:get-session") && input !== undefined) {
         throw new Error("Permintaan IPC ditolak: payload tidak diizinkan.");
       }
