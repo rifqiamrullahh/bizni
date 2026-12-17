@@ -409,7 +409,7 @@ export async function saveLocalSupplier(
     await assertLocalAuthorization(database, {
       userId: input.userId, tenantId: input.tenantId, permission: "purchases.manage",
     });
-    if (input.email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(input.email)) {
+    if (input.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) {
       throw new Error("Format email supplier tidak valid.");
     }
     if (input.id) {
