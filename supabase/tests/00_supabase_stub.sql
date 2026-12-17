@@ -44,6 +44,7 @@ do $$ begin
   end if;
 end $$;
 grant anon, authenticated, service_role to migrator;
+grant usage on schema extensions to migrator;
 grant all on schema public to migrator;
 grant create on database current_database_placeholder to migrator;
 alter table auth.users owner to migrator;
