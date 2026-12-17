@@ -1,5 +1,6 @@
 import type { SqliteMigrationAdapter } from "./migrations";
 import { assertLocalAuthorization } from "./authorization";
+import { divRoundHalfUp, toSafeNumber } from "../../domain/src/money";
 
 export interface PurchaseOrderItemInput {
   id: string;
@@ -122,8 +123,8 @@ export async function createLocalPurchaseOrder(
     assertInteger(item.lineTotal, "lineTotal");
   }
 
-  const grossItems = input.items.reduce((sum, item) => sum + Number(
-    (BigInt(item.unitCost) * BigInt(item.quantityMilli) + 500n) / 1000n,
+  const grossItems = input.items.reduce((sum, item) => sum + toSafeNumber(
+    divRoundHalfUp(BigInt(item.unitCost) * BigInt(item.quantityMilli), 1000n),
   ), 0);
   const itemDiscounts = input.items.reduce((sum, item) => sum + item.discountAmount, 0);
   if (!Number.isSafeInteger(grossItems) || grossItems !== input.subtotal ||
@@ -138,7 +139,9 @@ export async function createLocalPurchaseOrder(
     assertInteger(item.unitCost, "unitCost");
     assertInteger(item.discountAmount, "discountAmount");
     assertInteger(item.lineTotal, "lineTotal");
-    const gross = Number((BigInt(item.unitCost) * BigInt(item.quantityMilli) + 500n) / 1000n);
+    const gross = toSafeNumber(
+      divRoundHalfUp(BigInt(item.unitCost) * BigInt(item.quantityMilli), 1000n),
+    );
     if (item.lineTotal !== gross - item.discountAmount) {
       throw new Error("Nilai item pembelian tidak cocok dengan kuantitas dan harga modal.");
     }
