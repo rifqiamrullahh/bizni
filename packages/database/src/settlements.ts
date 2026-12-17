@@ -220,6 +220,42 @@ export async function voidLocalSale(
       }
     }
 
+    const earnedPoints = await database.query<{ id: string; customer_id: string; points: number }>(
+      `SELECT id, customer_id, points FROM loyalty_transactions
+       WHERE tenant_id = ? AND sale_id = ? AND type = 'earn';`,
+      [input.tenantId, input.saleId],
+    );
+    if (earnedPoints[0]) {
+      const alreadyReversed = await database.query<{ id: string }>(
+        `SELECT id FROM loyalty_transactions
+         WHERE tenant_id = ? AND sale_id = ? AND type = 'reverse';`,
+        [input.tenantId, input.saleId],
+      );
+      if (!alreadyReversed[0]) {
+        const balances = await database.query<{ points_balance: number }>(
+          "SELECT points_balance FROM customers WHERE tenant_id = ? AND id = ?;",
+          [input.tenantId, earnedPoints[0].customer_id],
+        );
+        const availablePoints = Number(balances[0]?.points_balance ?? 0);
+        const pointsToReverse = Math.min(Number(earnedPoints[0].points), availablePoints);
+        if (pointsToReverse > 0) {
+          await database.query(
+            `INSERT INTO loyalty_transactions (
+              id, tenant_id, customer_id, type, points, balance_after,
+              sale_id, note, created_by, created_at
+            ) VALUES (?, ?, ?, 'reverse', ?, ?, ?, ?, ?, ?) RETURNING id;`,
+            [
+              `loyalty-reverse-${input.saleId}`, input.tenantId,
+              earnedPoints[0].customer_id, -pointsToReverse,
+              availablePoints - pointsToReverse, input.saleId,
+              `Pembalikan poin dari penjualan void ${input.saleId}`,
+              input.voidedBy, input.voidedAt,
+            ],
+          );
+        }
+      }
+    }
+
     await database.query(
       `UPDATE sales SET status = 'voided', voided_at = ?, voided_by = ?, void_reason = ?
        WHERE tenant_id = ? AND id = ? RETURNING id;`,
