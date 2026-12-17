@@ -46,7 +46,10 @@ export function BranchSettings({ branches }: { branches: BranchSettingsRow[] }) 
   function saveEdit(id: string) {
     start(async () => {
       const result = await updateBranchAction(id, editValue);
-      if (!result.ok) return toast.error(result.error);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
       toast.success("Data cabang disimpan");
       setEditing(null);
       router.refresh();
@@ -56,7 +59,10 @@ export function BranchSettings({ branches }: { branches: BranchSettingsRow[] }) 
   function toggle(branch: BranchSettingsRow) {
     start(async () => {
       const result = await setBranchActiveAction(branch.id, !branch.active);
-      if (!result.ok) return toast.error(result.error);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
       toast.success(branch.active ? "Cabang dinonaktifkan" : "Cabang diaktifkan");
       router.refresh();
     });
