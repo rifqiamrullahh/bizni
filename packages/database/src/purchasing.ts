@@ -203,6 +203,7 @@ export async function receiveLocalPurchase(
   }
 
   return database.transaction(async () => {
+    await assertLocalAuthorization(database, { userId: input.receivedBy, tenantId: input.tenantId, permission: "purchases.manage" });
     const existing = await database.query<{ id: string }>(
       "SELECT id FROM purchase_receipts WHERE tenant_id = ? AND client_tx_id = ?;",
       [input.tenantId, input.clientTxId],
@@ -245,6 +246,7 @@ export async function payLocalSupplier(
 ): Promise<LocalWorkflowResult> {
   assertInteger(input.amount, "amount", false);
   return database.transaction(async () => {
+    await assertLocalAuthorization(database, { userId: input.createdBy, tenantId: input.tenantId, permission: "purchases.manage" });
     const existing = await database.query<{ id: string }>(
       "SELECT id FROM purchase_payments WHERE tenant_id = ? AND client_tx_id = ?;",
       [input.tenantId, input.clientTxId],
@@ -288,6 +290,7 @@ export async function returnLocalPurchase(
   }
 
   return database.transaction(async () => {
+    await assertLocalAuthorization(database, { userId: input.createdBy, tenantId: input.tenantId, permission: "purchases.manage" });
     const existing = await database.query<{ id: string }>(
       "SELECT id FROM purchase_returns WHERE tenant_id = ? AND client_tx_id = ?;",
       [input.tenantId, input.clientTxId],
