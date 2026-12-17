@@ -25,6 +25,7 @@ export async function saveStoreSettingsAction(input: StoreSettingsInput): Promis
       .from("store_settings")
       .update({
         store_name: v.storeName,
+        theme_color: v.themeColor,
         logo_path: v.logoPath,
         address: v.address,
         whatsapp: v.whatsapp,
