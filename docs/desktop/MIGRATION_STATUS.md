@@ -41,11 +41,12 @@ Production and SaaS staging: untouched
 - [x] Verify CI for migration 0004 and its return/void tests (run `50020962785`, commit `d609984`).
 - [x] Add migration `0005_purchasing.sql` for suppliers, purchase orders, receipts, supplier payments, and purchase returns.
 - [x] Add tests for partial/full receiving, stock effects, supplier payments, over-receipt, over-return, and immutable ledgers.
-- [ ] Verify CI for migration 0005 and all purchasing tests.
+- [ ] Verify CI for migrations 0005–0006 and all purchasing, receivables, and loyalty tests.
+- [x] Add migration `0006_receivables_loyalty.sql` for customer receivables, payment ledger, reminders, loyalty rules, point ledger, and redemptions.
 
 ### Validation
 
-CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 and its tests were committed afterward; the newest CI run must pass before purchasing is considered validated.
+CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 initially exposed two test assertion mismatches (the immutable triggers returned a more specific message); the error text was corrected. Migrations 0005–0006 and their tests are now committed; their newest CI run must pass before these milestones are considered validated.
 
 ## Current commit scope
 
