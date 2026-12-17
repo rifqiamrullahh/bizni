@@ -24,6 +24,8 @@ describe("atomic local settlement workflows", () => {
     await exec("INSERT INTO tenants(id,name,created_at,updated_at) VALUES(?,?,?,?) RETURNING id;", ["t1","Toko",ts,ts]);
     await exec("INSERT INTO profiles(id,username,full_name,password_hash,created_at,updated_at) VALUES(?,?,?,?,?,?) RETURNING id;", ["u1","admin","Admin","hash",ts,ts]);
     await exec("INSERT INTO branches(id,tenant_id,code,name,created_at,updated_at) VALUES(?,?,?,?,?,?) RETURNING id;", ["b1","t1","PST","Pusat",ts,ts]);
+    await exec("INSERT INTO roles(id,tenant_id,code,name,is_owner,is_system,created_at,updated_at) VALUES(?,?,?,?,1,1,?,?) RETURNING id;", ["r1","t1","owner","Pemilik",ts,ts]);
+    await exec("INSERT INTO tenant_users(id,tenant_id,user_id,role_id,status,all_branches,created_at,updated_at) VALUES(?,?,?,?, 'active',1,?,?) RETURNING id;", ["tu1","t1","u1","r1",ts,ts]);
     await exec("INSERT INTO roles(id,tenant_id,code,name,is_owner,is_system,created_at,updated_at) VALUES(?,?,?,?,1,1,?,?) RETURNING id;", ["role-owner","t1","owner","Pemilik",ts,ts]);
     await exec("INSERT INTO tenant_users(id,tenant_id,user_id,role_id,status,all_branches,created_at,updated_at) VALUES(?,?,?,?, 'active',1,?,?) RETURNING id;", ["membership-1","t1","u1","role-owner",ts,ts]);
     await exec("INSERT INTO warehouses(id,tenant_id,branch_id,code,name,is_default,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?) RETURNING id;", ["w1","t1","b1","UTAMA","Gudang",ts,ts]);
@@ -95,12 +97,12 @@ describe("atomic local settlement workflows", () => {
   it("records earned and redeemed points in the same atomic transaction", async () => {
     const { ts } = await setup();
     expect(await recordLocalLoyaltyTransaction(database!, {
-      id:"lt1",tenantId:"t1",customerId:"c1",type:"earn",points:10,createdAt:ts,
+      id:"lt1",tenantId:"t1",customerId:"c1",type:"earn",points:10,createdBy:"u1",createdAt:ts,
     })).toEqual({id:"lt1",duplicate:false});
     expect(await redeemLocalLoyalty(database!, {
       id:"lr1",valueAmount:300,transaction:{
         id:"lt2",tenantId:"t1",customerId:"c1",type:"redeem",points:-3,
-        saleId:"s1",createdAt:ts,
+        saleId:"s1",createdBy:"u1",createdAt:ts,
       },
     })).toEqual({id:"lr1",duplicate:false});
     expect(await database!.query("SELECT points_balance FROM customers WHERE id='c1';"))
@@ -109,7 +111,7 @@ describe("atomic local settlement workflows", () => {
       .toEqual([{count:1}]);
     await expect(redeemLocalLoyalty(database!, {
       id:"lr2",valueAmount:100,transaction:{
-        id:"lt3",tenantId:"t1",customerId:"c1",type:"redeem",points:-99,createdAt:ts,
+        id:"lt3",tenantId:"t1",customerId:"c1",type:"redeem",points:-99,createdBy:"u1",createdAt:ts,
       },
     })).rejects.toThrow(/Saldo poin pelanggan tidak mencukupi/);
     expect(await database!.query("SELECT points_balance FROM customers WHERE id='c1';"))
