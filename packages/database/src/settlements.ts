@@ -10,6 +10,7 @@ export interface LocalSaleReturnInput {
   warehouseId: string;
   refundAmount: number;
   refundMethodId?: string | null;
+  cashSessionId?: string | null;
   reason: string;
   restock: boolean;
   createdBy: string;
@@ -111,6 +112,30 @@ export async function returnLocalSale(
       throw new Error("Retur harus diproses pada cabang asal penjualan.");
     }
 
+    if (input.refundAmount > 0 && input.refundMethodId) {
+      const methods = await database.query<{ type: string; is_active: number }>(
+        "SELECT type, is_active FROM payment_methods WHERE tenant_id = ? AND id = ?;",
+        [input.tenantId, input.refundMethodId],
+      );
+      const method = methods[0];
+      if (!method || method.is_active !== 1) {
+        throw new Error("Metode pengembalian dana tidak aktif atau tidak ditemukan.");
+      }
+      if (method.type === "cash") {
+        if (!input.cashSessionId) {
+          throw new Error("Pengembalian tunai harus dikaitkan dengan sesi kas yang terbuka.");
+        }
+        const sessions = await database.query<{ id: string }>(
+          `SELECT id FROM cash_sessions
+           WHERE tenant_id = ? AND id = ? AND branch_id = ? AND closed_at IS NULL;`,
+          [input.tenantId, input.cashSessionId, input.branchId],
+        );
+        if (!sessions[0]) {
+          throw new Error("Sesi kas pengembalian tidak ditemukan, berbeda cabang, atau sudah ditutup.");
+        }
+      }
+    }
+
     await database.query(
       `INSERT INTO sale_returns (
         id, tenant_id, sale_id, return_number, branch_id, warehouse_id,
@@ -122,6 +147,25 @@ export async function returnLocalSale(
         input.reason, input.restock ? 1 : 0, input.createdBy, input.createdAt,
       ],
     );
+
+    if (input.refundAmount > 0 && input.refundMethodId && input.cashSessionId) {
+      const methods = await database.query<{ type: string }>(
+        "SELECT type FROM payment_methods WHERE tenant_id = ? AND id = ?;",
+        [input.tenantId, input.refundMethodId],
+      );
+      if (methods[0]?.type === "cash") {
+        await database.query(
+          `INSERT INTO cash_movements (
+            id, tenant_id, cash_session_id, type, amount, reason, created_by, created_at
+          ) VALUES (?, ?, ?, 'cash_out', ?, ?, ?, ?) RETURNING id;`,
+          [
+            `sale-return-refund-${input.id}`, input.tenantId, input.cashSessionId,
+            input.refundAmount, `Pengembalian tunai retur ${input.returnNumber}`,
+            input.createdBy, input.createdAt,
+          ],
+        );
+      }
+    }
 
     for (const item of input.items) {
       await database.query(
