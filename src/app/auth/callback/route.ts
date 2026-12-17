@@ -5,7 +5,7 @@ import { safeNextPath } from "@/features/auth/schemas";
 
 /**
  * Handles Supabase email links: sign-up verification, password recovery,
- * invitations and magic links. Supports both PKCE `code` and `token_hash`.
+ * email verification and magic links. Supports both PKCE `code` and `token_hash`.
  */
 export async function GET(request: NextRequest) {
   const url = request.nextUrl;
