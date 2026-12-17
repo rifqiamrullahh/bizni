@@ -53,10 +53,14 @@ Production and SaaS staging: untouched
 - [x] Add portable PBKDF2-SHA-256 password hashing and local profile authentication.
 - [x] Add local cash-session open, cash movement, and close/reconciliation workflows.
 - [x] Export local persistence services through the database package entry point.
+- [x] Add local authorization guard for active profiles, active tenant membership, role permissions, and branch scope.
+- [x] Enforce permissions across local sales, purchasing, returns/voids, receivables, loyalty, and cash workflows.
+- [x] Require dedicated `sales.discount` and `sales.credit` permissions when a sale applies discounts or creates a receivable.
+- [x] Add authorization tests for disabled accounts/memberships/tenants, role permissions, branch access, discounts, and credit sales.
 
 ### Validation
 
-CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 initially exposed two test assertion mismatches (the immutable triggers returned a more specific message); the error text was corrected. Migrations 0005–0006 and their tests are committed. CI run `50022390617` passed after the loyalty assertion correction. The Node adapter and full migration chain passed CI run `50023089810`. The local sale workflow, all six migrations, generated DB types, and production build passed CI run `50023202309`. Local purchasing services and tests passed in CI run `50024000939` on commit `e5f79d4`. Settlement services and tests were added and validated in run `50029522134` on commit `d883b35`. First-run setup, password hashing/authentication, and cash-session workflows were added afterward. Earlier typecheck runs exposed a strict `BufferSource` type mismatch in the PBKDF2 salt; this has been corrected by copying the salt to an `ArrayBuffer`. CI for the latest commit is pending.
+CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 initially exposed two test assertion mismatches (the immutable triggers returned a more specific message); the error text was corrected. Migrations 0005–0006 and their tests are committed. CI run `50022390617` passed after the loyalty assertion correction. The Node adapter and full migration chain passed CI run `50023089810`. The local sale workflow, all six migrations, generated DB types, and production build passed CI run `50023202309`. Local purchasing services and tests passed in CI run `50024000939` on commit `e5f79d4`. Settlement services and tests were added and validated in run `50029522134` on commit `d883b35`. First-run setup, password hashing/authentication, and cash-session workflows were added afterward. Earlier typecheck runs exposed a strict `BufferSource` type mismatch in the PBKDF2 salt; this has been corrected by copying the salt to an `ArrayBuffer`. The authorization guard and service integrations have been added; CI for the latest authorization and sales-permission commits is pending.
 
 ## Current commit scope
 
@@ -64,12 +68,12 @@ The work adds a separate domain package, six local SQLite migrations, a Node/Ele
 
 ## Next milestones
 
-1. Verify CI for first-run setup, local credentials/authentication, and cash-session workflows; cash refund settlement and automatic loyalty-rule accrual remain follow-up work.
-2. Connect shared pricing and permission domain modules to the local application services.
-4. Add the Windows local service and Electron shell, then package SQL migrations as app resources.
-5. Add the Android SQLite adapter and Capacitor shell.
-6. Implement Windows-hosted LAN API, Android client outbox, idempotency, and reconciliation.
-7. Add backup/restore, signed offline licensing, installers, and release verification.
+1. Verify CI for local authorization enforcement and the latest sales discount/credit permission tests.
+2. Complete cash refund settlement and automatic loyalty-rule accrual; connect shared pricing and permission domain modules to local application services.
+3. Add the Windows local service and Electron shell, then package SQL migrations as app resources.
+4. Add the Android SQLite adapter and Capacitor shell.
+5. Implement Windows-hosted LAN API, Android client outbox, idempotency, and reconciliation.
+6. Add backup/restore, signed offline licensing, installers, and release verification.
 
 ## Safety rules
 
