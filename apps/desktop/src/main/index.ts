@@ -17,7 +17,7 @@ import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalPr
 import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
 import { getLocalCashSession, openLocalCashSession, closeLocalCashSession } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
-import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier } from "../../../../packages/database/src/purchasing";
+import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier, returnLocalPurchase } from "../../../../packages/database/src/purchasing";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -437,6 +437,47 @@ async function registerApplicationIpc(): Promise<void> {
         paymentMethodId: requiredText(value.paymentMethodId, "Metode pembayaran", 1, 64),
         clientTxId: randomUUID(), amount: Number(value.amount), paidAt,
         reference, createdBy: session.user.id,
+      });
+    },
+    "purchases:return": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk mencatat retur pembelian.");
+      const value = inputObject(raw);
+      if (!Array.isArray(value.items) || value.items.length < 1 || value.items.length > 100) {
+        throw new Error("Retur harus memiliki 1–100 item.");
+      }
+      const purchaseId = requiredText(value.purchaseId, "ID pembelian", 1, 64);
+      const reason = requiredText(value.reason, "Alasan retur", 3, 500);
+      const db = requireDatabase();
+      const purchase = await getLocalPurchase(db, {
+        userId: session.user.id, tenantId: session.tenantId,
+        branchId: session.branchId, purchaseId,
+      });
+      if (!purchase) throw new Error("Pembelian tidak ditemukan.");
+      const items = value.items.map((entry) => {
+        const item = inputObject(entry);
+        const purchaseItemId = requiredText(item.purchaseItemId, "Item pembelian", 1, 64);
+        const source = purchase.items.find(candidate => candidate.id === purchaseItemId);
+        if (!source) throw new Error("Item retur tidak berasal dari pesanan ini.");
+        if (!Number.isSafeInteger(item.quantityMilli) || Number(item.quantityMilli) <= 0) {
+          throw new Error("Kuantitas retur harus berupa bilangan positif.");
+        }
+        const quantityMilli = Number(item.quantityMilli);
+        const amountBig = (BigInt(source.unitCost) * BigInt(quantityMilli) + 500n) / 1000n;
+        if (amountBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Nilai retur melebihi batas yang didukung.");
+        return {
+          id: randomUUID(), purchaseItemId, variantId: source.variantId,
+          quantityMilli, amount: Number(amountBig),
+        };
+      });
+      const totalAmount = items.reduce((sum, item) => sum + item.amount, 0);
+      if (!Number.isSafeInteger(totalAmount)) throw new Error("Total retur melebihi batas yang didukung.");
+      const now = new Date().toISOString();
+      const returnNumber = "RTB-" + now.replace(/[-:TZ.]/g, "").slice(0, 14) + "-" + randomUUID().slice(0, 4).toUpperCase();
+      return returnLocalPurchase(db, {
+        id: randomUUID(), tenantId: session.tenantId, purchaseId,
+        clientTxId: randomUUID(), returnNumber, warehouseId: purchase.warehouseId,
+        totalAmount, reason, createdBy: session.user.id, createdAt: now, items,
       });
     },
     "purchases:receive": async (raw) => {
