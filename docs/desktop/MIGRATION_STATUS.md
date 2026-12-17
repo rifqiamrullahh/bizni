@@ -35,12 +35,14 @@ Production and SaaS staging: untouched
 - [x] Add migration `0001_local_foundation.sql` for local tenant identity, profiles, permissions, roles, branches, warehouses, and store settings.
 - [x] Add migration `0002_catalog_inventory.sql` for catalog, variants, barcodes, stock movement ledger, and stock balance projection.
 - [x] Add migration `0003_sales.sql` for customers, memberships, payment methods, cash sessions, sales, sale items, payments, discounts, held carts, and idempotency keys.
-- [x] Add SQLite tests for catalog/inventory and sales/cash constraints, ledgers, and tenant-scoped references.
-- [ ] Verify the latest GitHub Actions run after the generated database-types ordering correction and new sales migration.
+- [x] Add migration `0004_sales_returns.sql` for return headers/items, quantity limits, stock restoration, and audited sale voids.
+- [x] Add tests for sales, payments, cash sessions, returns, voids, and append-only ledgers.
+- [x] Verify CI for migration 0003 and generated database types (run `50019848232`, commit `d4ed5fd`).
+- [ ] Verify CI for migration 0004 and its return/void tests.
 
-### Current CI note
+### Validation
 
-The latest completed CI before the type-order correction passed lint, typecheck, Vitest, and database integration tests; it failed only because generated `store_settings.theme_color` fields were ordered differently from the committed generated type file. The corrected type file and sales migration are committed on `desktop-migration`; the newest CI run is pending/in progress and must pass before this milestone is considered validated.
+CI run `50019848232` passed on commit `d4ed5fd`. Migration 0004 and the added return/void tests were committed afterward; their CI run is pending and must pass before this milestone is considered fully validated.
 
 ## Current commit scope
 
