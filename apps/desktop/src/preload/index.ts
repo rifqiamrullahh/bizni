@@ -1,11 +1,13 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { DesktopCommand, DesktopCommandMap } from "../../../../packages/database/src/desktop-ipc";
 
-export interface BizniAppStatus {
-  version: string;
-  database: "starting" | "ready" | "error";
-  mode: "standalone-local";
+function invoke<K extends DesktopCommand>(
+  channel: K,
+): Promise<DesktopCommandMap[K]["output"]> {
+  return ipcRenderer.invoke(channel);
 }
 
 contextBridge.exposeInMainWorld("bizni", {
-  getStatus: (): Promise<BizniAppStatus> => ipcRenderer.invoke("bizni:app-status"),
+  getVersion: () => invoke("app:get-version"),
+  getDatabaseStatus: () => invoke("database:get-status"),
 });
