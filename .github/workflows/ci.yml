@@ -48,7 +48,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add package-lock.json
             git commit -m "chore: sync dependency lockfile security overrides"
-            git push origin HEAD:staging
+            git push origin HEAD:desktop-migration
           fi
       - run: npm ci
       - name: Dependency vulnerability audit
