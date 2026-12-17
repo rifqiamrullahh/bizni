@@ -1,0 +1,177 @@
+import type { SqliteMigrationAdapter } from "./migrations";
+
+export interface OpenCashSessionInput {
+  id: string;
+  tenantId: string;
+  branchId: string;
+  cashierId: string;
+  openedAt: string;
+  openingCash: number;
+  note?: string | null;
+}
+
+export interface CashMovementInput {
+  id: string;
+  tenantId: string;
+  cashSessionId: string;
+  type: "cash_in" | "cash_out" | "expense";
+  amount: number;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface CloseCashSessionInput {
+  tenantId: string;
+  cashSessionId: string;
+  closedAt: string;
+  countedCash: number;
+  note?: string | null;
+}
+
+export interface CashSessionResult {
+  id: string;
+  expectedCash?: number;
+  duplicate: boolean;
+}
+
+function assertMoney(value: number, field: string, allowZero = false): void {
+  if (!Number.isSafeInteger(value) || (allowZero ? value < 0 : value <= 0)) {
+    throw new Error(`${field} harus berupa bilangan Rupiah bulat ${allowZero ? "nonnegatif" : "positif"}.`);
+  }
+}
+
+export async function openLocalCashSession(
+  database: SqliteMigrationAdapter,
+  input: OpenCashSessionInput,
+): Promise<CashSessionResult> {
+  assertMoney(input.openingCash, "Modal awal", true);
+  return database.transaction(async () => {
+    const existing = await database.query<{
+      id: string; tenant_id: string; branch_id: string; cashier_id: string;
+      opening_cash: number; closed_at: string | null;
+    }>(
+      "SELECT id, tenant_id, branch_id, cashier_id, opening_cash, closed_at FROM cash_sessions WHERE id = ?;",
+      [input.id],
+    );
+    if (existing[0]) {
+      const row = existing[0];
+      if (row.tenant_id !== input.tenantId || row.branch_id !== input.branchId ||
+          row.cashier_id !== input.cashierId || Number(row.opening_cash) !== input.openingCash) {
+        throw new Error("ID sesi kas sudah digunakan untuk data yang berbeda.");
+      }
+      return { id: row.id, duplicate: true };
+    }
+
+    const branch = await database.query<{ id: string }>(
+      "SELECT id FROM branches WHERE tenant_id = ? AND id = ? AND status = 'active';",
+      [input.tenantId, input.branchId],
+    );
+    if (!branch[0]) throw new Error("Cabang tidak ditemukan atau tidak aktif.");
+    await database.query(
+      `INSERT INTO cash_sessions (
+        id, tenant_id, branch_id, cashier_id, opened_at, opening_cash, note
+      ) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+      [input.id, input.tenantId, input.branchId, input.cashierId, input.openedAt, input.openingCash, input.note?.trim() || null],
+    );
+    return { id: input.id, duplicate: false };
+  });
+}
+
+export async function recordLocalCashMovement(
+  database: SqliteMigrationAdapter,
+  input: CashMovementInput,
+): Promise<CashSessionResult> {
+  assertMoney(input.amount, "Nominal kas");
+  const reason = input.reason.trim();
+  if (!reason || reason.length > 500) throw new Error("Alasan kas wajib diisi (maksimal 500 karakter).");
+
+  return database.transaction(async () => {
+    const existing = await database.query<{
+      id: string; tenant_id: string; cash_session_id: string; type: string;
+      amount: number; reason: string; created_by: string;
+    }>(
+      "SELECT id, tenant_id, cash_session_id, type, amount, reason, created_by FROM cash_movements WHERE id = ?;",
+      [input.id],
+    );
+    if (existing[0]) {
+      const row = existing[0];
+      if (row.tenant_id !== input.tenantId || row.cash_session_id !== input.cashSessionId ||
+          row.type !== input.type || Number(row.amount) !== input.amount ||
+          row.reason !== reason || row.created_by !== input.createdBy) {
+        throw new Error("ID pergerakan kas sudah digunakan untuk data yang berbeda.");
+      }
+      return { id: row.id, duplicate: true };
+    }
+
+    const session = await database.query<{ id: string }>(
+      "SELECT id FROM cash_sessions WHERE tenant_id = ? AND id = ? AND closed_at IS NULL;",
+      [input.tenantId, input.cashSessionId],
+    );
+    if (!session[0]) throw new Error("Sesi kas tidak ditemukan atau sudah ditutup.");
+    await database.query(
+      `INSERT INTO cash_movements (
+        id, tenant_id, cash_session_id, type, amount, reason, created_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+      [input.id, input.tenantId, input.cashSessionId, input.type, input.amount, reason, input.createdBy, input.createdAt],
+    );
+    return { id: input.id, duplicate: false };
+  });
+}
+
+export async function closeLocalCashSession(
+  database: SqliteMigrationAdapter,
+  input: CloseCashSessionInput,
+): Promise<CashSessionResult> {
+  assertMoney(input.countedCash, "Uang fisik saat tutup kas", true);
+  return database.transaction(async () => {
+    const sessions = await database.query<{
+      id: string; opening_cash: number; closed_at: string | null;
+      expected_cash: number | null; counted_cash: number | null;
+    }>(
+      `SELECT id, opening_cash, closed_at, expected_cash, counted_cash
+       FROM cash_sessions WHERE tenant_id = ? AND id = ?;`,
+      [input.tenantId, input.cashSessionId],
+    );
+    const session = sessions[0];
+    if (!session) throw new Error("Sesi kas tidak ditemukan.");
+    if (session.closed_at) {
+      if (Number(session.counted_cash) !== input.countedCash) {
+        throw new Error("Sesi kas sudah ditutup dengan jumlah uang fisik yang berbeda.");
+      }
+      return { id: session.id, expectedCash: Number(session.expected_cash), duplicate: true };
+    }
+
+    const movements = await database.query<{ net: number }>(
+      `SELECT COALESCE(SUM(CASE
+        WHEN type = 'cash_in' THEN amount
+        ELSE -amount END), 0) AS net
+       FROM cash_movements WHERE tenant_id = ? AND cash_session_id = ?;`,
+      [input.tenantId, input.cashSessionId],
+    );
+    const sales = await database.query<{ total: number }>(
+      `SELECT COALESCE(SUM(sp.amount), 0) AS total
+       FROM sale_payments sp
+       JOIN sales s ON s.tenant_id = sp.tenant_id AND s.id = sp.sale_id
+       WHERE s.tenant_id = ? AND s.cash_session_id = ?
+         AND sp.type = 'cash' AND s.status <> 'voided';`,
+      [input.tenantId, input.cashSessionId],
+    );
+    const expectedCash = Number(session.opening_cash) +
+      Number(movements[0]?.net ?? 0) + Number(sales[0]?.total ?? 0);
+    if (!Number.isSafeInteger(expectedCash) || expectedCash < 0) {
+      throw new Error("Perhitungan kas yang diharapkan tidak valid.");
+    }
+
+    await database.query(
+      `UPDATE cash_sessions
+       SET closed_at = ?, expected_cash = ?, counted_cash = ?,
+           note = CASE WHEN ? IS NULL OR ? = '' THEN note ELSE ? END
+       WHERE tenant_id = ? AND id = ? AND closed_at IS NULL
+       RETURNING id;`,
+      [input.closedAt, expectedCash, input.countedCash, input.note?.trim() || null,
+        input.note?.trim() || null, input.note?.trim() || null, input.tenantId, input.cashSessionId],
+    );
+    return { id: session.id, expectedCash, duplicate: false };
+  });
+}
