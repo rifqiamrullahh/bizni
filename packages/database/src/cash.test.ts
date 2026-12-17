@@ -17,6 +17,8 @@ describe("local cash-session workflows", () => {
     await database.query("INSERT INTO tenants(id,name,created_at,updated_at) VALUES(?,?,?,?) RETURNING id;", ["t1","Toko",ts,ts]);
     await database.query("INSERT INTO profiles(id,username,full_name,password_hash,created_at,updated_at) VALUES(?,?,?,?,?,?) RETURNING id;", ["u1","admin","Admin","hash",ts,ts]);
     await database.query("INSERT INTO branches(id,tenant_id,code,name,created_at,updated_at) VALUES(?,?,?,?,?,?) RETURNING id;", ["b1","t1","PST","Pusat",ts,ts]);
+    await database.query("INSERT INTO roles(id,tenant_id,code,name,is_owner,is_system,created_at,updated_at) VALUES(?,?,?,?,1,1,?,?) RETURNING id;", ["r1","t1","owner","Pemilik",ts,ts]);
+    await database.query("INSERT INTO tenant_users(id,tenant_id,user_id,role_id,status,all_branches,created_at,updated_at) VALUES(?,?,?,?, 'active',1,?,?) RETURNING id;", ["tu1","t1","u1","r1",ts,ts]);
     await database.query("INSERT INTO roles(id,tenant_id,code,name,is_owner,is_system,created_at,updated_at) VALUES(?,?,?,?,1,1,?,?) RETURNING id;", ["role-owner","t1","owner","Pemilik",ts,ts]);
     await database.query("INSERT INTO tenant_users(id,tenant_id,user_id,role_id,status,all_branches,created_at,updated_at) VALUES(?,?,?,?, 'active',1,?,?) RETURNING id;", ["membership-1","t1","u1","role-owner",ts,ts]);
     return ts;
@@ -46,7 +48,7 @@ describe("local cash-session workflows", () => {
     })).toEqual({id:"cm1",duplicate:true});
 
     expect(await closeLocalCashSession(database!, {
-      tenantId:"t1",cashSessionId:"cs1",closedAt:ts,countedCash:105000,closedBy:"u1",
+      tenantId:"t1",cashSessionId:"cs1",closedAt:ts,closedBy:"u1",countedCash:105000,closedBy:"u1",
     })).toEqual({id:"cs1",expectedCash:105000,duplicate:false});
     expect(await closeLocalCashSession(database!, {
       tenantId:"t1",cashSessionId:"cs1",closedAt:ts,countedCash:105000,
