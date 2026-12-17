@@ -21,6 +21,10 @@ describe("atomic local sale workflow", () => {
       ["user-1", "kasir01", "Kasir", "test-hash", ts, ts]);
     await database.query("INSERT INTO branches(id, tenant_id, code, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;",
       ["branch-1", "tenant-1", "PST", "Pusat", ts, ts]);
+    await database.query("INSERT INTO roles(id, tenant_id, code, name, is_owner, is_system, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1, ?, ?) RETURNING id;",
+      ["role-owner", "tenant-1", "owner", "Pemilik", ts, ts]);
+    await database.query("INSERT INTO tenant_users(id, tenant_id, user_id, role_id, status, all_branches, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', 1, ?, ?) RETURNING id;",
+      ["membership-1", "tenant-1", "user-1", "role-owner", ts, ts]);
     await database.query("INSERT INTO warehouses(id, tenant_id, branch_id, code, name, is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?) RETURNING id;",
       ["warehouse-1", "tenant-1", "branch-1", "UTAMA", "Gudang", ts, ts]);
     await database.query("INSERT INTO products(id, tenant_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id;",
