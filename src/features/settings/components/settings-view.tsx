@@ -18,6 +18,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { bpToPercent, percentToBp } from "@/lib/utils/money";
 import { BARCODE_FORMATS } from "@/features/barcode/barcode";
 import { ReceiptPreview } from "@/features/printing/receipt-preview";
+import { BranchSettings, type BranchSettingsRow } from "./branch-settings";
 import type { ReceiptData } from "@/features/printing/receipt";
 import { useTenant } from "@/features/tenants/tenant-context";
 import { addPaymentMethodAction, saveReceiptTemplateAction, saveStoreSettingsAction, togglePaymentMethodAction } from "../actions";
@@ -65,7 +66,7 @@ const SAMPLE: Omit<ReceiptData, "storeName" | "address" | "whatsapp"> = {
   dueAmount: 0,
 };
 
-export function SettingsView({ settings, template, methods }: { settings: StoreSettingsInput; template: ReceiptTemplateInput; methods: PaymentMethodRow[] }) {
+export function SettingsView({ settings, template, methods, branches }: { settings: StoreSettingsInput; template: ReceiptTemplateInput; methods: PaymentMethodRow[]; branches: BranchSettingsRow[] }) {
   const tenant = useTenant();
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -102,6 +103,8 @@ export function SettingsView({ settings, template, methods }: { settings: StoreS
           <TabsTrigger value="receipt">Nota</TabsTrigger>
           <TabsTrigger value="payments">Pembayaran</TabsTrigger>
           <TabsTrigger value="printer">Printer</TabsTrigger>
+          <TabsTrigger value="appearance">Tampilan</TabsTrigger>
+          {tenant.can("branches.manage") ? <TabsTrigger value="branches">Cabang</TabsTrigger> : null}
         </TabsList>
 
         <form
@@ -230,7 +233,54 @@ export function SettingsView({ settings, template, methods }: { settings: StoreS
               </Button>
             </div>
           </TabsContent>
+
+          <TabsContent value="appearance">
+            <Card>
+              <CardHeader>
+                <CardTitle>Warna tema aplikasi</CardTitle>
+                <CardDescription>Pilih warna utama untuk tombol, navigasi, dan elemen aktif. Warna status transaksi tetap mengikuti standar sistem.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {[
+                    { name: "Biru", color: "#2563EB" },
+                    { name: "Merah", color: "#DC2626" },
+                    { name: "Hijau", color: "#16A34A" },
+                    { name: "Kuning", color: "#D97706" },
+                  ].map((preset) => (
+                    <button
+                      key={preset.color}
+                      type="button"
+                      onClick={() => store.setValue("themeColor", preset.color, { shouldDirty: true, shouldValidate: true })}
+                      className={`flex items-center gap-2 rounded-xl border p-3 text-sm transition-colors ${storeLive.themeColor?.toUpperCase() === preset.color ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "hover:bg-secondary/60"}`}
+                    >
+                      <span className="size-6 rounded-full border" style={{ backgroundColor: preset.color }} />
+                      {preset.name}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-[auto_1fr] sm:items-end">
+                  <Field label="Pilih warna sendiri" htmlFor="themeColorPicker">
+                    <Input id="themeColorPicker" type="color" className="h-11 w-20 cursor-pointer p-1" value={storeLive.themeColor ?? "#2563EB"} onChange={(e) => store.setValue("themeColor", e.target.value.toUpperCase(), { shouldDirty: true, shouldValidate: true })} />
+                  </Field>
+                  <Field label="Kode HEX" htmlFor="themeColor">
+                    <Input id="themeColor" placeholder="#2563EB" maxLength={7} {...store.register("themeColor")} />
+                  </Field>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border p-3">
+                  <span className="size-9 rounded-lg" style={{ backgroundColor: storeLive.themeColor ?? "#2563EB" }} />
+                  <span className="text-sm text-muted-foreground">Pratinjau warna tema</span>
+                  <Button type="button" style={{ backgroundColor: storeLive.themeColor ?? "#2563EB" }}>Tombol contoh</Button>
+                </div>
+                <div className="flex justify-end">
+                  <Button type="submit" loading={pending}>Simpan tema</Button>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
         </form>
+
+        {tenant.can("branches.manage") ? <TabsContent value="branches"><BranchSettings branches={branches} /></TabsContent> : null}
 
         <TabsContent value="receipt">
           <div className="grid gap-4 lg:grid-cols-[1fr_auto]">
