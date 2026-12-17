@@ -3,16 +3,23 @@
  * The renderer never receives SQLite handles or arbitrary SQL access.
  */
 export interface DesktopCommandMap {
-  "app:get-version": {
-    input: undefined;
-    output: { version: string; platform: string };
+  "app:get-version": { input: undefined; output: { version: string; platform: string } };
+  "database:get-status": { input: undefined; output: { ready: boolean; schemaVersion: number } };
+  "setup:get-status": { input: undefined; output: { initialized: boolean } };
+  "setup:create": {
+    input: { businessName: string; ownerName: string; username: string; password: string; branchName: string };
+    output: { success: true };
   };
-  "database:get-status": {
+  "auth:login": {
+    input: { username: string; password: string };
+    output: { success: true; user: { id: string; username: string; fullName: string }; businessName: string; branchName: string };
+  };
+  "auth:logout": { input: undefined; output: { success: true } };
+  "auth:get-session": {
     input: undefined;
-    output: { ready: boolean; schemaVersion: number };
+    output: { authenticated: false } | { authenticated: true; user: { id: string; username: string; fullName: string }; businessName: string; branchName: string };
   };
 }
-
 export type DesktopCommand = keyof DesktopCommandMap;
 
 export interface DesktopIpcInvokeEvent {
