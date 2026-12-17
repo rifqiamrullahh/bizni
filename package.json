@@ -17,7 +17,8 @@
     "test:e2e": "playwright test --trace off",
     "db:types": "scripts/gen-types.sh",
     "desktop:dev": "npm --workspace @bizni/desktop run dev",
-    "desktop:build": "npm --workspace @bizni/desktop run build"
+    "desktop:build": "npm --workspace @bizni/desktop run build",
+    "desktop:package:win": "npm --workspace @bizni/desktop run package:win"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.9",
