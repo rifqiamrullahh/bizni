@@ -48,9 +48,10 @@ export interface DesktopCommandMap {
   "purchases:pay": { input: { purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }; output: { id: string; duplicate: boolean } };
   "purchases:return": { input: { purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; quantityMilli: number }> }; output: { id: string; duplicate: boolean } };
   "setup:create": {
-    input: { businessName: string; ownerName: string; username: string; password: string; branchName: string };
+    input: { businessName: string; ownerName: string; username: string; password: string; pin: string; branchName: string };
     output: { success: true };
   };
+  "auth:recover": { input: { username: string; pin: string; newPassword: string; newPin: string }; output: { success: true } };
   "auth:login": {
     input: { username: string; password: string };
     output: { success: true; user: { id: string; username: string; fullName: string }; businessName: string; branchName: string };
