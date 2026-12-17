@@ -55,6 +55,10 @@ describe("first-run local business setup", () => {
       .toEqual([{ count: 26 }]);
     expect(await database!.query("SELECT code, is_default FROM warehouses WHERE tenant_id = 'tenant-1';"))
       .toEqual([{ code: "UTAMA", is_default: 1 }]);
+    expect(await database!.query("SELECT pin_hash FROM profiles WHERE id = 'owner-1';"))
+      .toEqual([{ pin_hash: "pbkdf2-sha256-pin$test-salt$test-digest" }]);
+    expect(await database!.query("SELECT user_id, secret_hash, failed_attempts FROM account_recovery WHERE user_id = 'owner-1';"))
+      .toEqual([{ user_id: "owner-1", secret_hash: "a".repeat(64), failed_attempts: 0 }]);
     expect(await database!.query("SELECT type, name FROM payment_methods WHERE tenant_id = 'tenant-1' ORDER BY type;"))
       .toEqual([{ type: "cash", name: "Tunai" }, { type: "qris", name: "QRIS" }, { type: "transfer", name: "Transfer" }]);
   });
