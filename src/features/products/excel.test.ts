@@ -26,3 +26,21 @@ describe("parseImportRows", () => {
     expect(errors.map((e) => e.row)).toEqual([2, 3, 4]);
   });
 });
+
+import ExcelJS from "exceljs";
+
+describe("ExcelJS workbook compatibility", () => {
+  it("writes and reads an XLSX workbook with product rows", async () => {
+    const source = new ExcelJS.Workbook();
+    const sheet = source.addWorksheet("Produk");
+    sheet.columns = [{ key: "sku", header: "SKU" }, { key: "price", header: "Harga Jual" }];
+    sheet.addRow({ sku: "SKU-E2E-1", price: 12500 });
+
+    const buffer = await source.xlsx.writeBuffer();
+    const restored = new ExcelJS.Workbook();
+    await restored.xlsx.load(buffer);
+
+    expect(restored.getWorksheet("Produk")?.getRow(2).getCell(1).value).toBe("SKU-E2E-1");
+    expect(restored.getWorksheet("Produk")?.getRow(2).getCell(2).value).toBe(12500);
+  });
+});
