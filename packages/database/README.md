@@ -23,4 +23,4 @@ Local persistence foundation for Bizni Windows and Android.
 
 `sqlite/migrations/0002_catalog_inventory.sql` adds categories, brands, units, products, variants, barcodes, branch-specific availability/prices, the stock movement ledger, and its materialized balance projection. Stock quantities are integer milli-units; stock balances are updated by the ledger trigger.
 
-Sales, purchasing, receivables, loyalty, audit, and LAN sync tables are not ported yet. They will be added in dependency order with tests for their constraints and transactional behavior.
+`sqlite/migrations/0003_sales.sql` adds memberships, customers, payment methods, cash sessions and movements, invoice sequences, sales, sale items, payments, discounts, held carts, and idempotency keys. It enforces tenant-scoped relationships, branch/warehouse consistency, cash-session matching, immutable payment and cash ledgers, and immutable financial identity for recorded sales. Sales returns, purchasing, receivables, loyalty, audit, and LAN synchronization remain pending.
