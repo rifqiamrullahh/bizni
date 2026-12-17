@@ -33,7 +33,7 @@ CREATE TABLE profiles (
 ) STRICT;
 
 CREATE TABLE permissions (
-  code TEXT PRIMARY KEY CHECK (code GLOB '[a-z_]*.[a-z_]*'),
+  code TEXT PRIMARY KEY CHECK (\n    length(code) BETWEEN 3 AND 80\n    AND code NOT GLOB '*[^a-z0-9_.]*'\n    AND instr(code, '.') > 1\n    AND instr(code, '.') < length(code)\n    AND instr(substr(code, instr(code, '.') + 1), '.') = 0\n  ),
   module TEXT NOT NULL,
   description TEXT NOT NULL
 ) STRICT;
@@ -83,7 +83,7 @@ CREATE INDEX idx_tenant_users_user ON tenant_users(user_id) WHERE status = 'acti
 CREATE TABLE branches (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
-  code TEXT NOT NULL CHECK (code GLOB '[A-Z0-9-]*' AND length(code) BETWEEN 1 AND 12),
+  code TEXT NOT NULL CHECK (\n    length(code) BETWEEN 1 AND 12 AND code NOT GLOB '*[^A-Z0-9-]*'\n  ),
   name TEXT NOT NULL CHECK (length(name) BETWEEN 2 AND 120),
   address TEXT,
   phone TEXT,
@@ -126,7 +126,7 @@ CREATE TABLE store_settings (
   tenant_id TEXT PRIMARY KEY,
   store_name TEXT NOT NULL CHECK (length(store_name) BETWEEN 1 AND 120),
   theme_color TEXT NOT NULL DEFAULT '#2563EB'
-    CHECK (length(theme_color) = 7 AND substr(theme_color, 1, 1) = '#'),
+    CHECK (theme_color GLOB '#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]'),
   logo_path TEXT,
   address TEXT,
   whatsapp TEXT,
@@ -141,8 +141,8 @@ CREATE TABLE store_settings (
   receipt_paper TEXT NOT NULL DEFAULT '58' CHECK (receipt_paper IN ('58', '80')),
   barcode_format TEXT NOT NULL DEFAULT 'CODE128'
     CHECK (barcode_format IN ('EAN13', 'EAN8', 'UPC', 'CODE128', 'CODE39')),
-  barcode_prefix TEXT NOT NULL DEFAULT '20',
-  invoice_prefix TEXT NOT NULL DEFAULT 'INV',
+  barcode_prefix TEXT NOT NULL DEFAULT '20' CHECK (barcode_prefix NOT GLOB '*[^0-9]*' AND length(barcode_prefix) <= 6),
+  invoice_prefix TEXT NOT NULL DEFAULT 'INV' CHECK (length(invoice_prefix) BETWEEN 1 AND 10 AND invoice_prefix NOT GLOB '*[^A-Z0-9-]*'),
   invoice_reset TEXT NOT NULL DEFAULT 'daily'
     CHECK (invoice_reset IN ('daily', 'monthly', 'yearly', 'never')),
   max_cashier_discount_bp INTEGER NOT NULL DEFAULT 1000
