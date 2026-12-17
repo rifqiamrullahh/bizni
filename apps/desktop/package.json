@@ -6,12 +6,49 @@
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build"
+    "build": "electron-vite build",
+    "package:win": "electron-vite build && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
     "electron": "45.8.1"
   },
   "devDependencies": {
+    "electron-builder": "^26.0.12",
     "electron-vite": "^5.0.0"
+  },
+  "build": {
+    "appId": "id.bizni.desktop",
+    "productName": "Bizni",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../../packages/database/sqlite/migrations",
+        "to": "sqlite/migrations",
+        "filter": ["*.sql"]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "Bizni-Setup-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   }
 }
