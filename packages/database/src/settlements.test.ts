@@ -1,0 +1,116 @@
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { applyMigrations } from "./migrations";
+import { readSqliteMigrations } from "./migration-files";
+import { NodeSqliteAdapter } from "./node-sqlite";
+import {
+  collectLocalReceivable,
+  redeemLocalLoyalty,
+  recordLocalLoyaltyTransaction,
+  returnLocalSale,
+  voidLocalSale,
+} from "./settlements";
+
+describe("atomic local settlement workflows", () => {
+  let database: NodeSqliteAdapter | undefined;
+  afterEach(() => database?.close());
+
+  async function setup() {
+    database = new NodeSqliteAdapter(":memory:");
+    const directory = fileURLToPath(new URL("../sqlite/migrations/", import.meta.url));
+    await applyMigrations(database, await readSqliteMigrations(directory));
+    const ts = "2026-12-17T10:00:00.000Z";
+    const exec = (sql: string, args: unknown[]) => database!.query(sql, args as never[]);
+    await exec("INSERT INTO tenants(id,name,created_at,updated_at) VALUES(?,?,?,?) RETURNING id;", ["t1","Toko",ts,ts]);
+    await exec("INSERT INTO profiles(id,username,full_name,password_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?) RETURNING id;", ["u1","admin","Admin","hash",ts,ts,ts]);
+    await exec("INSERT INTO branches(id,tenant_id,code,name,created_at,updated_at) VALUES(?,?,?,?,?,?) RETURNING id;", ["b1","t1","PST","Pusat",ts,ts]);
+    await exec("INSERT INTO warehouses(id,tenant_id,branch_id,code,name,is_default,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?) RETURNING id;", ["w1","t1","b1","UTAMA","Gudang",ts,ts]);
+    await exec("INSERT INTO products(id,tenant_id,name,created_at,updated_at) VALUES(?,?,?,?,?) RETURNING id;", ["p1","t1","Beras",ts,ts]);
+    await exec("INSERT INTO product_variants(id,tenant_id,product_id,sku,sell_price,cost_price,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) RETURNING id;", ["v1","t1","p1","BR-1",10000,5000,ts,ts]);
+    await exec("INSERT INTO customers(id,tenant_id,name,created_at,updated_at) VALUES(?,?,?,?,?) RETURNING id;", ["c1","t1","Pelanggan",ts,ts]);
+    await exec("INSERT INTO payment_methods(id,tenant_id,type,name,created_at,updated_at) VALUES(?,?,?,?,?,?) RETURNING id;", ["pm1","t1","cash","Tunai",ts,ts]);
+    await exec(`INSERT INTO sales(
+      id,tenant_id,client_tx_id,invoice_number,branch_id,warehouse_id,cashier_id,customer_id,
+      status,payment_status,subtotal,taxable_amount,grand_total,paid_amount,due_amount,due_date,total_cost,created_at
+    ) VALUES('s1','t1','tx1','PST-001','b1','w1','u1','c1','completed','partial',20000,20000,20000,10000,10000,'2026-12-31',10000,?) RETURNING id;`, [ts]);
+    await exec(`INSERT INTO sale_items(id,tenant_id,sale_id,variant_id,product_name,variant_name,sku,quantity_milli,unit_price,unit_cost,line_subtotal,line_total)
+      VALUES('si1','t1','s1','v1','Beras','','BR-1',2000,10000,5000,20000,20000) RETURNING id;`, []);
+    await exec(`INSERT INTO stock_movements(id,tenant_id,branch_id,warehouse_id,variant_id,movement_type,quantity_milli,unit_cost,reference_type,reference_id,created_by,created_at)
+      VALUES('sm1','t1','b1','w1','v1','initial',5000,5000,'initial','opening','u1',?) RETURNING id;`, [ts]);
+    await exec("INSERT INTO receivables(id,tenant_id,customer_id,sale_id,branch_id,original_amount,due_date,created_at,updated_at) VALUES('ar1','t1','c1','s1','b1',10000,'2026-12-31',?,?) RETURNING id;", [ts,ts]);
+    return { ts, exec };
+  }
+
+  it("returns goods atomically and restores stock only when requested", async () => {
+    const { ts } = await setup();
+    const result = await returnLocalSale(database!, {
+      id:"ret1", tenantId:"t1", saleId:"s1", returnNumber:"RET-001",
+      branchId:"b1", warehouseId:"w1", refundAmount:5000,
+      reason:"Barang rusak", restock:true, createdBy:"u1", createdAt:ts,
+      items:[{id:"ri1",saleItemId:"si1",variantId:"v1",quantityMilli:500,refundAmount:5000}],
+    });
+    expect(result).toEqual({id:"ret1",duplicate:false});
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id='w1' AND variant_id='v1';"))
+      .toEqual([{quantity_milli:5500}]);
+    expect(await database!.query("SELECT status FROM sales WHERE id='s1';"))
+      .toEqual([{status:"partially_returned"}]);
+    expect(await returnLocalSale(database!, {
+      id:"retry",tenantId:"t1",saleId:"s1",returnNumber:"RET-001",branchId:"b1",warehouseId:"w1",
+      refundAmount:5000,reason:"Barang rusak",restock:true,createdBy:"u1",createdAt:ts,
+      items:[{id:"ri-retry",saleItemId:"si1",variantId:"v1",quantityMilli:500,refundAmount:5000}],
+    })).toEqual({id:"ret1",duplicate:true});
+  });
+
+  it("voids a completed sale once and restores its stock", async () => {
+    const { ts } = await setup();
+    const result = await voidLocalSale(database!, {
+      tenantId:"t1",saleId:"s1",voidedAt:ts,voidedBy:"u1",reason:"Salah input",
+    });
+    expect(result).toEqual({saleId:"s1",duplicate:false});
+    expect(await database!.query("SELECT status,void_reason FROM sales WHERE id='s1';"))
+      .toEqual([{status:"voided",void_reason:"Salah input"}]);
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id='w1' AND variant_id='v1';"))
+      .toEqual([{quantity_milli:7000}]);
+    expect(await voidLocalSale(database!, {
+      tenantId:"t1",saleId:"s1",voidedAt:ts,voidedBy:"u1",reason:"Retry",
+    })).toEqual({saleId:"s1",duplicate:true});
+  });
+
+  it("settles receivables idempotently and updates the sale due balance", async () => {
+    const { ts } = await setup();
+    const input = {
+      id:"rp1",tenantId:"t1",receivableId:"ar1",paymentMethodId:"pm1",
+      clientTxId:"collect-tx1",amount:4000,paidAt:ts,createdBy:"u1",
+    };
+    expect(await collectLocalReceivable(database!,input)).toEqual({id:"rp1",duplicate:false});
+    expect(await collectLocalReceivable(database!,{...input,id:"retry"})).toEqual({id:"rp1",duplicate:true});
+    expect(await database!.query("SELECT paid_amount,balance,status FROM receivables WHERE id='ar1';"))
+      .toEqual([{paid_amount:4000,balance:6000,status:"partial"}]);
+    expect(await database!.query("SELECT paid_amount,due_amount,payment_status FROM sales WHERE id='s1';"))
+      .toEqual([{paid_amount:14000,due_amount:6000,payment_status:"partial"}]);
+  });
+
+  it("records earned and redeemed points in the same atomic transaction", async () => {
+    const { ts } = await setup();
+    expect(await recordLocalLoyaltyTransaction(database!, {
+      id:"lt1",tenantId:"t1",customerId:"c1",type:"earn",points:10,createdAt:ts,
+    })).toEqual({id:"lt1",duplicate:false});
+    expect(await redeemLocalLoyalty(database!, {
+      id:"lr1",valueAmount:300,transaction:{
+        id:"lt2",tenantId:"t1",customerId:"c1",type:"redeem",points:-3,
+        saleId:"s1",createdAt:ts,
+      },
+    })).toEqual({id:"lr1",duplicate:false});
+    expect(await database!.query("SELECT points_balance FROM customers WHERE id='c1';"))
+      .toEqual([{points_balance:7}]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM loyalty_redemptions WHERE id='lr1';"))
+      .toEqual([{count:1}]);
+    await expect(redeemLocalLoyalty(database!, {
+      id:"lr2",valueAmount:100,transaction:{
+        id:"lt3",tenantId:"t1",customerId:"c1",type:"redeem",points:-99,createdAt:ts,
+      },
+    })).rejects.toThrow(/Saldo poin pelanggan tidak mencukupi/);
+    expect(await database!.query("SELECT points_balance FROM customers WHERE id='c1';"))
+      .toEqual([{points_balance:7}]);
+  });
+});
