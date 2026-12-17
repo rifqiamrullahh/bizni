@@ -17,7 +17,7 @@ import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalPr
 import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
 import { getLocalCashSession, openLocalCashSession, closeLocalCashSession } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
-import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase } from "../../../../packages/database/src/purchasing";
+import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier } from "../../../../packages/database/src/purchasing";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -418,6 +418,25 @@ async function registerApplicationIpc(): Promise<void> {
         subtotal, discountAmount: Number(discountAmount),
         additionalCost: Number(additionalCost), taxAmount: Number(taxAmount),
         grandTotal, items,
+      });
+    },
+    "purchases:pay": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk mencatat pembayaran supplier.");
+      const value = inputObject(raw);
+      if (!Number.isSafeInteger(value.amount) || Number(value.amount) <= 0 || Number(value.amount) > 1_000_000_000_000) {
+        throw new Error("Nominal pembayaran harus berupa Rupiah bulat positif.");
+      }
+      const reference = value.reference == null || value.reference === ""
+        ? null : requiredText(value.reference, "Referensi pembayaran", 1, 120);
+      const paidAt = value.paidAt == null || value.paidAt === ""
+        ? new Date().toISOString() : requiredText(value.paidAt, "Tanggal pembayaran", 10, 40);
+      return payLocalSupplier(requireDatabase(), {
+        id: randomUUID(), tenantId: session.tenantId,
+        purchaseId: requiredText(value.purchaseId, "ID pembelian", 1, 64),
+        paymentMethodId: requiredText(value.paymentMethodId, "Metode pembayaran", 1, 64),
+        clientTxId: randomUUID(), amount: Number(value.amount), paidAt,
+        reference, createdBy: session.user.id,
       });
     },
     "purchases:receive": async (raw) => {
