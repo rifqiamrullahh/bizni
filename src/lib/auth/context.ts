@@ -138,7 +138,7 @@ export async function requirePageContext(permission?: Permission): Promise<Tenan
   if (!user) redirect("/login");
   const sessionCookies = await cookies();
   // Email sessions are only for owner setup/recovery, never operational access.
-  if (!verifyStaffSession(sessionCookies.get(STAFF_SESSION_COOKIE)?.value, user.id)) redirect("/owner-setup");
+  if (!verifyStaffSession(sessionCookies.get(STAFF_SESSION_COOKIE)?.value, user.id)) redirect("/staff-login");
   const ctx = await getTenantContext();
   if (!ctx) redirect("/onboarding");
   if (permission && !can(ctx.permissions, permission)) redirect("/forbidden");
