@@ -203,22 +203,22 @@ export async function receiveLocalPurchase(
   }
 
   return database.transaction(async () => {
-    await assertLocalAuthorization(database, { userId: input.receivedBy, tenantId: input.tenantId, permission: "purchases.manage" });
+    const purchase = await database.query<{ status: string; branch_id: string }>(
+      "SELECT status, branch_id FROM purchases WHERE tenant_id = ? AND id = ?;",
+      [input.tenantId, input.purchaseId],
+    );
+    if (!purchase[0]) throw new Error("Pesanan tidak ditemukan atau sudah tidak dapat menerima barang.");
+    await assertLocalAuthorization(database, {
+      userId: input.receivedBy, tenantId: input.tenantId,
+      permission: "purchases.manage", branchId: purchase[0].branch_id,
+    });
     const existing = await database.query<{ id: string }>(
       "SELECT id FROM purchase_receipts WHERE tenant_id = ? AND client_tx_id = ?;",
       [input.tenantId, input.clientTxId],
     );
     if (existing[0]) return { id: existing[0].id, duplicate: true };
 
-    const purchase = await database.query<{ status: string; branch_id: string }>(
-      "SELECT status, branch_id FROM purchases WHERE tenant_id = ? AND id = ?;",
-      [input.tenantId, input.purchaseId],
-    );
-    if (purchase[0]) await assertLocalAuthorization(database, {
-      userId: input.receivedBy, tenantId: input.tenantId,
-      permission: "purchases.manage", branchId: purchase[0].branch_id,
-    });
-    if (!purchase[0] || !["ordered", "partially_received"].includes(purchase[0].status)) {
+    if (!["ordered", "partially_received"].includes(purchase[0].status)) {
       throw new Error("Pesanan tidak ditemukan atau sudah tidak dapat menerima barang.");
     }
 
@@ -246,13 +246,6 @@ export async function payLocalSupplier(
 ): Promise<LocalWorkflowResult> {
   assertInteger(input.amount, "amount", false);
   return database.transaction(async () => {
-    await assertLocalAuthorization(database, { userId: input.createdBy, tenantId: input.tenantId, permission: "purchases.manage" });
-    const existing = await database.query<{ id: string }>(
-      "SELECT id FROM purchase_payments WHERE tenant_id = ? AND client_tx_id = ?;",
-      [input.tenantId, input.clientTxId],
-    );
-    if (existing[0]) return { id: existing[0].id, duplicate: true };
-
     const purchase = await database.query<{ branch_id: string }>(
       "SELECT branch_id FROM purchases WHERE tenant_id = ? AND id = ?;",
       [input.tenantId, input.purchaseId],
@@ -262,6 +255,11 @@ export async function payLocalSupplier(
       userId: input.createdBy, tenantId: input.tenantId,
       permission: "purchases.manage", branchId: purchase[0].branch_id,
     });
+    const existing = await database.query<{ id: string }>(
+      "SELECT id FROM purchase_payments WHERE tenant_id = ? AND client_tx_id = ?;",
+      [input.tenantId, input.clientTxId],
+    );
+    if (existing[0]) return { id: existing[0].id, duplicate: true };
     await database.query(
       `INSERT INTO purchase_payments (
         id, tenant_id, purchase_id, payment_method_id, client_tx_id,
@@ -290,13 +288,6 @@ export async function returnLocalPurchase(
   }
 
   return database.transaction(async () => {
-    await assertLocalAuthorization(database, { userId: input.createdBy, tenantId: input.tenantId, permission: "purchases.manage" });
-    const existing = await database.query<{ id: string }>(
-      "SELECT id FROM purchase_returns WHERE tenant_id = ? AND client_tx_id = ?;",
-      [input.tenantId, input.clientTxId],
-    );
-    if (existing[0]) return { id: existing[0].id, duplicate: true };
-
     const purchase = await database.query<{ branch_id: string }>(
       "SELECT branch_id FROM purchases WHERE tenant_id = ? AND id = ?;",
       [input.tenantId, input.purchaseId],
@@ -306,6 +297,11 @@ export async function returnLocalPurchase(
       userId: input.createdBy, tenantId: input.tenantId,
       permission: "purchases.manage", branchId: purchase[0].branch_id,
     });
+    const existing = await database.query<{ id: string }>(
+      "SELECT id FROM purchase_returns WHERE tenant_id = ? AND client_tx_id = ?;",
+      [input.tenantId, input.clientTxId],
+    );
+    if (existing[0]) return { id: existing[0].id, duplicate: true };
     await database.query(
       `INSERT INTO purchase_returns (
         id, tenant_id, purchase_id, client_tx_id, return_number,
