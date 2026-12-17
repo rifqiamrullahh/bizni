@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld("bizni", {
   getVersion: () => invoke("app:get-version"),
   getDatabaseStatus: () => invoke("database:get-status"),
   getSetupStatus: () => invoke("setup:get-status"),
+  getDashboardSummary: () => invoke("dashboard:get-summary"),
   createBusiness: (input: DesktopCommandMap["setup:create"]["input"]) => invoke("setup:create", input),
   login: (input: DesktopCommandMap["auth:login"]["input"]) => invoke("auth:login", input),
   logout: () => invoke("auth:logout"),
