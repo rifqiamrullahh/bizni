@@ -46,7 +46,7 @@ export interface DesktopCommandMap {
   "purchases:create": { input: { supplierId: string; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }; output: { id: string; duplicate: boolean } };
   "purchases:receive": { input: { purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }; output: { id: string; duplicate: boolean } };
   "purchases:pay": { input: { purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }; output: { id: string; duplicate: boolean } };
-  "purchases:return": { input: { purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; variantId: string; quantityMilli: number }> }; output: { id: string; duplicate: boolean } };
+  "purchases:return": { input: { purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; quantityMilli: number }> }; output: { id: string; duplicate: boolean } };
   "setup:create": {
     input: { businessName: string; ownerName: string; username: string; password: string; branchName: string };
     output: { success: true };
