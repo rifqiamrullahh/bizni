@@ -251,4 +251,15 @@ describe("atomic local settlement workflows", () => {
     expect(await database!.query("SELECT points_balance FROM customers WHERE id='c1';"))
       .toEqual([{points_balance:7}]);
   });
+  it("rejects fractional Rupiah refund amounts before recording a return", async () => {
+    const { ts } = await setup();
+    await expect(returnLocalSale(database!, {
+      id:"ret-fractional",tenantId:"t1",saleId:"s1",returnNumber:"RET-FRACTIONAL",
+      branchId:"b1",warehouseId:"w1",refundAmount:1000.5,
+      reason:"Barang rusak",restock:false,createdBy:"u1",createdAt:ts,
+      items:[{id:"ri-fractional",saleItemId:"si1",variantId:"v1",quantityMilli:100,refundAmount:1000.5}],
+    })).rejects.toThrow(/refundAmount harus berupa bilangan bulat nonnegatif/);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sale_returns;"))
+      .toEqual([{count:0}]);
+  });
 });
