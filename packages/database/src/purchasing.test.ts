@@ -1,0 +1,136 @@
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { applyMigrations } from "./migrations";
+import { readSqliteMigrations } from "./migration-files";
+import { NodeSqliteAdapter } from "./node-sqlite";
+import {
+  createLocalPurchaseOrder,
+  payLocalSupplier,
+  receiveLocalPurchase,
+  returnLocalPurchase,
+  type PurchaseOrderInput,
+  type PurchaseReceiptInput,
+} from "./purchasing";
+
+describe("atomic local purchasing workflows", () => {
+  let database: NodeSqliteAdapter | undefined;
+  afterEach(() => database?.close());
+
+  async function setup() {
+    database = new NodeSqliteAdapter(":memory:");
+    const directory = fileURLToPath(new URL("../sqlite/migrations/", import.meta.url));
+    await applyMigrations(database, await readSqliteMigrations(directory));
+    const ts = "2026-12-17T10:00:00.000Z";
+    await database.query("INSERT INTO tenants(id, name, created_at, updated_at) VALUES (?, ?, ?, ?) RETURNING id;", ["tenant-1", "Toko", ts, ts]);
+    await database.query("INSERT INTO profiles(id, username, full_name, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;", ["user-1", "admin", "Admin", "hash", ts, ts]);
+    await database.query("INSERT INTO branches(id, tenant_id, code, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;", ["branch-1", "tenant-1", "PST", "Pusat", ts, ts]);
+    await database.query("INSERT INTO warehouses(id, tenant_id, branch_id, code, name, is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?) RETURNING id;", ["warehouse-1", "tenant-1", "branch-1", "UTAMA", "Gudang", ts, ts]);
+    await database.query("INSERT INTO products(id, tenant_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id;", ["product-1", "tenant-1", "Beras", ts, ts]);
+    await database.query("INSERT INTO product_variants(id, tenant_id, product_id, sku, sell_price, cost_price, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id;", ["variant-1", "tenant-1", "product-1", "BR-001", 15000, 10000, ts, ts]);
+    await database.query("INSERT INTO suppliers(id, tenant_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id;", ["supplier-1", "tenant-1", "Supplier Beras", ts, ts]);
+    await database.query("INSERT INTO payment_methods(id, tenant_id, type, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;", ["transfer-1", "tenant-1", "transfer", "Transfer", ts, ts]);
+    return { ts };
+  }
+
+  function order(ts: string, overrides: Partial<PurchaseOrderInput> = {}): PurchaseOrderInput {
+    return {
+      id: "purchase-1",
+      tenantId: "tenant-1",
+      supplierId: "supplier-1",
+      branchId: "branch-1",
+      warehouseId: "warehouse-1",
+      clientTxId: "po-tx-1",
+      poNumber: "PO-0001",
+      orderDate: ts.slice(0, 10),
+      createdAt: ts,
+      createdBy: "user-1",
+      subtotal: 20000,
+      discountAmount: 0,
+      additionalCost: 0,
+      taxAmount: 0,
+      grandTotal: 20000,
+      items: [{
+        id: "purchase-item-1",
+        variantId: "variant-1",
+        quantityMilli: 2000,
+        unitCost: 10000,
+        discountAmount: 0,
+        lineTotal: 20000,
+      }],
+      ...overrides,
+    };
+  }
+
+  function receipt(ts: string, id: string, txId: string, qty: number): PurchaseReceiptInput {
+    return {
+      id,
+      tenantId: "tenant-1",
+      purchaseId: "purchase-1",
+      clientTxId: txId,
+      receivedAt: ts,
+      receivedBy: "user-1",
+      items: [{
+        id: `receipt-item-${id}`,
+        purchaseItemId: "purchase-item-1",
+        quantityMilli: qty,
+        unitCost: 10000,
+      }],
+    };
+  }
+
+  it("creates a purchase, receives stock in stages, pays supplier, and returns goods", async () => {
+    const { ts } = await setup();
+    expect(await createLocalPurchaseOrder(database!, order(ts)))
+      .toEqual({ id: "purchase-1", duplicate: false });
+    expect(await createLocalPurchaseOrder(database!, order(ts, { id: "po-retry" })))
+      .toEqual({ id: "purchase-1", duplicate: true });
+
+    await receiveLocalPurchase(database!, receipt(ts, "receipt-1", "receipt-tx-1", 1000));
+    expect(await database!.query("SELECT status FROM purchases WHERE id = 'purchase-1';"))
+      .toEqual([{ status: "partially_received" }]);
+    await receiveLocalPurchase(database!, receipt(ts, "receipt-2", "receipt-tx-2", 1000));
+    expect(await database!.query("SELECT status FROM purchases WHERE id = 'purchase-1';"))
+      .toEqual([{ status: "received" }]);
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id = 'warehouse-1';"))
+      .toEqual([{ quantity_milli: 2000 }]);
+
+    await payLocalSupplier(database!, {
+      id: "payment-1", tenantId: "tenant-1", purchaseId: "purchase-1",
+      paymentMethodId: "transfer-1", clientTxId: "payment-tx-1",
+      amount: 10000, paidAt: ts, createdBy: "user-1",
+    });
+    await returnLocalPurchase(database!, {
+      id: "return-1", tenantId: "tenant-1", purchaseId: "purchase-1",
+      clientTxId: "return-tx-1", returnNumber: "RTB-0001",
+      warehouseId: "warehouse-1", totalAmount: 5000,
+      reason: "Kemasan rusak", createdBy: "user-1", createdAt: ts,
+      items: [{
+        id: "return-item-1", purchaseItemId: "purchase-item-1",
+        variantId: "variant-1", quantityMilli: 500, amount: 5000,
+      }],
+    });
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id = 'warehouse-1';"))
+      .toEqual([{ quantity_milli: 1500 }]);
+    expect(await database!.query("SELECT returned_amount, payment_status FROM purchases WHERE id = 'purchase-1';"))
+      .toEqual([{ returned_amount: 5000, payment_status: "partial" }]);
+
+    await payLocalSupplier(database!, {
+      id: "payment-2", tenantId: "tenant-1", purchaseId: "purchase-1",
+      paymentMethodId: "transfer-1", clientTxId: "payment-tx-2",
+      amount: 5000, paidAt: ts, createdBy: "user-1",
+    });
+    expect(await database!.query("SELECT paid_amount, returned_amount, payment_status FROM purchases WHERE id = 'purchase-1';"))
+      .toEqual([{ paid_amount: 15000, returned_amount: 5000, payment_status: "paid" }]);
+  });
+
+  it("rolls back an over-receipt without retaining the receipt header", async () => {
+    const { ts } = await setup();
+    await createLocalPurchaseOrder(database!, order(ts));
+    await expect(receiveLocalPurchase(database!, receipt(ts, "receipt-over", "receipt-tx-over", 3000)))
+      .rejects.toThrow(/Penerimaan melebihi/);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM purchase_receipts;"))
+      .toEqual([{ count: 0 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM stock_movements;"))
+      .toEqual([{ count: 0 }]);
+  });
+});
