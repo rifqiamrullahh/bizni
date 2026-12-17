@@ -61,6 +61,12 @@ describe("atomic local settlement workflows", () => {
       refundAmount:5000,reason:"Barang rusak",restock:true,createdBy:"u1",createdAt:ts,
       items:[{id:"ri-retry",saleItemId:"si1",variantId:"v1",quantityMilli:500,refundAmount:5000}],
     })).toEqual({id:"ret1",duplicate:true});
+    await expect(returnLocalSale(database!, {
+      id:"ret-conflict",tenantId:"t1",saleId:"s1",returnNumber:"RET-001",
+      branchId:"b1",warehouseId:"w1",refundAmount:4000,
+      reason:"Barang rusak",restock:true,createdBy:"u1",createdAt:ts,
+      items:[{id:"ri-conflict",saleItemId:"si1",variantId:"v1",quantityMilli:400,refundAmount:4000}],
+    })).rejects.toThrow(/Nomor retur sudah digunakan/);
   });
 
   it("reverses loyalty points proportionally across multiple partial returns", async () => {
