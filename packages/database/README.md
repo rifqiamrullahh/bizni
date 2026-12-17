@@ -34,3 +34,11 @@ Local persistence foundation for Bizni Windows and Android.
 `src/settlements.ts` adds atomic sale return and void operations, receivable collection, and loyalty earn/redeem ledger operations. Return item quantities and refund totals are checked before commit; stock restoration is driven by the immutable movement ledger. Void marks the sale with audit metadata and restores stock. Cash refund settlement for voids/returns and loyalty-rule-driven automatic earning are still separate follow-up work.
 
 `src/node-sqlite.ts` provides the Node/Electron main-process SQLite adapter, and `src/migration-files.ts` loads the packaged migration chain. `src/sales.ts` now persists an already-priced local sale atomically: it checks idempotency, branch/catalog availability, stock, payment methods, customer credit limit, allocates an invoice number, records sale/payment/stock ledgers, and creates a receivable when needed. It uses the shared pricing output supplied by the application; it does not yet replace the SaaS checkout routes or provide Android's Capacitor adapter. `src/purchasing.ts` adds atomic purchase-order creation, staged goods receipt, supplier payment, and purchase-return workflows; receipt and return operations update stock through the append-only movement ledger.
+
+## First-run setup and local accounts
+
+`src/setup.ts` creates the first business, owner profile, owner role with the complete permission catalogue, primary branch, default warehouse, store settings, and initial cash/transfer/QRIS payment methods in one transaction. Setup is allowed only when the local database has no business yet.
+
+`src/credentials.ts` hashes passwords using PBKDF2-HMAC-SHA-256 with a unique 16-byte random salt, 310,000 iterations, and a 256-bit derived key. The helper uses Web Crypto so the same credential format can be used by supported browser/WebView and Node runtimes. `src/auth.ts` authenticates active local profiles and updates the last-login timestamp. The UI and platform shell must still enforce session timeout, lock-screen behavior, and rate limiting.
+
+`src/index.ts` exports the migration runner, adapters, credentials, authentication, setup, and local sales/purchasing/settlement workflows. These exports are the package API; the Next.js SaaS routes have not been switched to this local persistence layer.
