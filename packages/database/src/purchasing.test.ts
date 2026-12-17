@@ -164,6 +164,27 @@ describe("atomic local purchasing workflows", () => {
       .rejects.toThrow(/akses ke cabang/i);
   });
 
+  it("uses shared half-up Rupiah arithmetic for fractional purchase quantities", async () => {
+    const { ts } = await setup();
+    const input = order(ts, {
+      subtotal: 15002,
+      grandTotal: 15002,
+      items: [{
+        id: "purchase-item-rounding",
+        variantId: "variant-1",
+        quantityMilli: 1500,
+        unitCost: 10001,
+        discountAmount: 0,
+        lineTotal: 15002,
+      }],
+    });
+    expect(await createLocalPurchaseOrder(database!, input))
+      .toEqual({ id: "purchase-1", duplicate: false });
+    expect(await database!.query(
+      "SELECT subtotal, grand_total FROM purchases WHERE id = 'purchase-1';",
+    )).toEqual([{ subtotal: 15002, grand_total: 15002 }]);
+  });
+
   it("rolls back an over-receipt without retaining the receipt header", async () => {
     const { ts } = await setup();
     await createLocalPurchaseOrder(database!, order(ts));
