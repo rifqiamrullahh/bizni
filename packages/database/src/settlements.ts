@@ -1,5 +1,6 @@
 import type { SqliteMigrationAdapter } from "./migrations";
 import { assertLocalAuthorization } from "./authorization";
+import { assertRupiah } from "../../domain/src/money";
 
 export interface LocalSaleReturnInput {
   id: string;
@@ -66,12 +67,17 @@ export interface LocalLoyaltyRedemptionInput {
 }
 
 function assertPositiveInteger(value: number, field: string): void {
-  if (!Number.isSafeInteger(value) || value <= 0) {
+  try {
+    assertRupiah(value, field);
+  } catch {
     throw new Error(`${field} harus berupa bilangan bulat positif.`);
   }
+  if (value === 0) throw new Error(`${field} harus berupa bilangan bulat positif.`);
 }
 function assertNonNegativeInteger(value: number, field: string): void {
-  if (!Number.isSafeInteger(value) || value < 0) {
+  try {
+    assertRupiah(value, field);
+  } catch {
     throw new Error(`${field} harus berupa bilangan bulat nonnegatif.`);
   }
 }
