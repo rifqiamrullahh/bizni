@@ -72,14 +72,3 @@ export async function switchBranchAction(branchId: string): Promise<void> {
   (await cookies()).set(BRANCH_COOKIE, id, cookieOptions);
 }
 
-export async function acceptInvitationAction(token: string): Promise<ActionResult> {
-  const user = await getCurrentUser();
-  if (!user) return { ok: false, error: "Silakan login terlebih dahulu" };
-  const parsed = z.string().min(20).max(200).safeParse(token);
-  if (!parsed.success) return { ok: false, error: "Tautan undangan tidak valid" };
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.rpc("accept_invitation", { p_token: parsed.data });
-  if (error || !data) return { ok: false, error: error?.message ?? "Undangan tidak valid" };
-  (await cookies()).set(TENANT_COOKIE, data, cookieOptions);
-  return { ok: true };
-}
