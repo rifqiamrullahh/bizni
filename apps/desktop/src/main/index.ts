@@ -12,6 +12,7 @@ import { readSqliteMigrations } from "../../../../packages/database/src/migratio
 import { hashLocalPassword } from "../../../../packages/database/src/credentials";
 import { authenticateLocalUser } from "../../../../packages/database/src/auth";
 import { isBizniInitialized, setupLocalBusiness } from "../../../../packages/database/src/setup";
+import { assertLocalAuthorization } from "../../../../packages/database/src/authorization";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -88,6 +89,62 @@ async function registerApplicationIpc(): Promise<void> {
     "setup:get-status": async () => ({
       initialized: await isBizniInitialized(requireDatabase()),
     }),
+    "dashboard:get-summary": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka dashboard.");
+      const db = requireDatabase();
+      await assertLocalAuthorization(db, {
+        userId: session.user.id, tenantId: session.tenantId,
+        permission: "dashboard.view", branchId: session.branchId,
+      });
+      const now = new Date();
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
+      const [sales, products, stock, recentSales] = await Promise.all([
+        db.query<{ total: number; count: number }>(
+          `SELECT COALESCE(SUM(grand_total), 0) AS total, COUNT(*) AS count
+           FROM sales WHERE tenant_id = ? AND branch_id = ?
+             AND status <> 'voided' AND created_at >= ? AND created_at < ?;`,
+          [session.tenantId, session.branchId, start, end],
+        ),
+        db.query<{ count: number }>(
+          `SELECT COUNT(DISTINCT p.id) AS count FROM products p
+           JOIN product_variants pv ON pv.tenant_id = p.tenant_id AND pv.product_id = p.id
+           LEFT JOIN branch_products bp ON bp.tenant_id = pv.tenant_id
+             AND bp.variant_id = pv.id AND bp.branch_id = ?
+           WHERE p.tenant_id = ? AND p.status = 'active' AND p.deleted_at IS NULL
+             AND pv.status = 'active' AND pv.deleted_at IS NULL
+             AND COALESCE(bp.is_available, 1) = 1;`,
+          [session.branchId, session.tenantId],
+        ),
+        db.query<{ count: number }>(
+          `SELECT COUNT(*) AS count FROM product_variants pv
+           JOIN products p ON p.tenant_id = pv.tenant_id AND p.id = pv.product_id
+           LEFT JOIN stock_balances sb ON sb.tenant_id = pv.tenant_id
+             AND sb.variant_id = pv.id AND sb.warehouse_id = ?
+           WHERE pv.tenant_id = ? AND p.status = 'active' AND p.deleted_at IS NULL
+             AND pv.status = 'active' AND pv.deleted_at IS NULL
+             AND p.track_stock = 1 AND pv.min_stock_milli > 0
+             AND COALESCE(sb.quantity_milli, 0) <= pv.min_stock_milli;`,
+          [session.branchId, session.tenantId],
+        ),
+        db.query<{ invoice_number: string; grand_total: number; created_at: string; status: string }>(
+          `SELECT invoice_number, grand_total, created_at, status FROM sales
+           WHERE tenant_id = ? AND branch_id = ? ORDER BY created_at DESC LIMIT 5;`,
+          [session.tenantId, session.branchId],
+        ),
+      ]);
+      return {
+        todaySales: Number(sales[0]?.total ?? 0),
+        todayTransactions: Number(sales[0]?.count ?? 0),
+        activeProducts: Number(products[0]?.count ?? 0),
+        lowStockVariants: Number(stock[0]?.count ?? 0),
+        recentSales: recentSales.map(row => ({
+          invoiceNumber: row.invoice_number, grandTotal: Number(row.grand_total),
+          createdAt: row.created_at, status: row.status,
+        })),
+      };
+    },
     "setup:create": async (raw) => {
       const value = inputObject(raw);
       const businessName = requiredText(value.businessName, "Nama usaha", 2, 120);
