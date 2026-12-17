@@ -212,6 +212,22 @@ export async function commitLocalSale(
       permission: "sales.create",
       branchId: input.branchId,
     });
+    if (input.itemDiscountTotal > 0 || input.transactionDiscount > 0) {
+      await assertLocalAuthorization(database, {
+        userId: input.cashierId,
+        tenantId: input.tenantId,
+        permission: "sales.discount",
+        branchId: input.branchId,
+      });
+    }
+    if (input.dueAmount > 0) {
+      await assertLocalAuthorization(database, {
+        userId: input.cashierId,
+        tenantId: input.tenantId,
+        permission: "sales.credit",
+        branchId: input.branchId,
+      });
+    }
     const existing = await database.query<ExistingSale>(
       "SELECT id, invoice_number, branch_id FROM sales WHERE tenant_id = ? AND client_tx_id = ?;",
       [input.tenantId, input.clientTxId],
