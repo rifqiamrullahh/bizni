@@ -57,7 +57,7 @@ CREATE TABLE purchases (
   FOREIGN KEY (tenant_id, warehouse_id) REFERENCES warehouses(tenant_id, id),
   FOREIGN KEY (created_by) REFERENCES profiles(id),
   FOREIGN KEY (received_by) REFERENCES profiles(id),
-  CHECK (paid_amount + returned_amount <= grand_total OR returned_amount >= 0)
+  CHECK (returned_amount <= grand_total)
 ) STRICT;
 CREATE INDEX idx_purchases_tenant_date ON purchases(tenant_id, order_date DESC);
 CREATE INDEX idx_purchases_supplier ON purchases(tenant_id, supplier_id, order_date DESC);
