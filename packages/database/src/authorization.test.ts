@@ -21,6 +21,8 @@ describe("local authorization guard", () => {
       username: "pemilik",
       fullName: "Pemilik",
       passwordHash: "hash",
+      pinHash: "pbkdf2-sha256-pin$test-salt$test-digest",
+      recoverySecretHash: "a".repeat(64),
       roleId: "role-owner",
       tenantUserId: "membership-owner",
       branchId: "branch-1",
