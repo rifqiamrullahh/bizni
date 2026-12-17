@@ -43,10 +43,10 @@ describe("SQLite catalog and inventory migration", () => {
       `INSERT INTO stock_movements (
         id, tenant_id, branch_id, warehouse_id, variant_id, movement_type,
         quantity_milli, reference_type, reference_id, created_at
-      ) VALUES (?, ?, ?, ?, ?, 'initial', ?, 'initial', ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'inventory_test', ?, ?)`,
     );
-    movement.run("movement-1", "tenant-1", "branch-1", "warehouse-1", "variant-1", 12500, "ref-1", timestamp);
-    movement.run("movement-2", "tenant-1", "branch-1", "warehouse-1", "variant-1", -2500, "ref-2", timestamp);
+    movement.run("movement-1", "tenant-1", "branch-1", "warehouse-1", "variant-1", "initial", 12500, "ref-1", timestamp);
+    movement.run("movement-2", "tenant-1", "branch-1", "warehouse-1", "variant-1", "sale", -2500, "ref-2", timestamp);
 
     expect(
       db.prepare("SELECT quantity_milli FROM stock_balances WHERE warehouse_id = ? AND variant_id = ?")
