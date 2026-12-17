@@ -101,7 +101,7 @@ declare global {
       createPurchase(input: { supplierId: string; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
       receivePurchase(input: { purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
       payPurchase(input: { purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }): Promise<{ id: string; duplicate: boolean }>;
-      returnPurchase(input: { purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; variantId: string; quantityMilli: number }> }): Promise<{ id: string; duplicate: boolean }>;
+      returnPurchase(input: { purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; quantityMilli: number }> }): Promise<{ id: string; duplicate: boolean }>;
       createBusiness(input: { businessName: string; ownerName: string; username: string; password: string; branchName: string }): Promise<{ success: true }>;
       login(input: { username: string; password: string }): Promise<{ success: true; user: BizniUser; businessName: string; branchName: string }>;
       logout(): Promise<{ success: true }>;
@@ -409,7 +409,7 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
           throw new Error("Jumlah retur tidak valid atau melebihi sisa barang yang dapat diretur.");
         }
         if (qty > 0) items.push({
-          purchaseItemId: item.id, variantId: item.variantId,
+          purchaseItemId: item.id,
           quantityMilli: Math.round(qty * 1000),
         });
       }
