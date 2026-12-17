@@ -49,17 +49,22 @@ Production and SaaS staging: untouched
 - [x] Add atomic local purchasing services for purchase orders, staged receiving, supplier payments, and purchase returns.
 - [x] Add purchasing workflow tests for partial/full receipt, stock projection, supplier balance, returns, idempotency, and rollback.
 
+- [x] Add first-run local business setup with owner role, all default permissions, branch, warehouse, store settings, and initial payment methods.
+- [x] Add portable PBKDF2-SHA-256 password hashing and local profile authentication.
+- [x] Add local cash-session open, cash movement, and close/reconciliation workflows.
+- [x] Export local persistence services through the database package entry point.
+
 ### Validation
 
-CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 initially exposed two test assertion mismatches (the immutable triggers returned a more specific message); the error text was corrected. Migrations 0005–0006 and their tests are committed. CI run `50022390617` passed after the loyalty assertion correction. The Node adapter and full migration chain passed CI run `50023089810`. The local sale workflow, all six migrations, generated DB types, and production build passed CI run `50023202309`. Local purchasing services and tests passed in CI run `50024000939` on commit `e5f79d4`. Settlement services and tests were added afterward; the latest CI run is pending.
+CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 initially exposed two test assertion mismatches (the immutable triggers returned a more specific message); the error text was corrected. Migrations 0005–0006 and their tests are committed. CI run `50022390617` passed after the loyalty assertion correction. The Node adapter and full migration chain passed CI run `50023089810`. The local sale workflow, all six migrations, generated DB types, and production build passed CI run `50023202309`. Local purchasing services and tests passed in CI run `50024000939` on commit `e5f79d4`. Settlement services and tests were added and validated in run `50029522134` on commit `d883b35`. First-run setup, password hashing/authentication, and cash-session workflows were added afterward. Earlier typecheck runs exposed a strict `BufferSource` type mismatch in the PBKDF2 salt; this has been corrected by copying the salt to an `ArrayBuffer`. CI for the latest commit is pending.
 
 ## Current commit scope
 
-The work adds a separate domain package, local SQLite schema, a Node/Electron adapter, migration loader, and an atomic local sale persistence service. The existing Next.js/Supabase app is not switched to this service yet; the new local flow is tested in isolation first.
+The work adds a separate domain package, six local SQLite migrations, a Node/Electron adapter, migration loader, atomic sales/purchasing/settlement services, first-run setup, local credentials/authentication, and cash-session reconciliation. The existing Next.js/Supabase app is not switched to this service yet; the new local flow is tested in isolation first.
 
 ## Next milestones
 
-1. Verify CI for sale returns/voids, receivable settlement, and loyalty workflows; cash refund settlement and automatic loyalty-rule accrual remain follow-up work.
+1. Verify CI for first-run setup, local credentials/authentication, and cash-session workflows; cash refund settlement and automatic loyalty-rule accrual remain follow-up work.
 2. Connect shared pricing and permission domain modules to the local application services.
 4. Add the Windows local service and Electron shell, then package SQL migrations as app resources.
 5. Add the Android SQLite adapter and Capacitor shell.
