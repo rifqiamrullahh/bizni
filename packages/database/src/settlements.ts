@@ -107,7 +107,6 @@ export async function returnLocalSale(
     if (!sale[0] || !["completed", "partially_returned"].includes(sale[0].status)) {
       throw new Error("Penjualan tidak ditemukan atau sudah tidak dapat diretur.");
     }
-    await assertLocalAuthorization(database, { userId: input.createdBy, tenantId: input.tenantId, permission: "sales.return", branchId: input.branchId });
     if (sale[0].branch_id !== input.branchId) {
       throw new Error("Retur harus diproses pada cabang asal penjualan.");
     }
@@ -156,7 +155,6 @@ export async function voidLocalSale(
       userId: input.voidedBy, tenantId: input.tenantId,
       permission: "sales.void", branchId: rows[0].branch_id,
     });
-    await assertLocalAuthorization(database, { userId: input.voidedBy, tenantId: input.tenantId, permission: "sales.void", branchId: rows[0].branch_id });
     if (rows[0].status === "voided") return { saleId: input.saleId, duplicate: true };
     if (rows[0].status !== "completed") throw new Error("Hanya penjualan selesai tanpa retur yang dapat dibatalkan.");
 
@@ -190,11 +188,6 @@ export async function collectLocalReceivable(
     );
     if (existing[0]) return { id: existing[0].id, duplicate: true };
 
-    const receivables = await database.query<{ branch_id: string }>(
-      "SELECT branch_id FROM receivables WHERE tenant_id = ? AND id = ?;", [input.tenantId, input.receivableId],
-    );
-    if (!receivables[0]) throw new Error("Piutang tidak ditemukan.");
-    await assertLocalAuthorization(database, { userId: input.createdBy, tenantId: input.tenantId, permission: "receivables.manage", branchId: receivables[0].branch_id });
     await database.query(
       `INSERT INTO receivable_payments (
         id, tenant_id, receivable_id, payment_method_id, client_tx_id,
