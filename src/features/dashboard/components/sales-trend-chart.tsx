@@ -41,8 +41,8 @@ export function SalesTrendChart({ series, className }: { series: readonly DailyP
             <AreaChart data={[...series]} margin={{ left: 0, right: 12, top: 8 }}>
               <defs>
                 <linearGradient id="dashboard-revenue" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#059669" stopOpacity={0.25} />
-                  <stop offset="100%" stopColor="#059669" stopOpacity={0} />
+                  <stop offset="0%" stopColor="#1F4BFF" stopOpacity={0.25} />
+                  <stop offset="100%" stopColor="#1F4BFF" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
@@ -57,7 +57,7 @@ export function SalesTrendChart({ series, className }: { series: readonly DailyP
               />
               <YAxis tickFormatter={(value: number) => compact.format(value)} tick={{ fontSize: 11, fill: "#64748b" }} tickLine={false} axisLine={false} width={44} />
               <Tooltip content={<ChartTooltip />} />
-              <Area type="monotone" dataKey="revenue" name="Omzet" stroke="#059669" strokeWidth={2} fill="url(#dashboard-revenue)" dot={{ r: 2, strokeWidth: 0, fill: "#059669" }} activeDot={{ r: 4 }} />
+              <Area type="monotone" dataKey="revenue" name="Omzet" stroke="#1F4BFF" strokeWidth={2} fill="url(#dashboard-revenue)" dot={{ r: 2, strokeWidth: 0, fill: "#1F4BFF" }} activeDot={{ r: 4 }} />
             </AreaChart>
           </ResponsiveContainer>
         )}
