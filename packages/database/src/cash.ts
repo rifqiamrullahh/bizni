@@ -1,6 +1,5 @@
 import type { SqliteMigrationAdapter } from "./migrations";
 import { assertLocalAuthorization } from "./authorization";
-import { assertLocalAuthorization } from "./authorization";
 
 export interface OpenCashSessionInput {
   id: string;
@@ -29,7 +28,6 @@ export interface CloseCashSessionInput {
   closedAt: string;
   closedBy: string;
   countedCash: number;
-  closedBy: string;
   note?: string | null;
 }
 
