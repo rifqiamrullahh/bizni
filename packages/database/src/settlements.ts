@@ -1,6 +1,5 @@
 import type { SqliteMigrationAdapter } from "./migrations";
 import { assertLocalAuthorization } from "./authorization";
-import { assertLocalAuthorization } from "./authorization";
 
 export interface LocalSaleReturnInput {
   id: string;
