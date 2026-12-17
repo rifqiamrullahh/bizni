@@ -112,6 +112,13 @@ describe("atomic local settlement workflows", () => {
       [ts],
     );
     await database!.query(
+      `INSERT INTO loyalty_transactions (
+        id, tenant_id, customer_id, type, points, balance_after,
+        sale_id, created_by, created_at
+      ) VALUES ('earn-void-s1', 't1', 'c1', 'earn', 5, 5, 's1', 'u1', ?) RETURNING id;`,
+      [ts],
+    );
+    await database!.query(
       "UPDATE sales SET cash_session_id = 'cs-void' WHERE tenant_id = 't1' AND id = 's1' RETURNING id;",
     );
     await database!.query(
@@ -146,6 +153,12 @@ describe("atomic local settlement workflows", () => {
     expect(await database!.query(
       "SELECT COUNT(*) AS count FROM cash_movements WHERE id='sale-void-refund-s1';",
     )).toEqual([{count:1}]);
+    expect(await database!.query(
+      "SELECT points_balance FROM customers WHERE id='c1';",
+    )).toEqual([{points_balance:0}]);
+    expect(await database!.query(
+      "SELECT type, points FROM loyalty_transactions WHERE sale_id='s1' ORDER BY type;",
+    )).toEqual([{type:"earn",points:5},{type:"reverse",points:-5}]);
   });
 
   it("settles receivables idempotently and updates the sale due balance", async () => {
