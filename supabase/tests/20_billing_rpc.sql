@@ -296,6 +296,17 @@ insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) value
   ('00000000-0000-0000-0000-00000000e002', 'billing-rpc-other@test.id', now(), '{"full_name":"Billing Other"}')
 on conflict (id) do nothing;
 
+-- Match the current signup contract: reserve Owner username/PIN before
+-- create_tenant attaches the operational staff identity.
+set role service_role;
+select public.reserve_owner_credentials(
+  '00000000-0000-0000-0000-00000000e001',
+  'billing-rpc-owner@test.id',
+  'billing-owner',
+  '123456'
+);
+reset role;
+
 select bt.login('00000000-0000-0000-0000-00000000e001');
 select public.create_tenant('Billing RPC', 'billing-rpc', 'retail', 'Pusat');
 select bt.login(null);
