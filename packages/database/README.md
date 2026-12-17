@@ -21,4 +21,6 @@ Local persistence foundation for Bizni Windows and Android.
 
 `sqlite/migrations/0001_local_foundation.sql` establishes local business identity, local user accounts, roles, permissions, branches, warehouses, and store settings.
 
-`sqlite/migrations/0002_catalog_inventory.sql` adds categories, brands, units, products, variants, barcodes, branch-specific availability/prices, the stock movement ledger, and its materialized balance projection. Stock quantities are integer milli-units; stock balances are updated by the ledger trigger.\n\nSales, purchasing, receivables, loyalty, audit, and LAN sync tables are not ported yet. They will be added in dependency order with tests for their constraints and transactional behavior.
+`sqlite/migrations/0002_catalog_inventory.sql` adds categories, brands, units, products, variants, barcodes, branch-specific availability/prices, the stock movement ledger, and its materialized balance projection. Stock quantities are integer milli-units; stock balances are updated by the ledger trigger.
+
+Sales, purchasing, receivables, loyalty, audit, and LAN sync tables are not ported yet. They will be added in dependency order with tests for their constraints and transactional behavior.
