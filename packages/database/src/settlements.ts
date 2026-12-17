@@ -1,5 +1,6 @@
 import type { SqliteMigrationAdapter } from "./migrations";
 import { assertLocalAuthorization } from "./authorization";
+import { assertLocalAuthorization } from "./authorization";
 
 export interface LocalSaleReturnInput {
   id: string;
@@ -90,6 +91,10 @@ export async function returnLocalSale(
   }
 
   return database.transaction(async () => {
+    await assertLocalAuthorization(database, {
+      userId: input.createdBy, tenantId: input.tenantId,
+      permission: "sales.return", branchId: input.branchId,
+    });
     const existing = await database.query<{ id: string }>(
       "SELECT id FROM sale_returns WHERE tenant_id = ? AND return_number = ?;",
       [input.tenantId, input.returnNumber],
@@ -147,6 +152,10 @@ export async function voidLocalSale(
       [input.tenantId, input.saleId],
     );
     if (!rows[0]) throw new Error("Penjualan tidak ditemukan.");
+    await assertLocalAuthorization(database, {
+      userId: input.voidedBy, tenantId: input.tenantId,
+      permission: "sales.void", branchId: rows[0].branch_id,
+    });
     await assertLocalAuthorization(database, { userId: input.voidedBy, tenantId: input.tenantId, permission: "sales.void", branchId: rows[0].branch_id });
     if (rows[0].status === "voided") return { saleId: input.saleId, duplicate: true };
     if (rows[0].status !== "completed") throw new Error("Hanya penjualan selesai tanpa retur yang dapat dibatalkan.");
@@ -166,6 +175,15 @@ export async function collectLocalReceivable(
 ): Promise<{ id: string; duplicate: boolean }> {
   assertPositiveInteger(input.amount, "amount");
   return database.transaction(async () => {
+    const receivable = await database.query<{ branch_id: string }>(
+      "SELECT branch_id FROM receivables WHERE tenant_id = ? AND id = ?;",
+      [input.tenantId, input.receivableId],
+    );
+    if (!receivable[0]) throw new Error("Piutang tidak ditemukan.");
+    await assertLocalAuthorization(database, {
+      userId: input.createdBy, tenantId: input.tenantId,
+      permission: "receivables.manage", branchId: receivable[0].branch_id,
+    });
     const existing = await database.query<{ id: string }>(
       "SELECT id FROM receivable_payments WHERE tenant_id = ? AND client_tx_id = ?;",
       [input.tenantId, input.clientTxId],
@@ -204,6 +222,10 @@ export async function recordLocalLoyaltyTransaction(
   if (input.type === "expire" && input.points > 0) throw new Error("Poin kedaluwarsa harus negatif.");
 
   return database.transaction(async () => {
+    if (!input.createdBy) throw new Error("Pengguna pencatat poin wajib ditentukan.");
+    await assertLocalAuthorization(database, {
+      userId: input.createdBy, tenantId: input.tenantId, permission: "loyalty.manage",
+    });
     const existing = await database.query<{ id: string }>(
       "SELECT id FROM loyalty_transactions WHERE tenant_id = ? AND id = ?;",
       [input.tenantId, input.id],
@@ -246,6 +268,11 @@ export async function redeemLocalLoyalty(
     throw new Error("Transaksi penukaran harus menggunakan poin negatif.");
   }
   return database.transaction(async () => {
+    if (!input.transaction.createdBy) throw new Error("Pengguna pencatat poin wajib ditentukan.");
+    await assertLocalAuthorization(database, {
+      userId: input.transaction.createdBy, tenantId: input.transaction.tenantId,
+      permission: "loyalty.manage",
+    });
     const existing = await database.query<{ id: string }>(
       "SELECT id FROM loyalty_redemptions WHERE tenant_id = ? AND id = ?;",
       [input.transaction.tenantId, input.id],
