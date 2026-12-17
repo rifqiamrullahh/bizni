@@ -12,7 +12,7 @@ export async function readSqliteMigrations(directory: string): Promise<SqliteMig
     .map((entry) => {
       const match = FILE_PATTERN.exec(entry.name);
       if (!match) throw new Error(`Nama file migrasi tidak valid: ${entry.name}`);
-      return { file: entry.name, version: Number(match[1]), name: match[2] };
+      return { file: entry.name, version: Number(match[1]), name: match[2]! };
     })
     .sort((a, b) => a.version - b.version);
 
