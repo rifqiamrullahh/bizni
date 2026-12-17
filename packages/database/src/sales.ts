@@ -398,6 +398,47 @@ export async function commitLocalSale(
         "UPDATE customers SET total_spent = total_spent + ?, updated_at = ? WHERE tenant_id = ? AND id = ? RETURNING id;",
         [input.grandTotal, input.createdAt, input.tenantId, input.customerId],
       );
+
+      const loyaltyRules = await database.query<{
+        is_active: number;
+        spend_per_point: number;
+        expiry_days: number | null;
+      }>(
+        "SELECT is_active, spend_per_point, expiry_days FROM loyalty_rules WHERE tenant_id = ?;",
+        [input.tenantId],
+      );
+      const rule = loyaltyRules[0];
+      if (rule?.is_active === 1) {
+        const points = Math.floor(input.grandTotal / Number(rule.spend_per_point));
+        if (points > 0) {
+          if (!Number.isSafeInteger(points)) throw new Error("Perolehan poin tidak valid.");
+          const customerRows = await database.query<{ points_balance: number }>(
+            "SELECT points_balance FROM customers WHERE tenant_id = ? AND id = ?;",
+            [input.tenantId, input.customerId],
+          );
+          const balanceAfter = Number(customerRows[0]?.points_balance ?? 0) + points;
+          if (!Number.isSafeInteger(balanceAfter) || balanceAfter < 0) {
+            throw new Error("Saldo poin pelanggan tidak valid.");
+          }
+          let expiresAt: string | null = null;
+          if (rule.expiry_days !== null) {
+            const createdTime = Date.parse(input.createdAt);
+            if (!Number.isFinite(createdTime)) throw new Error("Tanggal transaksi untuk masa berlaku poin tidak valid.");
+            expiresAt = new Date(createdTime + Number(rule.expiry_days) * 86_400_000).toISOString();
+          }
+          await database.query(
+            `INSERT INTO loyalty_transactions (
+              id, tenant_id, customer_id, type, points, balance_after,
+              sale_id, expires_at, note, created_by, created_at
+            ) VALUES (?, ?, ?, 'earn', ?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+            [
+              `loyalty-earn-${input.saleId}`, input.tenantId, input.customerId,
+              points, balanceAfter, input.saleId, expiresAt,
+              `Poin dari penjualan ${invoiceNumber}`, input.cashierId, input.createdAt,
+            ],
+          );
+        }
+      }
     }
     if (input.dueAmount > 0 && input.customerId) {
       await database.query(
