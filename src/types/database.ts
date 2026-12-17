@@ -2808,6 +2808,7 @@ export type Database = {
           allow_credit_sales: boolean;
           created_at: string;
           updated_at: string;
+
           theme_color: string;
         };
         Insert: {
@@ -2834,6 +2835,8 @@ export type Database = {
           allow_credit_sales?: boolean;
           created_at?: string;
           updated_at?: string;
+          theme_color?: string;
+
           theme_color?: string;
         };
         Update: {
@@ -2862,17 +2865,9 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           theme_color?: string;
+
+          theme_color?: string;
         };
-        Relationships: [
-          {
-            foreignKeyName: "store_settings_tenant_id_fkey"
-            columns: ["tenant_id"]
-            isOneToOne: true
-            referencedRelation: "tenants"
-            referencedColumns: ["id"]
-          },
-        ];
-      };
       subscription_payments: {
         Row: {
           id: string;
