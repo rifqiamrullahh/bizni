@@ -27,10 +27,22 @@ grant usage on schema tst to authenticated, service_role;
 grant execute on all functions in schema tst to authenticated, service_role;
 
 -- onboarding ---------------------------------------------------------------
+-- Owner credentials are reserved by the signup server before tenant creation.
+select tst.login(null);
+set role service_role;
+select public.reserve_owner_credentials('00000000-0000-0000-0000-0000000000a1', 'owner.a@test.id', 'owner-a', '123456');
+select public.reserve_owner_credentials('00000000-0000-0000-0000-0000000000b1', 'owner.b@test.id', 'owner-b', '234567');
+reset role;
+
 select tst.login('00000000-0000-0000-0000-0000000000a1');
 select public.create_tenant('Toko Batik A', 'toko-batik-a', 'batik', 'Pusat Solo', '081234567890', 'Jl. Slamet Riyadi') as tenant_a \gset
 select tst.login('00000000-0000-0000-0000-0000000000b1');
 select public.create_tenant('Minimarket B', 'minimarket-b', 'minimarket', 'Pusat', null, null) as tenant_b \gset
+
+select tst.login(null);
+select tst.assert((select count(*) = 1 from public.staff_accounts where tenant_id = :'tenant_a' and username = 'owner-a'), 'owner A staff credentials attached');
+select tst.assert((select count(*) = 1 from public.staff_accounts where tenant_id = :'tenant_b' and username = 'owner-b'), 'owner B staff credentials attached');
+select tst.assert(not exists (select 1 from public.pending_owner_credentials where auth_user_id in ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b1')), 'pending owner credentials consumed');
 
 select set_config('t.a', :'tenant_a', false);
 
