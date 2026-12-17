@@ -11,3 +11,4 @@ export * from "./purchasing";
 export * from "./settlements";
 export * from "./cash";
 export * from "./authorization";
+export * from "./products";

@@ -1,3 +1,5 @@
+import type { LocalProductInput, LocalProductListRow, LocalProductOptions } from "./products";
+
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
  * The renderer never receives SQLite handles or arbitrary SQL access.
@@ -14,6 +16,17 @@ export interface DesktopCommandMap {
       recentSales: Array<{ invoiceNumber: string; grandTotal: number; createdAt: string; status: string }>;
     };
   };
+  "products:list": {
+    input: { search?: string; status?: "active" | "inactive" | "all" };
+    output: LocalProductListRow[];
+  };
+  "products:get": { input: { productId: string }; output: LocalProductListRow | null };
+  "products:get-options": { input: undefined; output: LocalProductOptions };
+  "products:save": {
+    input: { product: LocalProductInput };
+    output: { id: string; created: boolean; variantsSaved: number };
+  };
+  "products:archive": { input: { productId: string }; output: { success: true } };
   "setup:create": {
     input: { businessName: string; ownerName: string; username: string; password: string; branchName: string };
     output: { success: true };
@@ -30,18 +43,11 @@ export interface DesktopCommandMap {
 }
 export type DesktopCommand = keyof DesktopCommandMap;
 
-export interface DesktopIpcInvokeEvent {
-  sender: unknown;
-}
-
+export interface DesktopIpcInvokeEvent { sender: unknown }
 export interface DesktopIpcMainPort {
-  handle(
-    channel: DesktopCommand,
-    listener: (event: DesktopIpcInvokeEvent, input?: unknown) => Promise<unknown>,
-  ): void;
+  handle(channel: DesktopCommand, listener: (event: DesktopIpcInvokeEvent, input?: unknown) => Promise<unknown>): void;
   removeHandler(channel: DesktopCommand): void;
 }
-
 export type DesktopCommandHandlers = {
   [K in DesktopCommand]: (
     input: DesktopCommandMap[K]["input"],
@@ -56,22 +62,17 @@ export function registerDesktopIpc(
   isTrustedSender: (sender: unknown) => boolean,
 ): () => void {
   const channels = Object.keys(handlers) as DesktopCommand[];
-
   for (const channel of channels) {
     ipc.handle(channel, async (event, input) => {
-      if (!isTrustedSender(event.sender)) {
-        throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
-      }
+      if (!isTrustedSender(event.sender)) throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
       if ((channel === "app:get-version" || channel === "database:get-status" ||
-           channel === "setup:get-status" || channel === "dashboard:get-summary" || channel === "auth:logout" ||
+           channel === "setup:get-status" || channel === "dashboard:get-summary" ||
+           channel === "products:get-options" || channel === "auth:logout" ||
            channel === "auth:get-session") && input !== undefined) {
         throw new Error("Permintaan IPC ditolak: payload tidak diizinkan.");
       }
       return handlers[channel](input as never, event);
     });
   }
-
-  return () => {
-    for (const channel of channels) ipc.removeHandler(channel);
-  };
+  return () => { for (const channel of channels) ipc.removeHandler(channel); };
 }

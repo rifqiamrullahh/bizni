@@ -13,6 +13,7 @@ import { hashLocalPassword } from "../../../../packages/database/src/credentials
 import { authenticateLocalUser } from "../../../../packages/database/src/auth";
 import { isBizniInitialized, setupLocalBusiness } from "../../../../packages/database/src/setup";
 import { assertLocalAuthorization } from "../../../../packages/database/src/authorization";
+import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalProduct, archiveLocalProduct, type LocalProductInput } from "../../../../packages/database/src/products";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -146,6 +147,53 @@ async function registerApplicationIpc(): Promise<void> {
           createdAt: row.created_at, status: row.status,
         })),
       };
+    },
+    "products:list": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka produk.");
+      const value = inputObject(raw);
+      const search = value.search === undefined ? "" : requiredText(value.search, "Pencarian", 0, 100);
+      const filter = value.status === undefined ? "all" : value.status;
+      if (filter !== "all" && filter !== "active" && filter !== "inactive") throw new Error("Filter status produk tidak valid.");
+      return listLocalProducts(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        search, status: filter,
+      });
+    },
+    "products:get": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka produk.");
+      const value = inputObject(raw);
+      const productId = requiredText(value.productId, "ID produk", 1, 64);
+      return getLocalProduct(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, productId,
+      });
+    },
+    "products:get-options": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka produk.");
+      return getLocalProductOptions(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+      });
+    },
+    "products:save": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk menyimpan produk.");
+      const value = inputObject(raw);
+      const product = inputObject(value.product) as unknown as LocalProductInput;
+      return saveLocalProduct(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, product,
+      });
+    },
+    "products:archive": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk mengarsipkan produk.");
+      const value = inputObject(raw);
+      const productId = requiredText(value.productId, "ID produk", 1, 64);
+      await archiveLocalProduct(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, productId,
+      });
+      return { success: true as const };
     },
     "setup:create": async (raw) => {
       const value = inputObject(raw);
