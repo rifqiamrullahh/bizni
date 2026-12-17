@@ -1,4 +1,5 @@
 import type { SqliteMigrationAdapter } from "./migrations";
+import { assertLocalAuthorization } from "./authorization";
 
 export interface PurchaseOrderItemInput {
   id: string;
@@ -144,6 +145,10 @@ export async function createLocalPurchaseOrder(
   }
 
   return database.transaction(async () => {
+    await assertLocalAuthorization(database, {
+      userId: input.createdBy ?? "", tenantId: input.tenantId,
+      permission: "purchases.manage", branchId: input.branchId,
+    });
     const existing = await database.query<{ id: string }>(
       "SELECT id FROM purchases WHERE tenant_id = ? AND client_tx_id = ?;",
       [input.tenantId, input.clientTxId],
@@ -204,10 +209,14 @@ export async function receiveLocalPurchase(
     );
     if (existing[0]) return { id: existing[0].id, duplicate: true };
 
-    const purchase = await database.query<{ status: string }>(
-      "SELECT status FROM purchases WHERE tenant_id = ? AND id = ?;",
+    const purchase = await database.query<{ status: string; branch_id: string }>(
+      "SELECT status, branch_id FROM purchases WHERE tenant_id = ? AND id = ?;",
       [input.tenantId, input.purchaseId],
     );
+    if (purchase[0]) await assertLocalAuthorization(database, {
+      userId: input.receivedBy, tenantId: input.tenantId,
+      permission: "purchases.manage", branchId: purchase[0].branch_id,
+    });
     if (!purchase[0] || !["ordered", "partially_received"].includes(purchase[0].status)) {
       throw new Error("Pesanan tidak ditemukan atau sudah tidak dapat menerima barang.");
     }
@@ -242,6 +251,15 @@ export async function payLocalSupplier(
     );
     if (existing[0]) return { id: existing[0].id, duplicate: true };
 
+    const purchase = await database.query<{ branch_id: string }>(
+      "SELECT branch_id FROM purchases WHERE tenant_id = ? AND id = ?;",
+      [input.tenantId, input.purchaseId],
+    );
+    if (!purchase[0]) throw new Error("Pesanan pembelian tidak ditemukan.");
+    await assertLocalAuthorization(database, {
+      userId: input.createdBy, tenantId: input.tenantId,
+      permission: "purchases.manage", branchId: purchase[0].branch_id,
+    });
     await database.query(
       `INSERT INTO purchase_payments (
         id, tenant_id, purchase_id, payment_method_id, client_tx_id,
@@ -276,6 +294,15 @@ export async function returnLocalPurchase(
     );
     if (existing[0]) return { id: existing[0].id, duplicate: true };
 
+    const purchase = await database.query<{ branch_id: string }>(
+      "SELECT branch_id FROM purchases WHERE tenant_id = ? AND id = ?;",
+      [input.tenantId, input.purchaseId],
+    );
+    if (!purchase[0]) throw new Error("Pesanan pembelian tidak ditemukan.");
+    await assertLocalAuthorization(database, {
+      userId: input.createdBy, tenantId: input.tenantId,
+      permission: "purchases.manage", branchId: purchase[0].branch_id,
+    });
     await database.query(
       `INSERT INTO purchase_returns (
         id, tenant_id, purchase_id, client_tx_id, return_number,
