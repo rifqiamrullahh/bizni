@@ -267,7 +267,6 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
   const setSupplierForm = (supplier?: SupplierRow) => {
     supplierForm.hidden = !supplier && !supplierForm.hidden;
     if (supplier) supplierForm.hidden = false;
-    const fields = supplierForm.elements as HTMLFormControlsCollection;
     (supplierForm.querySelector('[name="id"]') as HTMLInputElement).value = supplier?.id ?? "";
     for (const key of ["name","contactName","phone","email","address","paymentTermDays","note"] as const) {
       const field = supplierForm.querySelector<HTMLInputElement>('[name="' + key + '"]');
