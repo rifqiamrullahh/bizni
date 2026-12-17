@@ -1,8 +1,7 @@
 -- Bizni SQLite — 0008 proportional loyalty reversal for sale returns
 -- Keep loyalty history append-only while allowing one reversal event per return.
 ALTER TABLE loyalty_transactions
-  ADD COLUMN sale_return_id TEXT
-  REFERENCES sale_returns(tenant_id, id);
+  ADD COLUMN sale_return_id TEXT;
 
 DROP INDEX idx_loyalty_sale_event_unique;
 
