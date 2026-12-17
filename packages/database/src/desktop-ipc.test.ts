@@ -24,7 +24,7 @@ describe("registerDesktopIpc", () => {
     const dispose = registerDesktopIpc(ipc, {
       "app:get-version": () => ({ version: "0.1.0", platform: "win32" }),
       "database:get-status": () => ({ ready: true, schemaVersion: 8 }),
-    }, (sender) => sender === "bizni-window");
+    } as never, (sender) => sender === "bizni-window");
 
     expect([...listeners.keys()]).toEqual(["app:get-version", "database:get-status"]);
     await expect(listeners.get("database:get-status")!(
@@ -42,7 +42,7 @@ describe("registerDesktopIpc", () => {
     registerDesktopIpc(ipc, {
       "app:get-version": () => ({ version: "0.1.0", platform: "win32" }),
       "database:get-status": handler,
-    }, (sender) => sender === "bizni-window");
+    } as never, (sender) => sender === "bizni-window");
 
     await expect(listeners.get("database:get-status")!(
       { sender: "external-window" },
@@ -56,7 +56,7 @@ describe("registerDesktopIpc", () => {
     registerDesktopIpc(ipc, {
       "app:get-version": handler,
       "database:get-status": () => ({ ready: true, schemaVersion: 8 }),
-    }, () => true);
+    } as never, () => true);
 
     await expect(listeners.get("app:get-version")!(
       { sender: "bizni-window" },
