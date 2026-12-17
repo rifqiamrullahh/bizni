@@ -1,13 +1,17 @@
-interface BizniAppStatus {
+interface BizniAppVersion {
   version: string;
-  database: "starting" | "ready" | "error";
-  mode: "standalone-local";
+  platform: string;
+}
+interface BizniDatabaseStatus {
+  ready: boolean;
+  schemaVersion: number;
 }
 
 declare global {
   interface Window {
     bizni: {
-      getStatus(): Promise<BizniAppStatus>;
+      getVersion(): Promise<BizniAppVersion>;
+      getDatabaseStatus(): Promise<BizniDatabaseStatus>;
     };
   }
 }
@@ -19,11 +23,14 @@ const version = document.querySelector<HTMLElement>("#version");
 
 async function renderStatus(): Promise<void> {
   try {
-    const status = await window.bizni.getStatus();
-    if (version) version.textContent = `Versi ${status.version} · Mode lokal/offline`;
-    if (status.database === "ready") {
+    const [appVersion, database] = await Promise.all([
+      window.bizni.getVersion(),
+      window.bizni.getDatabaseStatus(),
+    ]);
+    if (version) version.textContent = `Versi ${appVersion.version} · ${appVersion.platform}`;
+    if (database.ready) {
       if (title) title.textContent = "Database lokal aktif";
-      if (detail) detail.textContent = "SQLite berhasil dibuka dan seluruh migrasi telah diperiksa.";
+      if (detail) detail.textContent = `SQLite siap · skema versi ${database.schemaVersion} · data tersimpan di perangkat ini.`;
       dot?.classList.add("ready");
     } else {
       if (title) title.textContent = "Database belum siap";
