@@ -33,7 +33,13 @@ CREATE TABLE profiles (
 ) STRICT;
 
 CREATE TABLE permissions (
-  code TEXT PRIMARY KEY CHECK (\n    length(code) BETWEEN 3 AND 80\n    AND code NOT GLOB '*[^a-z0-9_.]*'\n    AND instr(code, '.') > 1\n    AND instr(code, '.') < length(code)\n    AND instr(substr(code, instr(code, '.') + 1), '.') = 0\n  ),
+  code TEXT PRIMARY KEY CHECK (
+    length(code) BETWEEN 3 AND 80
+    AND code NOT GLOB '*[^a-z0-9_.]*'
+    AND instr(code, '.') > 1
+    AND instr(code, '.') < length(code)
+    AND instr(substr(code, instr(code, '.') + 1), '.') = 0
+  ),
   module TEXT NOT NULL,
   description TEXT NOT NULL
 ) STRICT;
@@ -83,7 +89,9 @@ CREATE INDEX idx_tenant_users_user ON tenant_users(user_id) WHERE status = 'acti
 CREATE TABLE branches (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
-  code TEXT NOT NULL CHECK (\n    length(code) BETWEEN 1 AND 12 AND code NOT GLOB '*[^A-Z0-9-]*'\n  ),
+  code TEXT NOT NULL CHECK (
+    length(code) BETWEEN 1 AND 12 AND code NOT GLOB '*[^A-Z0-9-]*'
+  ),
   name TEXT NOT NULL CHECK (length(name) BETWEEN 2 AND 120),
   address TEXT,
   phone TEXT,
