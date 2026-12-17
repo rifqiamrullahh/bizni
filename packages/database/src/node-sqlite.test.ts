@@ -25,7 +25,8 @@ describe("NodeSqliteAdapter", () => {
   });
 
   it("rolls back failed work and commits successful work", async () => {
-    database = new NodeSqliteAdapter(":memory:");
+    const db = new NodeSqliteAdapter(":memory:");
+    database = db;
     await db.exec("CREATE TABLE sample (id TEXT PRIMARY KEY) STRICT;");
 
     await expect(db.transaction(async () => {
@@ -42,7 +43,8 @@ describe("NodeSqliteAdapter", () => {
   });
 
   it("rejects nested transactions instead of silently breaking atomicity", async () => {
-    database = new NodeSqliteAdapter(":memory:");
+    const db = new NodeSqliteAdapter(":memory:");
+    database = db;
     await expect(db.transaction(async () => {
       await db.transaction(async () => undefined);
     })).rejects.toThrow(/bertingkat/);
