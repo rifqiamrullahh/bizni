@@ -30,6 +30,7 @@ export interface LocalSaleVoidInput {
   voidedAt: string;
   voidedBy: string;
   reason: string;
+  cashSessionId?: string | null;
 }
 
 export interface LocalReceivablePaymentInput {
@@ -197,11 +198,45 @@ export async function voidLocalSale(
     if (rows[0].status === "voided") return { saleId: input.saleId, duplicate: true };
     if (rows[0].status !== "completed") throw new Error("Hanya penjualan selesai tanpa retur yang dapat dibatalkan.");
 
+    const cashPayments = await database.query<{ total: number }>(
+      "SELECT COALESCE(SUM(amount), 0) AS total FROM sale_payments WHERE tenant_id = ? AND sale_id = ? AND type = 'cash';",
+      [input.tenantId, input.saleId],
+    );
+    const cashRefund = Number(cashPayments[0]?.total ?? 0);
+    if (!Number.isSafeInteger(cashRefund) || cashRefund < 0) {
+      throw new Error("Nominal pengembalian tunai penjualan tidak valid.");
+    }
+    if (cashRefund > 0) {
+      if (!input.cashSessionId) {
+        throw new Error("Pembatalan penjualan tunai harus dikaitkan dengan sesi kas yang terbuka.");
+      }
+      const sessions = await database.query<{ id: string }>(
+        `SELECT id FROM cash_sessions
+         WHERE tenant_id = ? AND id = ? AND branch_id = ? AND closed_at IS NULL;`,
+        [input.tenantId, input.cashSessionId, rows[0].branch_id],
+      );
+      if (!sessions[0]) {
+        throw new Error("Sesi kas pengembalian void tidak ditemukan, berbeda cabang, atau sudah ditutup.");
+      }
+    }
+
     await database.query(
       `UPDATE sales SET status = 'voided', voided_at = ?, voided_by = ?, void_reason = ?
        WHERE tenant_id = ? AND id = ? RETURNING id;`,
       [input.voidedAt, input.voidedBy, input.reason.trim(), input.tenantId, input.saleId],
     );
+    if (cashRefund > 0 && input.cashSessionId) {
+      await database.query(
+        `INSERT INTO cash_movements (
+          id, tenant_id, cash_session_id, type, amount, reason, created_by, created_at
+        ) VALUES (?, ?, ?, 'cash_out', ?, ?, ?, ?) RETURNING id;`,
+        [
+          `sale-void-refund-${input.saleId}`, input.tenantId, input.cashSessionId,
+          cashRefund, `Pengembalian tunai pembatalan penjualan ${input.saleId}`,
+          input.voidedBy, input.voidedAt,
+        ],
+      );
+    }
     return { saleId: input.saleId, duplicate: false };
   });
 }
