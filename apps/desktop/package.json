@@ -9,12 +9,11 @@
     "build": "electron-vite build",
     "package:win": "electron-vite build && electron-builder --win nsis --x64 --publish never"
   },
-  "dependencies": {
-    "electron": "45.8.1"
-  },
+  "dependencies": {},
   "devDependencies": {
     "electron-builder": "^26.15.0",
-    "electron-vite": "^5.0.0"
+    "electron-vite": "^5.0.0",
+    "electron": "45.8.1"
   },
   "build": {
     "appId": "id.bizni.desktop",
@@ -31,14 +30,18 @@
       {
         "from": "../../packages/database/sqlite/migrations",
         "to": "sqlite/migrations",
-        "filter": ["*.sql"]
+        "filter": [
+          "*.sql"
+        ]
       }
     ],
     "win": {
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "artifactName": "Bizni-Setup-${version}-${arch}.${ext}"
