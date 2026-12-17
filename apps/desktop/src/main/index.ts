@@ -258,7 +258,7 @@ async function registerApplicationIpc(): Promise<void> {
     "pos:list-printers": async () => {
       if (!localSession || !mainWindow) throw new Error("Silakan login untuk melihat printer.");
       const printers = await mainWindow.webContents.getPrintersAsync();
-      return printers.map(printer => ({ name: printer.name, displayName: printer.displayName, isDefault: printer.isDefault }));
+      return printers.map(printer => ({ name: printer.name, displayName: printer.displayName, isDefault: false }));
     },
     "pos:print-receipt": async (raw) => {
       if (!localSession || !mainWindow) throw new Error("Sesi aplikasi tidak tersedia untuk mencetak nota.");
