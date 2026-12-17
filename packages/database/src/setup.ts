@@ -9,6 +9,8 @@ export interface LocalBusinessSetupInput {
   fullName: string;
   phone?: string | null;
   passwordHash: string;
+  pinHash: string;
+  recoverySecretHash: string;
   roleId: string;
   tenantUserId: string;
   branchId: string;
@@ -62,6 +64,9 @@ export async function setupLocalBusiness(
   const username = required(input.username, "Username").toLowerCase();
   const fullName = required(input.fullName, "Nama pemilik");
   const passwordHash = required(input.passwordHash, "Hash kata sandi");
+  const pinHash = required(input.pinHash, "Hash PIN");
+  const recoverySecretHash = required(input.recoverySecretHash, "Hash file pemulihan");
+  if (!/^[0-9a-f]{64}$/i.test(recoverySecretHash)) throw new Error("Hash file pemulihan tidak valid.");
   const branchCode = required(input.branchCode, "Kode cabang").toUpperCase();
   const branchName = required(input.branchName, "Nama cabang");
   const warehouseCode = required(input.warehouseCode, "Kode gudang").toUpperCase();
@@ -91,9 +96,14 @@ export async function setupLocalBusiness(
     );
     await database.query(
       `INSERT INTO profiles (
-        id, username, full_name, phone, password_hash, status, is_super_admin, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, 'active', 0, ?, ?) RETURNING id;`,
-      [input.profileId, username, fullName, input.phone?.trim() || null, passwordHash, input.createdAt, input.createdAt],
+        id, username, full_name, phone, password_hash, pin_hash, status, is_super_admin, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 'active', 0, ?, ?) RETURNING id;`,
+      [input.profileId, username, fullName, input.phone?.trim() || null, passwordHash, pinHash, input.createdAt, input.createdAt],
+    );
+
+    await database.query(
+      `INSERT INTO account_recovery (user_id, secret_hash, updated_at) VALUES (?, ?, ?) RETURNING user_id;`,
+      [input.profileId, recoverySecretHash, input.createdAt],
     );
 
     await database.query(
