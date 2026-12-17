@@ -246,7 +246,7 @@ end $$;
 -- membership: invite cashier, cashier permissions ----------------------------------
 reset role;
 insert into public.tenant_invitations (tenant_id, email, role_id, all_branches, token_hash, invited_by)
-values (:'tenant_a', 'kasir.a@test.id', :'cashier_role_a', true, encode(digest('secret-token', 'sha256'), 'hex'), '00000000-0000-0000-0000-0000000000a1');
+values (:'tenant_a', 'kasir.a@test.id', :'cashier_role_a', true, encode(extensions.digest('secret-token', 'sha256'), 'hex'), '00000000-0000-0000-0000-0000000000a1');
 select tst.login('00000000-0000-0000-0000-0000000000a2');
 select public.accept_invitation('secret-token') as joined \gset
 select tst.assert(:'joined' = :'tenant_a', 'cashier joined tenant A');
