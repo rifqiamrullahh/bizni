@@ -57,6 +57,20 @@ describe("local cash-session workflows", () => {
     })).rejects.toThrow(/sudah ditutup/);
   });
 
+  it("rejects fractional and negative Rupiah values before opening or recording cash", async () => {
+    const ts = await setup();
+    await expect(openLocalCashSession(database!, {
+      id:"cs-invalid",tenantId:"t1",branchId:"b1",cashierId:"u1",openedAt:ts,openingCash:1.5,
+    })).rejects.toThrow(/Modal awal harus berupa bilangan Rupiah bulat nonnegatif/);
+    await expect(recordLocalCashMovement(database!, {
+      id:"cm-invalid",tenantId:"t1",cashSessionId:"missing",type:"cash_in",amount:-1,
+      reason:"Invalid",createdBy:"u1",createdAt:ts,
+    })).rejects.toThrow(/Nominal kas harus berupa bilangan Rupiah bulat positif/);
+    await expect(closeLocalCashSession(database!, {
+      tenantId:"t1",cashSessionId:"missing",closedAt:ts,closedBy:"u1",countedCash:-1,
+    })).rejects.toThrow(/Uang fisik saat tutup kas harus berupa bilangan Rupiah bulat nonnegatif/);
+  });
+
   it("rejects a second open session for the same cashier and branch", async () => {
     const ts = await setup();
     await openLocalCashSession(database!, {
