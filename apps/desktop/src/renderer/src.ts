@@ -102,8 +102,9 @@ declare global {
       receivePurchase(input: { purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
       payPurchase(input: { purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }): Promise<{ id: string; duplicate: boolean }>;
       returnPurchase(input: { purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; quantityMilli: number }> }): Promise<{ id: string; duplicate: boolean }>;
-      createBusiness(input: { businessName: string; ownerName: string; username: string; password: string; branchName: string }): Promise<{ success: true }>;
+      createBusiness(input: { businessName: string; ownerName: string; username: string; password: string; pin: string; branchName: string }): Promise<{ success: true }>;
       login(input: { username: string; password: string }): Promise<{ success: true; user: BizniUser; businessName: string; branchName: string }>;
+      recoverAccount(input: { username: string; pin: string; newPassword: string; newPin: string }): Promise<{ success: true }>;
       logout(): Promise<{ success: true }>;
       getSession(): Promise<BizniSession>;
     };
@@ -188,6 +189,42 @@ function renderLogin(info = ""): void {
     } catch (error) {
       showMessage(error instanceof Error ? error.message : "Login gagal.");
       if (button) { button.disabled = false; button.textContent = "Masuk"; }
+    }
+  });
+}
+
+function renderRecovery(): void {
+  if (!appRoot) return;
+  appRoot.innerHTML = `
+    <p class="eyebrow">PEMULIHAN AKUN OFFLINE</p><h1>Atur ulang akses Bizni.</h1>
+    <p class="description">Siapkan file pemulihan darurat yang dibuat saat setup, PIN pemulihan 6 digit, kata sandi baru, dan PIN baru. File pemulihan akan dipilih melalui jendela file Windows.</p>
+    <form id="recovery-form" class="panel">
+      <label>Username<input name="username" required minlength="3" maxlength="60" autocomplete="username" /></label>
+      <label>PIN pemulihan saat ini<input name="pin" type="password" required inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" /></label>
+      <label>Kata sandi baru<input name="newPassword" type="password" required minlength="8" maxlength="256" autocomplete="new-password" /></label>
+      <label>PIN baru (6 digit)<input name="newPin" type="password" required inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" /></label>
+      <p id="form-message" class="message" role="alert"></p>
+      <button type="submit">Verifikasi dan pulihkan akun</button>
+      <button id="back-login" type="button" class="secondary">Kembali ke login</button>
+    </form>`;
+  document.querySelector<HTMLButtonElement>("#back-login")?.addEventListener("click", () => renderLogin());
+  document.querySelector<HTMLFormElement>("#recovery-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    const data = new FormData(form);
+    const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (button) { button.disabled = true; button.textContent = "Memverifikasi…"; }
+    try {
+      await window.bizni.recoverAccount({
+        username: String(data.get("username") ?? ""),
+        pin: String(data.get("pin") ?? ""),
+        newPassword: String(data.get("newPassword") ?? ""),
+        newPin: String(data.get("newPin") ?? ""),
+      });
+      renderLogin("Pemulihan berhasil. File pemulihan baru sudah disimpan; gunakan kata sandi baru untuk masuk.");
+    } catch (error) {
+      showMessage(error instanceof Error ? error.message : "Pemulihan akun gagal.");
+      if (button) { button.disabled = false; button.textContent = "Verifikasi dan pulihkan akun"; }
     }
   });
 }
