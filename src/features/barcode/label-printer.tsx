@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Minus, Plus, Printer, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input, NativeSelect } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { EmptyState, PageHeader } from "@/components/ui/states";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -14,7 +14,7 @@ import { useTenant } from "@/features/tenants/tenant-context";
 import { BarcodeSvg } from "./barcode-svg";
 import type { BarcodeFormat } from "./barcode";
 
-const LABEL = { w: 33, h: 15, cols: 5, gap: 2 } as const;
+const LABEL = { w: 33, h: 15, gap: 2 } as const;
 
 interface LabelItem {
   variantId: string;
