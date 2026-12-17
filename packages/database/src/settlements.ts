@@ -147,6 +147,7 @@ export async function voidLocalSale(
 ): Promise<{ saleId: string; duplicate: boolean }> {
   if (!input.reason.trim()) throw new Error("Alasan pembatalan wajib diisi.");
   return database.transaction(async () => {
+    await assertLocalAuthorization(database, { userId: input.voidedBy, tenantId: input.tenantId, permission: "sales.void" });
     const rows = await database.query<{ status: string; branch_id: string }>(
       "SELECT status, branch_id FROM sales WHERE tenant_id = ? AND id = ?;",
       [input.tenantId, input.saleId],
@@ -279,9 +280,6 @@ export async function redeemLocalLoyalty(
     );
     if (existing[0]) return { id: input.id, duplicate: true };
 
-    const pointInput = input.transaction;
-    if (!pointInput.createdBy) throw new Error("Pengguna pencatat poin wajib diisi.");
-    await assertLocalAuthorization(database, { userId: pointInput.createdBy, tenantId: pointInput.tenantId, permission: "loyalty.manage" });
     const existingTransaction = await database.query<{ id: string }>(
       "SELECT id FROM loyalty_transactions WHERE tenant_id = ? AND id = ?;",
       [pointInput.tenantId, pointInput.id],
