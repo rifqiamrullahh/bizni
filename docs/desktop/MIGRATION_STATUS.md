@@ -99,8 +99,12 @@ The work adds a separate domain package, six local SQLite migrations, a Node/Ele
 - [x] Disable renderer Node integration, enable context isolation and sandboxing, restrict navigation, and deny arbitrary new windows.
 - [ ] Verify the new Electron workspace build in GitHub Actions.
 - [ ] Add Windows packaging configuration and verify an actual Windows installer.
-- [ ] Add the application use-case IPC/API surface; the current renderer is only a startup/database diagnostic screen.
+- [x] Add a typed IPC allowlist that validates the invoking window and rejects unexpected payloads.
+- [x] Connect app-version and local schema-status commands from the main process through the isolated preload bridge.
+- [x] Upgrade Electron to patched release `45.8.1` after CI's dependency audit identified high-severity advisories in the previous version.
+- [ ] Validate typecheck, production build, and Electron Vite build in GitHub Actions.
+- [ ] Add business use-case IPC/API commands and replace the diagnostic-only renderer with the actual POS UI.
 
 ### Current implementation boundary
 
-The Electron shell is an initial technical foundation, not a usable POS application. It currently opens and migrates a local database and reports its status. No Windows installer has been generated, no Android shell exists yet, and no LAN host/client service has been implemented. CI is being extended to build the Electron shell; the result must pass before this milestone is considered validated.
+The Electron shell is an initial technical foundation, not a usable POS application. It opens and migrates a local database and exposes only version/schema diagnostics through a typed, sender-checked IPC bridge. No Windows installer has been generated, no Android shell exists yet, and no LAN host/client service has been implemented. The security audit is now passing after the Electron upgrade; the full CI pipeline and desktop bundle still need to pass.
