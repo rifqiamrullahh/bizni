@@ -243,29 +243,24 @@ exception when others then
   if sqlerrm = 'expected failure' then raise; end if;
 end $$;
 
--- membership: invite cashier, cashier permissions ----------------------------------
+-- membership: owner creates cashier account directly with username + PIN --------
 reset role;
-insert into public.tenant_invitations (tenant_id, email, role_id, all_branches, token_hash, invited_by)
-values (:'tenant_a', 'kasir.a@test.id', :'cashier_role_a', true, encode(extensions.digest('secret-token', 'sha256'), 'hex'), '00000000-0000-0000-0000-0000000000a1');
-select tst.login('00000000-0000-0000-0000-0000000000a2');
-select public.accept_invitation('secret-token') as joined \gset
-select tst.assert(:'joined' = :'tenant_a', 'cashier joined tenant A');
-select tst.assert((select count(*) = 0 from public.products), 'invited email user blocked until PIN identity is provisioned');
-
--- The owner provisions a globally unique username and PIN for the accepted member.
 select tst.login(null);
+insert into public.tenant_users (tenant_id, user_id, role_id, status, all_branches)
+values (:'tenant_a', '00000000-0000-0000-0000-0000000000a2', :'cashier_role_a', 'active', true)
+returning id as cashier_tenant_user_id \gset
 set role service_role;
 select public.create_staff_account(
   :'tenant_a',
-  (select id from public.tenant_users where tenant_id = :'tenant_a' and user_id = '00000000-0000-0000-0000-0000000000a2'),
+  :'cashier_tenant_user_id',
   'kasir-a',
   '345678',
   '00000000-0000-0000-0000-0000000000a1'
 );
 reset role;
 select tst.login('00000000-0000-0000-0000-0000000000a2');
-select tst.assert((select count(*) = 1 from public.products), 'provisioned cashier sees products');
-select tst.assert((select count(*) = 2 from public.sales), 'provisioned cashier sees branch sales');
+select tst.assert((select count(*) = 1 from public.products), 'cashier sees products after username PIN provisioning');
+select tst.assert((select count(*) = 2 from public.sales), 'cashier sees branch sales');
 -- cashier cannot manage products
 do $$ begin
   update public.products set name = 'Hacked' where id = '10000000-0000-0000-0000-000000000001';
@@ -276,13 +271,6 @@ select tst.assert((select name = 'Batik Tulis Parang' from public.products where
 do $$ begin
   update public.tenant_users set role_id = (select id from public.roles where code = 'owner' limit 1) where user_id = auth.uid();
   if found then raise exception 'escalation succeeded'; end if;
-end $$;
--- invitation cannot be reused
-do $$ begin
-  perform public.accept_invitation('secret-token');
-  raise exception 'expected failure';
-exception when others then
-  if sqlerrm = 'expected failure' then raise; end if;
 end $$;
 
 -- dashboard is RLS-aware: owner sees revenue, B sees error ----------------------
