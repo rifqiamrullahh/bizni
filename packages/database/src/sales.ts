@@ -1,5 +1,6 @@
 import type { SqliteMigrationAdapter } from "./migrations";
 import { assertLocalAuthorization } from "./authorization";
+import { divRoundHalfUp, toSafeNumber } from "../../domain/src/money";
 
 export interface LocalSaleItemInput {
   id: string;
@@ -168,11 +169,11 @@ function assertSaleTotals(input: LocalSaleCommitInput): void {
     assertNonNegativeInteger(item.lineSubtotal, "lineSubtotal");
     assertNonNegativeInteger(item.discountAmount, "discountAmount");
     assertNonNegativeInteger(item.lineTotal, "lineTotal");
-    const expectedLineSubtotal = Number(
-      (BigInt(item.unitPrice) * BigInt(item.quantityMilli) + 500n) / 1000n,
+    const expectedLineSubtotal = toSafeNumber(
+      divRoundHalfUp(BigInt(item.unitPrice) * BigInt(item.quantityMilli), 1000n),
     );
-    expectedTotalCost += Number(
-      (BigInt(item.unitCost) * BigInt(item.quantityMilli) + 500n) / 1000n,
+    expectedTotalCost += toSafeNumber(
+      divRoundHalfUp(BigInt(item.unitCost) * BigInt(item.quantityMilli), 1000n),
     );
     if (
       item.quantityMilli === 0 ||
