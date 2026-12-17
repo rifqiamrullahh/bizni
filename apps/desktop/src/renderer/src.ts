@@ -148,6 +148,8 @@ function renderSetup(): void {
       <label>Nama pemilik<input name="ownerName" required minlength="2" maxlength="120" autocomplete="name" /></label>
       <label>Username<input name="username" required minlength="3" maxlength="60" autocomplete="username" /></label>
       <label>Kata sandi<input name="password" type="password" required minlength="8" maxlength="256" autocomplete="new-password" /></label>
+      <label>PIN pemulihan (6 digit)<input name="pin" type="password" required inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" /></label>
+      <p class="description">Bizni akan membuat file pemulihan darurat. Simpan file tersebut di tempat aman, terpisah dari komputer ini.</p>
       <label>Nama cabang utama<input name="branchName" required minlength="2" maxlength="120" value="Toko Utama" /></label>
       <p id="form-message" class="message" role="alert"></p><button type="submit">Buat usaha</button>
     </form>`;
@@ -160,7 +162,7 @@ function renderSetup(): void {
       await window.bizni.createBusiness({
         businessName: String(data.get("businessName") ?? ""), ownerName: String(data.get("ownerName") ?? ""),
         username: String(data.get("username") ?? ""), password: String(data.get("password") ?? ""),
-        branchName: String(data.get("branchName") ?? ""),
+        pin: String(data.get("pin") ?? ""), branchName: String(data.get("branchName") ?? ""),
       });
       renderLogin("Usaha berhasil dibuat. Silakan masuk menggunakan akun pemilik.");
     } catch (error) {
