@@ -42,7 +42,7 @@ interface PurchaseRow {
 interface PurchaseDetail extends PurchaseRow {
   branchId: string; warehouseId: string; note: string | null;
   items: Array<{ id: string; variantId: string; productName: string; variantName: string;
-    sku: string; unitName: string | null; quantityMilli: number; receivedQuantityMilli: number;
+    sku: string; unitName: string | null; quantityMilli: number; receivedQuantityMilli: number; returnedQuantityMilli: number;
     unitCost: number; discountAmount: number; lineTotal: number }>;
 }
 interface ProductVariant {
@@ -101,6 +101,7 @@ declare global {
       createPurchase(input: { supplierId: string; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
       receivePurchase(input: { purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
       payPurchase(input: { purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }): Promise<{ id: string; duplicate: boolean }>;
+      returnPurchase(input: { purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; variantId: string; quantityMilli: number }> }): Promise<{ id: string; duplicate: boolean }>;
       createBusiness(input: { businessName: string; ownerName: string; username: string; password: string; branchName: string }): Promise<{ success: true }>;
       login(input: { username: string; password: string }): Promise<{ success: true; user: BizniUser; businessName: string; branchName: string }>;
       logout(): Promise<{ success: true }>;
@@ -351,7 +352,7 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
   const purchases = await window.bizni.listPurchases();
   const purchaseList = document.getElementById("purchase-list");
   if (purchaseList) purchaseList.innerHTML = purchases.length
-    ? purchases.map(p => `<div class="purchase-row"><div><strong>${escapeHtml(p.poNumber)} · ${escapeHtml(p.supplierName)}</strong><span>${escapeHtml(p.orderDate)} · ${p.itemCount} item · ${escapeHtml(p.status.replaceAll("_"," "))}</span><small>${moneyFormat(p.grandTotal)} · Dibayar ${moneyFormat(p.paidAmount)} · ${escapeHtml(p.paymentStatus)}</small></div><div class="row-actions">${p.paymentStatus !== "paid" && !["draft","canceled"].includes(p.status) ? `<button class="secondary small" type="button" data-pay-purchase="${p.id}">Catat bayar</button>` : ""}<button class="secondary small" type="button" data-purchase-detail="${p.id}">Detail / terima</button></div></div>`).join("")
+    ? purchases.map(p => `<div class="purchase-row"><div><strong>${escapeHtml(p.poNumber)} · ${escapeHtml(p.supplierName)}</strong><span>${escapeHtml(p.orderDate)} · ${p.itemCount} item · ${escapeHtml(p.status.replaceAll("_"," "))}</span><small>${moneyFormat(p.grandTotal)} · Dibayar ${moneyFormat(p.paidAmount)} · ${escapeHtml(p.paymentStatus)}</small></div><div class="row-actions">${p.paymentStatus !== "paid" && !["draft","canceled"].includes(p.status) ? `<button class="secondary small" type="button" data-pay-purchase="${p.id}">Catat bayar</button>` : ""}${["partially_received","received"].includes(p.status) ? `<button class="secondary small" type="button" data-return-purchase="${p.id}">Retur barang</button>` : ""}<button class="secondary small" type="button" data-purchase-detail="${p.id}">Detail / terima</button></div></div>`).join("")
     : '<p class="muted">Belum ada pesanan pembelian.</p>';
   purchaseList?.querySelectorAll<HTMLButtonElement>("[data-pay-purchase]").forEach(button => button.addEventListener("click", async () => {
     const purchase = purchases.find(item => item.id === button.dataset.payPurchase);
@@ -380,6 +381,44 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
       await renderPurchasing(session);
     } catch (error) {
       alert(error instanceof Error ? error.message : "Pembayaran supplier gagal dicatat.");
+    }
+  }));
+  purchaseList?.querySelectorAll<HTMLButtonElement>("[data-return-purchase]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      const detail = await window.bizni.getPurchase({ purchaseId: button.dataset.returnPurchase! });
+      if (!detail) throw new Error("Pembelian tidak ditemukan.");
+      const returnable = detail.items.filter(item => item.receivedQuantityMilli > item.returnedQuantityMilli);
+      if (!returnable.length) {
+        alert("Tidak ada barang diterima yang masih dapat diretur.");
+        return;
+      }
+      const reason = prompt("Alasan retur pembelian " + detail.poNumber + " (wajib diisi):");
+      if (reason === null) return;
+      if (reason.trim().length < 3) throw new Error("Alasan retur minimal 3 karakter.");
+      const items: Array<{purchaseItemId:string;variantId:string;quantityMilli:number}> = [];
+      for (const item of returnable) {
+        const left = item.receivedQuantityMilli - item.returnedQuantityMilli;
+        const input = prompt(item.productName + " · " + item.sku +
+          "\\nDiterima: " + quantityFormat(item.receivedQuantityMilli) +
+          " · Sudah diretur: " + quantityFormat(item.returnedQuantityMilli) +
+          "\\nMaksimal retur: " + quantityFormat(left) +
+          "\\nJumlah yang diretur (0 untuk lewati):", "0");
+        if (input === null) return;
+        const qty = Number(input.replace(",", "."));
+        if (!Number.isFinite(qty) || qty < 0 || qty * 1000 > left) {
+          throw new Error("Jumlah retur tidak valid atau melebihi sisa barang yang dapat diretur.");
+        }
+        if (qty > 0) items.push({
+          purchaseItemId: item.id, variantId: item.variantId,
+          quantityMilli: Math.round(qty * 1000),
+        });
+      }
+      if (!items.length) return;
+      await window.bizni.returnPurchase({ purchaseId: detail.id, reason: reason.trim(), items });
+      alert("Retur pembelian berhasil dicatat dan stok dikurangi.");
+      await renderPurchasing(session);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Retur pembelian gagal dicatat.");
     }
   }));
   purchaseList?.querySelectorAll<HTMLButtonElement>("[data-purchase-detail]").forEach(button => button.addEventListener("click", async () => {
