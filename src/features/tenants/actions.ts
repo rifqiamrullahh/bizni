@@ -117,7 +117,8 @@ export async function updateBranchAction(id: string, input: z.input<typeof branc
       code: v.code, name: v.name, address: v.address, phone: v.phone,
     }).eq("tenant_id", ctx.tenantId).eq("id", branchId);
     if (error) throw new Error(error.code === "23505" ? "Kode cabang sudah digunakan" : error.message);
-    await admin.from("warehouses").update({ code: `GD-${v.code}`, name: `Gudang ${v.name}` }).eq("tenant_id", ctx.tenantId).eq("branch_id", branchId);
+    const { error: warehouseError } = await admin.from("warehouses").update({ name: `Gudang ${v.name}` }).eq("tenant_id", ctx.tenantId).eq("branch_id", branchId);
+    if (warehouseError) throw new Error(warehouseError.message);
     revalidatePath("/settings");
     return { ok: true };
   } catch (error) {
