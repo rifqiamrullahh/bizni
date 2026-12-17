@@ -1059,8 +1059,17 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (event.key === "F8") {
       event.preventDefault();
       if (!cart.size) { if (message) message.textContent = "Tambahkan barang terlebih dahulu."; return; }
-      if (selectedMethod()?.type !== "cash") paymentSelect?.focus();
-      else { tenderedInput?.focus(); tenderedInput?.select(); }
+      if (selectedMethod()?.type !== "cash") {
+        const cashMethod = paymentMethods.find(method => method.type === "cash");
+        if (cashMethod && paymentSelect) { paymentSelect.value = cashMethod.id; renderTotals(); }
+      }
+      if (selectedMethod()?.type === "cash") { tenderedInput?.focus(); tenderedInput?.select(); }
+      else paymentSelect?.focus();
+      return;
+    }
+    if (!typing && event.ctrlKey && event.key === "Backspace") {
+      event.preventDefault();
+      if (cart.size && window.confirm("Kosongkan semua barang dari keranjang?")) { cart.clear(); renderCart(); renderTotals(); }
       return;
     }
     if (!typing && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
