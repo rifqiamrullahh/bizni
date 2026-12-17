@@ -189,3 +189,10 @@ BEFORE DELETE ON stock_movements
 BEGIN
   SELECT RAISE(ABORT, 'Ledger stok bersifat append-only');
 END;
+
+CREATE TRIGGER trg_sales_void_status_irreversible
+BEFORE UPDATE OF status ON sales
+WHEN OLD.status = 'voided' AND NEW.status <> 'voided'
+BEGIN
+  SELECT RAISE(ABORT, 'Status pembatalan penjualan tidak dapat dibatalkan');
+END;
