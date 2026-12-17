@@ -16,6 +16,7 @@ import { assertLocalAuthorization } from "../../../../packages/database/src/auth
 import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalProduct, archiveLocalProduct, type LocalProductInput } from "../../../../packages/database/src/products";
 import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
 import { getLocalCashSession, openLocalCashSession, closeLocalCashSession } from "../../../../packages/database/src/cash";
+import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -277,6 +278,38 @@ async function registerApplicationIpc(): Promise<void> {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, productId,
       });
       return { success: true as const };
+    },
+    "inventory:list": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka persediaan.");
+      const value = inputObject(raw);
+      const search = value.search === undefined ? "" : requiredText(value.search, "Pencarian", 0, 100);
+      return listLocalInventory(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId,
+        branchId: session.branchId, search,
+      });
+    },
+    "inventory:movements": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk melihat riwayat stok.");
+      return listLocalInventoryMovements(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+      });
+    },
+    "inventory:adjust": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk menyesuaikan stok.");
+      const value = inputObject(raw);
+      if (!Number.isSafeInteger(value.deltaMilli) || !Number.isSafeInteger(value.unitCost)) {
+        throw new Error("Jumlah perubahan dan harga modal harus berupa angka bulat.");
+      }
+      return adjustLocalStock(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        variantId: requiredText(value.variantId, "ID varian", 1, 64),
+        deltaMilli: Number(value.deltaMilli), unitCost: Number(value.unitCost),
+        reason: requiredText(value.reason, "Alasan", 3, 500),
+        clientTxId: requiredText(value.clientTxId, "ID transaksi", 1, 64),
+      });
     },
     "setup:create": async (raw) => {
       const value = inputObject(raw);
