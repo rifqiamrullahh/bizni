@@ -41,7 +41,7 @@ jobs:
           path: package-lock.json
           retention-days: 1
       - name: Commit regenerated dependency lockfile
-        if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/desktop-migration'
         run: |
           if ! git diff --quiet -- package-lock.json; then
             git config user.name "github-actions[bot]"
