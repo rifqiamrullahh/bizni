@@ -120,6 +120,10 @@ describe("atomic local purchasing workflows", () => {
       .toEqual([{ quantity_milli: 1500 }]);
     expect(await database!.query("SELECT returned_amount, payment_status FROM purchases WHERE id = 'purchase-1';"))
       .toEqual([{ returned_amount: 5000, payment_status: "partial" }]);
+    const returnedDetail = await getLocalPurchase(database!, {
+      userId: "user-1", tenantId: "tenant-1", branchId: "branch-1", purchaseId: "purchase-1",
+    });
+    expect(returnedDetail?.items[0]?.returnedQuantityMilli).toBe(500);
 
     await payLocalSupplier(database!, {
       id: "payment-2", tenantId: "tenant-1", purchaseId: "purchase-1",
@@ -263,4 +267,31 @@ describe("atomic local purchasing workflows", () => {
     expect(await database!.query("SELECT COUNT(*) AS count FROM suppliers WHERE id = 'supplier-bad';"))
       .toEqual([{ count: 0 }]);
   });
+  it("rejects supplier returns that would make paid plus returned exceed purchase total", async () => {
+    const { ts } = await setup();
+    await createLocalPurchaseOrder(database!, order(ts));
+    await receiveLocalPurchase(database!, receipt(ts, "receipt-full", "receipt-tx-full", 2000));
+    await payLocalSupplier(database!, {
+      id: "payment-large", tenantId: "tenant-1", purchaseId: "purchase-1",
+      paymentMethodId: "transfer-1", clientTxId: "payment-tx-large",
+      amount: 15000, paidAt: ts, createdBy: "user-1",
+    });
+    await expect(returnLocalPurchase(database!, {
+      id: "return-over-value", tenantId: "tenant-1", purchaseId: "purchase-1",
+      clientTxId: "return-tx-over-value", returnNumber: "RTB-OVER",
+      warehouseId: "warehouse-1", totalAmount: 6000,
+      reason: "Barang rusak", createdBy: "user-1", createdAt: ts,
+      items: [{
+        id: "return-item-over-value", purchaseItemId: "purchase-item-1",
+        variantId: "variant-1", quantityMilli: 600, amount: 6000,
+      }],
+    })).rejects.toThrow(/Nilai retur melebihi sisa nilai pembelian/);
+    expect(await database!.query("SELECT returned_amount FROM purchases WHERE id = 'purchase-1';"))
+      .toEqual([{ returned_amount: 0 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM purchase_returns;"))
+      .toEqual([{ count: 0 }]);
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id = 'warehouse-1';"))
+      .toEqual([{ quantity_milli: 2000 }]);
+  });
+
 });
