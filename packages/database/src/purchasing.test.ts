@@ -125,6 +125,45 @@ describe("atomic local purchasing workflows", () => {
       .toEqual([{ paid_amount: 15000, returned_amount: 5000, payment_status: "paid" }]);
   });
 
+
+  it("checks branch scope before returning idempotent receipt, payment, and return retries", async () => {
+    const { ts } = await setup();
+    await createLocalPurchaseOrder(database!, order(ts));
+    const receiptInput = receipt(ts, "receipt-1", "receipt-tx-1", 1000);
+    await receiveLocalPurchase(database!, receiptInput);
+    const paymentInput = {
+      id: "payment-1", tenantId: "tenant-1", purchaseId: "purchase-1",
+      paymentMethodId: "transfer-1", clientTxId: "payment-tx-1",
+      amount: 5000, paidAt: ts, createdBy: "user-1",
+    };
+    await payLocalSupplier(database!, paymentInput);
+    const returnInput = {
+      id: "return-1", tenantId: "tenant-1", purchaseId: "purchase-1",
+      clientTxId: "return-tx-1", returnNumber: "RTB-0001",
+      warehouseId: "warehouse-1", totalAmount: 5000,
+      reason: "Kemasan rusak", createdBy: "user-1", createdAt: ts,
+      items: [{
+        id: "return-item-1", purchaseItemId: "purchase-item-1",
+        variantId: "variant-1", quantityMilli: 500, amount: 5000,
+      }],
+    };
+    await returnLocalPurchase(database!, returnInput);
+
+    await database!.query(
+      "UPDATE tenant_users SET all_branches = 0 WHERE id = 'membership-1';",
+    );
+    await database!.query(
+      "DELETE FROM tenant_user_branches WHERE tenant_id = 'tenant-1' AND tenant_user_id = 'membership-1';",
+    );
+
+    await expect(receiveLocalPurchase(database!, receiptInput))
+      .rejects.toThrow(/acceso|akses ke cabang/i);
+    await expect(payLocalSupplier(database!, paymentInput))
+      .rejects.toThrow(/akses ke cabang/i);
+    await expect(returnLocalPurchase(database!, returnInput))
+      .rejects.toThrow(/akses ke cabang/i);
+  });
+
   it("rolls back an over-receipt without retaining the receipt header", async () => {
     const { ts } = await setup();
     await createLocalPurchaseOrder(database!, order(ts));
