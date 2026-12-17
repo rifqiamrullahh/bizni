@@ -33,7 +33,10 @@ export function BranchSettings({ branches }: { branches: BranchSettingsRow[] }) 
   function create() {
     start(async () => {
       const result = await createBranchAction(newBranch);
-      if (!result.ok) return toast.error(result.error);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
       toast.success("Cabang berhasil ditambahkan");
       setNewBranch({ code: "", name: "", address: "", phone: "" });
       router.refresh();
