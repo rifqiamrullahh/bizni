@@ -2835,14 +2835,10 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           theme_color?: string;
-
-          theme_color?: string;
-          theme_color?: string;
         };
         Update: {
           tenant_id?: string;
           store_name?: string;
-          theme_color?: string;
           logo_path?: string | null;
           address?: string | null;
           whatsapp?: string | null;
@@ -2864,9 +2860,6 @@ export type Database = {
           allow_credit_sales?: boolean;
           created_at?: string;
           updated_at?: string;
-          theme_color?: string;
-
-          theme_color?: string;
           theme_color?: string;
         };
       subscription_payments: {
