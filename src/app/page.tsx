@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { BarChart3, Boxes, Rocket, ScanBarcode, Store, WifiOff } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth/context";
+import { STAFF_SESSION_COOKIE, verifyStaffSession } from "@/lib/auth/staff-session";
 import { APP_NAME, APP_TAGLINE } from "@/lib/branding";
 import { Button } from "@/components/ui/button";
 
@@ -15,7 +17,11 @@ const features = [
 
 export default async function HomePage() {
   const user = await getCurrentUser();
-  if (user) redirect("/dashboard");
+  if (user) {
+    const cookieStore = await cookies();
+    const hasStaffSession = verifyStaffSession(cookieStore.get(STAFF_SESSION_COOKIE)?.value, user.id);
+    redirect(hasStaffSession ? "/dashboard" : "/staff-login");
+  }
   return (
     <main className="mx-auto flex min-h-dvh max-w-5xl flex-col px-4 py-10">
       <header className="flex items-center justify-between">
