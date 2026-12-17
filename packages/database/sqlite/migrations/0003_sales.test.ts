@@ -228,6 +228,9 @@ describe("SQLite sales and cash migration", () => {
     expect(() => database.prepare(
       "UPDATE sales SET void_reason = 'Diubah' WHERE id = 'sale-1'",
     ).run()).toThrow(/Metadata pembatalan/);
+    expect(() => database.prepare(
+      "UPDATE sales SET status = 'completed' WHERE id = 'sale-1'",
+    ).run()).toThrow(/tidak dapat dibatalkan/);
   });
 
   it("rejects duplicate client transaction IDs within a tenant", () => {
