@@ -233,8 +233,6 @@ export async function recordLocalLoyaltyTransaction(
     );
     if (existing[0]) return { id: input.id, duplicate: true };
 
-    if (!input.createdBy) throw new Error("Pengguna pencatat poin wajib diisi.");
-    await assertLocalAuthorization(database, { userId: input.createdBy, tenantId: input.tenantId, permission: "loyalty.manage" });
     const customer = await database.query<{ points_balance: number }>(
       "SELECT points_balance FROM customers WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL;",
       [input.tenantId, input.customerId],
@@ -280,6 +278,7 @@ export async function redeemLocalLoyalty(
     );
     if (existing[0]) return { id: input.id, duplicate: true };
 
+    const pointInput = input.transaction;
     const existingTransaction = await database.query<{ id: string }>(
       "SELECT id FROM loyalty_transactions WHERE tenant_id = ? AND id = ?;",
       [pointInput.tenantId, pointInput.id],
