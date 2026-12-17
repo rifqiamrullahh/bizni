@@ -184,15 +184,17 @@ input:focus,.form-grid input:focus,.form-grid select:focus { border-color:var(--
 .branding-preview { display:flex; align-items:center; gap:14px; }
 .branding-preview p { margin:5px 0 0; }
 .branding-logo { width:76px; height:76px; display:grid; place-items:center; overflow:hidden; border-radius:20px; color:#fff; background:var(--brand-primary); font-size:32px; font-weight:800; }
-.receipt-print { display:none; }
+.receipt-print { display:none; width:var(--receipt-width,80mm); max-width:100%; box-sizing:border-box; }
+.settings-section-title { margin:26px 0 12px; font-size:17px; }
+.printer-help { font-size:12px; line-height:1.6; }
 @media (max-width:900px) { .pos-layout { grid-template-columns:1fr; } .pos-checkout { position:static; } }
 @media (max-width:600px) { body { padding:12px 0; } .shell { width:calc(100% - 24px); } .brand { margin-bottom:18px; } .panel { padding:16px; } .pos-items { grid-template-columns:repeat(2,minmax(0,1fr)); } .pos-product { min-height:105px; padding:11px; } .heading-actions button { flex:1 1 130px; } }
 @media print {
-  @page { size:80mm auto; margin:4mm; }
+  @page { margin:0; }
   body { display:block; min-width:0; padding:0; background:#fff; }
   .shell { width:100%; }
   .brand,#app > :not(.receipt-print),footer { display:none !important; }
-  .receipt-print { display:block !important; width:100%; color:#000; font:10px/1.4 Arial,sans-serif; }
+  .receipt-print { display:block !important; width:var(--receipt-width,80mm); max-width:100%; color:#000; font:10px/1.4 Arial,sans-serif; }
   .receipt-print h2,.receipt-print p { margin:3px 0; text-align:center; }
   .receipt-brand { text-align:center; margin-bottom:5px; }
   .receipt-brand img { max-width:34mm; max-height:16mm; object-fit:contain; }
