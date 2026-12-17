@@ -137,12 +137,14 @@ export async function returnLocalSale(
           a.refund_amount - b.refund_amount,
         );
       const sameItems = savedItems.length === requestedItems.length &&
-        savedItems.every((item, index) =>
-          item.sale_item_id === requestedItems[index].sale_item_id &&
-          item.variant_id === requestedItems[index].variant_id &&
-          Number(item.quantity_milli) === requestedItems[index].quantity_milli &&
-          Number(item.refund_amount) === requestedItems[index].refund_amount,
-        );
+        savedItems.every((item, index) => {
+          const requested = requestedItems[index];
+          return requested !== undefined &&
+            item.sale_item_id === requested.sale_item_id &&
+            item.variant_id === requested.variant_id &&
+            Number(item.quantity_milli) === requested.quantity_milli &&
+            Number(item.refund_amount) === requested.refund_amount;
+        });
       if (!sameHeader || !sameItems) {
         throw new Error("Nomor retur sudah digunakan untuk data yang berbeda.");
       }
