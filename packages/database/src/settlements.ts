@@ -112,6 +112,7 @@ export async function returnLocalSale(
       throw new Error("Retur harus diproses pada cabang asal penjualan.");
     }
 
+    let refundMethodType: string | null = null;
     if (input.refundAmount > 0 && input.refundMethodId) {
       const methods = await database.query<{ type: string; is_active: number }>(
         "SELECT type, is_active FROM payment_methods WHERE tenant_id = ? AND id = ?;",
@@ -121,6 +122,7 @@ export async function returnLocalSale(
       if (!method || method.is_active !== 1) {
         throw new Error("Metode pengembalian dana tidak aktif atau tidak ditemukan.");
       }
+      refundMethodType = method.type;
       if (method.type === "cash") {
         if (!input.cashSessionId) {
           throw new Error("Pengembalian tunai harus dikaitkan dengan sesi kas yang terbuka.");
@@ -148,12 +150,7 @@ export async function returnLocalSale(
       ],
     );
 
-    if (input.refundAmount > 0 && input.refundMethodId && input.cashSessionId) {
-      const methods = await database.query<{ type: string }>(
-        "SELECT type FROM payment_methods WHERE tenant_id = ? AND id = ?;",
-        [input.tenantId, input.refundMethodId],
-      );
-      if (methods[0]?.type === "cash") {
+    if (input.refundAmount > 0 && refundMethodType === "cash" && input.cashSessionId) {
         await database.query(
           `INSERT INTO cash_movements (
             id, tenant_id, cash_session_id, type, amount, reason, created_by, created_at
