@@ -1,12 +1,15 @@
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
+
+const projectDirectory = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
-        input: resolve(__dirname, "src/main/index.ts"),
+        input: resolve(projectDirectory, "src/main/index.ts"),
       },
     },
   },
@@ -14,7 +17,7 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
-        input: resolve(__dirname, "src/preload/index.ts"),
+        input: resolve(projectDirectory, "src/preload/index.ts"),
         output: {
           format: "cjs",
           entryFileNames: "index.cjs",
@@ -23,10 +26,10 @@ export default defineConfig({
     },
   },
   renderer: {
-    root: resolve(__dirname, "src/renderer"),
+    root: resolve(projectDirectory, "src/renderer"),
     build: {
       rollupOptions: {
-        input: resolve(__dirname, "src/renderer/index.html"),
+        input: resolve(projectDirectory, "src/renderer/index.html"),
       },
     },
   },
