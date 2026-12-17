@@ -24,7 +24,7 @@ export interface DesktopCommandMap {
   "pos:get-catalog": { input: { search?: string }; output: LocalPosCatalogRow[] };
   "pos:get-payment-methods": { input: undefined; output: LocalPosPaymentMethod[] };
   "pos:get-tax-config": { input: undefined; output: { enabled: boolean; rateBp: number; inclusive: boolean } };
-  "pos:checkout": { input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; tendered: number; note?: string | null }; output: LocalPosCheckoutResult };
+  "pos:checkout": { input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null }; output: LocalPosCheckoutResult };
   "products:list": {
     input: { search?: string; status?: "active" | "inactive" | "all" };
     output: LocalProductListRow[];
