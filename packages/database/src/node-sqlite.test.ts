@@ -42,6 +42,36 @@ describe("NodeSqliteAdapter", () => {
     expect(await db.query("SELECT id FROM sample;")).toEqual([{ id: "committed" }]);
   });
 
+
+  it("rejects unrelated operations while an async transaction owns the connection", async () => {
+    const db = new NodeSqliteAdapter(":memory:");
+    database = db;
+    await db.exec("CREATE TABLE sample (id TEXT PRIMARY KEY) STRICT;");
+
+    let announceStarted!: () => void;
+    let releaseTransaction!: () => void;
+    const started = new Promise<void>((resolve) => { announceStarted = resolve; });
+    const gate = new Promise<void>((resolve) => { releaseTransaction = resolve; });
+
+    const transaction = db.transaction(async () => {
+      await db.exec("INSERT INTO sample (id) VALUES ('inside-before');");
+      announceStarted();
+      await gate;
+      await db.exec("INSERT INTO sample (id) VALUES ('inside-after');");
+    });
+
+    await started;
+    await expect(db.exec("INSERT INTO sample (id) VALUES ('outside');"))
+      .rejects.toThrow(/transaksi lain/);
+    await expect(db.transaction(async () => undefined))
+      .rejects.toThrow(/transaksi lain/);
+
+    releaseTransaction();
+    await transaction;
+    expect(await db.query("SELECT id FROM sample ORDER BY id;"))
+      .toEqual([{ id: "inside-after" }, { id: "inside-before" }]);
+  });
+
   it("rejects nested transactions instead of silently breaking atomicity", async () => {
     const db = new NodeSqliteAdapter(":memory:");
     database = db;
