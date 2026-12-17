@@ -1,3 +1,5 @@
+export {};
+
 interface BizniAppVersion {
   version: string;
   platform: string;
