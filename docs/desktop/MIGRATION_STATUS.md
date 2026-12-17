@@ -41,27 +41,29 @@ Production and SaaS staging: untouched
 - [x] Verify CI for migration 0004 and its return/void tests (run `50020962785`, commit `d609984`).
 - [x] Add migration `0005_purchasing.sql` for suppliers, purchase orders, receipts, supplier payments, and purchase returns.
 - [x] Add tests for partial/full receiving, stock effects, supplier payments, over-receipt, over-return, and immutable ledgers.
-- [ ] Verify CI for migrations 0005–0006 and all purchasing, receivables, and loyalty tests.
 - [x] Add migration `0006_receivables_loyalty.sql` for customer receivables, payment ledger, reminders, loyalty rules, point ledger, and redemptions.
+- [x] Add Node/Electron main-process SQLite adapter with real transaction boundaries.
+- [x] Add ordered migration-file loader and full six-migration integration test.
+- [x] Add atomic local sale commit workflow with idempotency, invoice sequence, stock/payment ledgers, customer credit checks, and receivable creation.
+- [x] Add local sale workflow tests for idempotency, stock decrement, credit receivables, and rollback.
 
 ### Validation
 
-CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 initially exposed two test assertion mismatches (the immutable triggers returned a more specific message); the error text was corrected. Migrations 0005–0006 and their tests are now committed; their newest CI run must pass before these milestones are considered validated.
+CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 initially exposed two test assertion mismatches (the immutable triggers returned a more specific message); the error text was corrected. Migrations 0005–0006 and their tests are committed. CI run `50022390617` passed after the loyalty assertion correction. The Node adapter, full migration chain, and local sale workflow have since been added; CI run `50023202309` targets the current branch head and is still pending.
 
 ## Current commit scope
 
-The work adds a separate domain package and a local SQLite foundation. It does not switch existing SaaS imports to the new package yet. This deliberate duplication is temporary: first prove parity, then migrate consumers in small groups.
+The work adds a separate domain package, local SQLite schema, a Node/Electron adapter, migration loader, and an atomic local sale persistence service. The existing Next.js/Supabase app is not switched to this service yet; the new local flow is tested in isolation first.
 
 ## Next milestones
 
-1. Verify CI and fix any migration/test issues on `desktop-migration`.
-2. Port sale returns and void workflows with append-only stock and payment ledger semantics.
-3. Port receivables, customer credit, loyalty, and supplier-credit settlement in dependency order.
-4. Define typed application ports/repository contracts and connect the domain package to local repositories.
-5. Add the Windows local service and Electron shell.
-6. Add the Android SQLite adapter and Capacitor shell.
-7. Implement Windows-hosted LAN API, Android client outbox, idempotency, and reconciliation.
-8. Add backup/restore, signed offline licensing, installers, and release verification.
+1. Verify CI run `50023202309` for the current branch head and fix any failures.
+2. Add transactional local services for sale returns/voids, purchase orders/receipts/returns, receivable settlement, and loyalty workflows.
+3. Connect shared pricing and permission domain modules to the local application services.
+4. Add the Windows local service and Electron shell, then package SQL migrations as app resources.
+5. Add the Android SQLite adapter and Capacitor shell.
+6. Implement Windows-hosted LAN API, Android client outbox, idempotency, and reconciliation.
+7. Add backup/restore, signed offline licensing, installers, and release verification.
 
 ## Safety rules
 
