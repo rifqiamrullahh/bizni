@@ -559,7 +559,7 @@ async function registerApplicationIpc(): Promise<void> {
       const username = requiredText(value.username, "Username", 3, 60).toLowerCase();
       const password = requiredText(value.password, "Kata sandi", 8, 256);
       const pin = requiredText(value.pin, "PIN pemulihan", 6, 6);
-      if (!/^\\d{6}$/.test(pin)) throw new Error("PIN pemulihan harus tepat 6 digit.");
+      if (!/^\d{6}$/.test(pin)) throw new Error("PIN pemulihan harus tepat 6 digit.");
       const branchName = requiredText(value.branchName, "Nama cabang", 2, 120);
       const now = new Date().toISOString();
       const tenantId = randomUUID();
@@ -586,7 +586,7 @@ async function registerApplicationIpc(): Promise<void> {
       const pin = requiredText(value.pin, "PIN pemulihan", 6, 6);
       const newPassword = requiredText(value.newPassword, "Kata sandi baru", 8, 256);
       const newPin = requiredText(value.newPin, "PIN baru", 6, 6);
-      if (!/^\\d{6}$/.test(pin) || !/^\\d{6}$/.test(newPin)) throw new Error("PIN harus tepat 6 digit.");
+      if (!/^\d{6}$/.test(pin) || !/^\d{6}$/.test(newPin)) throw new Error("PIN harus tepat 6 digit.");
       const db = requireDatabase();
       const record = await getLocalRecoveryRecord(db, username);
       if (!record || !record.pinHash) throw new Error("Data pemulihan tidak cocok atau tidak tersedia.");
