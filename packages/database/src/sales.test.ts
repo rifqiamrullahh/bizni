@@ -115,6 +115,40 @@ describe("atomic local sale workflow", () => {
       .toEqual([{ quantity_milli: 3000 }]);
   });
 
+  it("automatically accrues loyalty points once from a customer's completed sale", async () => {
+    const { ts } = await setup();
+    await database!.query(
+      `INSERT INTO loyalty_rules (
+        id, tenant_id, is_active, spend_per_point, point_value, expiry_days, created_at, updated_at
+      ) VALUES ('rule-1', 'tenant-1', 1, 10000, 100, 30, ?, ?) RETURNING id;`,
+      [ts, ts],
+    );
+    const input = sale(ts, {
+      saleId: "sale-loyalty",
+      clientTxId: "tx-loyalty",
+      customerId: "customer-1",
+    });
+    await commitLocalSale(database!, input);
+    expect(await database!.query(
+      "SELECT type, points, sale_id FROM loyalty_transactions WHERE sale_id = 'sale-loyalty';",
+    )).toEqual([{type:"earn",points:2,sale_id:"sale-loyalty"}]);
+    expect(await database!.query(
+      "SELECT points_balance FROM customers WHERE id = 'customer-1';",
+    )).toEqual([{points_balance:2}]);
+
+    await commitLocalSale(database!, sale(ts, {
+      saleId: "sale-loyalty-retry",
+      clientTxId: "tx-loyalty",
+      customerId: "customer-1",
+    }));
+    expect(await database!.query(
+      "SELECT COUNT(*) AS count FROM loyalty_transactions WHERE sale_id = 'sale-loyalty' AND type = 'earn';",
+    )).toEqual([{count:1}]);
+    expect(await database!.query(
+      "SELECT points_balance FROM customers WHERE id = 'customer-1';",
+    )).toEqual([{points_balance:2}]);
+  });
+
   it("creates a receivable for an authorized credit balance", async () => {
     const { ts } = await setup();
     const input = sale(ts, {
