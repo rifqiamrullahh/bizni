@@ -463,7 +463,7 @@ async function registerApplicationIpc(): Promise<void> {
           throw new Error("Kuantitas retur harus berupa bilangan positif.");
         }
         const quantityMilli = Number(item.quantityMilli);
-        const amountBig = (BigInt(source.unitCost) * BigInt(quantityMilli) + 500n) / 1000n;
+        const amountBig = (BigInt(source.lineTotal) * BigInt(quantityMilli) + BigInt(source.quantityMilli) / 2n) / BigInt(source.quantityMilli);
         if (amountBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Nilai retur melebihi batas yang didukung.");
         return {
           id: randomUUID(), purchaseItemId, variantId: source.variantId,
