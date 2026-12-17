@@ -138,6 +138,52 @@ describe("atomic local sale workflow", () => {
       .toEqual([{ original_amount: 15000, balance: 15000, status: "open" }]);
   });
 
+  it("requires explicit permissions for discounts and credit sales", async () => {
+    const { ts } = await setup();
+    await database!.query("UPDATE roles SET is_owner = 0 WHERE id = 'role-owner';");
+    await database!.query(
+      "INSERT INTO role_permissions (tenant_id, role_id, permission_code) VALUES ('tenant-1', 'role-owner', 'sales.create');",
+    );
+
+    await expect(commitLocalSale(database!, sale(ts, {
+      saleId: "sale-discount",
+      clientTxId: "tx-discount",
+      transactionDiscount: 1000,
+      taxableAmount: 19000,
+      grandTotal: 19000,
+      paidAmount: 19000,
+      tenderedAmount: 19000,
+      payments: [{
+        id: "payment-discount",
+        paymentMethodId: "cash-1",
+        type: "cash",
+        amount: 19000,
+        tendered: 19000,
+        createdAt: ts,
+      }],
+    }))).rejects.toThrow(/tidak memiliki izin/);
+
+    await expect(commitLocalSale(database!, sale(ts, {
+      saleId: "sale-credit-denied",
+      clientTxId: "tx-credit-denied",
+      customerId: "customer-1",
+      paidAmount: 5000,
+      tenderedAmount: 5000,
+      dueAmount: 15000,
+      payments: [{
+        id: "payment-credit-denied",
+        paymentMethodId: "cash-1",
+        type: "cash",
+        amount: 5000,
+        tendered: 5000,
+        createdAt: ts,
+      }],
+    }))).rejects.toThrow(/tidak memiliki izin/);
+
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sales;"))
+      .toEqual([{ count: 0 }]);
+  });
+
   it("rejects insufficient stock without leaving a partial sale or invoice sequence", async () => {
     const { ts } = await setup();
     await expect(commitLocalSale(database!, sale(ts, {
