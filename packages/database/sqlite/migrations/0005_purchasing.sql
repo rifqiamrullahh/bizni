@@ -325,7 +325,7 @@ BEFORE UPDATE ON purchase_receipts BEGIN
 END;
 CREATE TRIGGER trg_purchase_receipts_immutable_delete
 BEFORE DELETE ON purchase_receipts BEGIN
-  SELECT RAISE(ABORT, 'Penerimaan pembelian tidak dapat dihapus');
+  SELECT RAISE(ABORT, 'Penerimaan pembelian bersifat append-only; tidak dapat dihapus');
 END;
 CREATE TRIGGER trg_purchase_receipt_items_immutable_update
 BEFORE UPDATE ON purchase_receipt_items BEGIN
@@ -341,7 +341,7 @@ BEFORE UPDATE ON purchase_payments BEGIN
 END;
 CREATE TRIGGER trg_purchase_payments_immutable_delete
 BEFORE DELETE ON purchase_payments BEGIN
-  SELECT RAISE(ABORT, 'Pembayaran supplier tidak dapat dihapus');
+  SELECT RAISE(ABORT, 'Pembayaran supplier bersifat append-only; tidak dapat dihapus');
 END;
 CREATE TRIGGER trg_purchase_returns_immutable_update
 BEFORE UPDATE ON purchase_returns BEGIN
