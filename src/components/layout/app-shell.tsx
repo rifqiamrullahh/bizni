@@ -37,7 +37,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
             aria-current={active ? "page" : undefined}
             className={cn(
               "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
-              active ? "bg-accent text-accent-foreground" : "text-slate-600 hover:bg-secondary hover:text-foreground",
+              active ? "bg-primary/10 text-primary shadow-sm ring-1 ring-primary/10" : "text-slate-600 hover:bg-white/80 hover:text-primary",
             )}
           >
             <item.icon className="size-4.5" aria-hidden />
@@ -53,7 +53,7 @@ function Brand() {
   const tenant = useTenant();
   return (
     <div className="flex items-center gap-2 px-2 py-1">
-      <span className="rounded-lg bg-primary p-1.5 text-primary-foreground">
+      <span className="rounded-xl bg-gradient-to-br from-primary to-blue-400 p-2 text-primary-foreground shadow-lg shadow-blue-500/20">
         <Store className="size-5" aria-hidden />
       </span>
       <div className="min-w-0">
@@ -87,7 +87,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-4 border-r bg-card p-3 lg:flex">
+      <aside className="glass-surface sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-5 border-r-0 border-r-white/70 p-4 lg:flex">
         <Brand />
         <NavLinks />
       </aside>
@@ -101,7 +101,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </Dialog>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-card/95 px-3 backdrop-blur sm:px-5">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-white/70 bg-white/65 px-3 shadow-sm shadow-slate-900/[0.025] backdrop-blur-2xl sm:px-6">
           <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Buka menu">
             <Menu />
           </Button>
@@ -205,7 +205,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <SubscriptionBanner />
-        <main className="flex-1 px-3 py-4 sm:px-5 sm:py-6">{children}</main>
+        <main className="flex-1 px-3 py-5 sm:px-6 sm:py-7 lg:px-8">{children}</main>
       </div>
     </div>
   );
