@@ -1,0 +1,12 @@
+{
+  "name": "@bizni/domain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./money": "./src/money.ts",
+    "./pricing": "./src/pricing.ts",
+    "./permissions": "./src/permissions.ts"
+  }
+}
