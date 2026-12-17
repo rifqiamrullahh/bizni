@@ -16,6 +16,7 @@ describe("SQLite sales and cash migration", () => {
     db.exec(migration("./0001_local_foundation.sql"));
     db.exec(migration("./0002_catalog_inventory.sql"));
     db.exec(migration("./0003_sales.sql"));
+    db.exec(migration("./0004_sales_returns.sql"));
 
     const ts = "2026-12-17T00:00:00.000Z";
     db.prepare(
