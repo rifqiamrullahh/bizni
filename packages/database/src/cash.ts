@@ -49,6 +49,10 @@ export async function openLocalCashSession(
 ): Promise<CashSessionResult> {
   assertMoney(input.openingCash, "Modal awal", true);
   return database.transaction(async () => {
+    await assertLocalAuthorization(database, {
+      userId: input.cashierId, tenantId: input.tenantId,
+      permission: "cash.manage", branchId: input.branchId,
+    });
     const existing = await database.query<{
       id: string; tenant_id: string; branch_id: string; cashier_id: string;
       opening_cash: number; closed_at: string | null;
@@ -89,6 +93,15 @@ export async function recordLocalCashMovement(
   if (!reason || reason.length > 500) throw new Error("Alasan kas wajib diisi (maksimal 500 karakter).");
 
   return database.transaction(async () => {
+    const sessionScope = await database.query<{ branch_id: string }>(
+      "SELECT branch_id FROM cash_sessions WHERE tenant_id = ? AND id = ?;",
+      [input.tenantId, input.cashSessionId],
+    );
+    if (!sessionScope[0]) throw new Error("Sesi kas tidak ditemukan.");
+    await assertLocalAuthorization(database, {
+      userId: input.createdBy, tenantId: input.tenantId,
+      permission: "cash.manage", branchId: sessionScope[0].branch_id,
+    });
     const existing = await database.query<{
       id: string; tenant_id: string; cash_session_id: string; type: string;
       amount: number; reason: string; created_by: string;
@@ -131,12 +144,16 @@ export async function closeLocalCashSession(
       id: string; branch_id: string; opening_cash: number; closed_at: string | null;
       expected_cash: number | null; counted_cash: number | null;
     }>(
-      `SELECT id, opening_cash, closed_at, expected_cash, counted_cash
+      `SELECT id, branch_id, opening_cash, closed_at, expected_cash, counted_cash
        FROM cash_sessions WHERE tenant_id = ? AND id = ?;`,
       [input.tenantId, input.cashSessionId],
     );
     const session = sessions[0];
     if (!session) throw new Error("Sesi kas tidak ditemukan.");
+    await assertLocalAuthorization(database, {
+      userId: input.closedBy, tenantId: input.tenantId,
+      permission: "cash.manage", branchId: session.branch_id,
+    });
     if (session.closed_at) {
       if (Number(session.counted_cash) !== input.countedCash) {
         throw new Error("Sesi kas sudah ditutup dengan jumlah uang fisik yang berbeda.");
