@@ -126,3 +126,14 @@ button.danger:hover { background:#f2d9d8; }
 .pos-submit { width:100%; margin-top:10px; }
 @media (max-width:850px) { .pos-layout { grid-template-columns:1fr; } .pos-checkout { position:static; } .pos-items { max-height:none; } }
 @media (max-width:520px) { .pos-items { grid-template-columns:1fr; } .pos-cart-row { grid-template-columns:minmax(0,1fr); } .pos-quantity { justify-content:flex-start; } .pos-line-total { grid-column:auto; } }
+
+.inventory-history { margin-top: 22px; }
+.inventory-row .product-meta { min-width: 120px; }
+.stock-low { color: #b4232d; }
+.stock-in { color: #28734e; }
+.stock-out { color: #b4232d; }
+@media (max-width: 760px) {
+  .page-heading { flex-direction: column; }
+  .inventory-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .inventory-row .row-actions { grid-column: 1 / -1; }
+}
