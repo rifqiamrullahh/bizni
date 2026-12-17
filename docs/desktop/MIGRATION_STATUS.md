@@ -46,10 +46,12 @@ Production and SaaS staging: untouched
 - [x] Add ordered migration-file loader and full six-migration integration test.
 - [x] Add atomic local sale commit workflow with idempotency, invoice sequence, stock/payment ledgers, customer credit checks, and receivable creation.
 - [x] Add local sale workflow tests for idempotency, stock decrement, credit receivables, and rollback.
+- [x] Add atomic local purchasing services for purchase orders, staged receiving, supplier payments, and purchase returns.
+- [x] Add purchasing workflow tests for partial/full receipt, stock projection, supplier balance, returns, idempotency, and rollback.
 
 ### Validation
 
-CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 initially exposed two test assertion mismatches (the immutable triggers returned a more specific message); the error text was corrected. Migrations 0005–0006 and their tests are committed. CI run `50022390617` passed after the loyalty assertion correction. The Node adapter, full migration chain, and local sale workflow have since been added; CI run `50023202309` targets the current branch head and is still pending.
+CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on commit `d609984`, validating migration 0004 and return/void tests. Migration 0005 initially exposed two test assertion mismatches (the immutable triggers returned a more specific message); the error text was corrected. Migrations 0005–0006 and their tests are committed. CI run `50022390617` passed after the loyalty assertion correction. The Node adapter and full migration chain passed CI run `50023089810`. The local sale workflow, all six migrations, generated DB types, and production build passed CI run `50023202309`. Local purchasing services and tests were added afterward; CI run `50023721843` is validating that milestone.
 
 ## Current commit scope
 
@@ -57,8 +59,8 @@ The work adds a separate domain package, local SQLite schema, a Node/Electron ad
 
 ## Next milestones
 
-1. Verify CI run `50023202309` for the current branch head and fix any failures.
-2. Add transactional local services for sale returns/voids, purchase orders/receipts/returns, receivable settlement, and loyalty workflows.
+1. Verify CI for local purchasing workflows and fix any failures.
+2. Add transactional services for sale returns/voids, receivable settlement, and loyalty workflows.
 3. Connect shared pricing and permission domain modules to the local application services.
 4. Add the Windows local service and Electron shell, then package SQL migrations as app resources.
 5. Add the Android SQLite adapter and Capacitor shell.
