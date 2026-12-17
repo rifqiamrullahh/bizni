@@ -33,8 +33,9 @@ CREATE TABLE loyalty_transactions (
   FOREIGN KEY (tenant_id, sale_id) REFERENCES sales(tenant_id, id),
   FOREIGN KEY (created_by) REFERENCES profiles(id),
   CHECK (
-    (type IN ('earn', 'adjust') AND points > 0)
-    OR (type IN ('redeem', 'expire', 'reverse') AND points < 0)
+    (type = 'earn' AND points > 0)
+    OR (type IN ('redeem', 'expire') AND points < 0)
+    OR type IN ('adjust', 'reverse')
   )
 ) STRICT;
 CREATE INDEX idx_loyalty_tx_customer ON loyalty_transactions(tenant_id, customer_id, created_at DESC);
