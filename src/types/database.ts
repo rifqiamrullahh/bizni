@@ -2787,6 +2787,7 @@ export type Database = {
         Row: {
           tenant_id: string;
           store_name: string;
+          theme_color: string;
           logo_path: string | null;
           address: string | null;
           whatsapp: string | null;
@@ -2812,6 +2813,7 @@ export type Database = {
         Insert: {
           tenant_id: string;
           store_name: string;
+          theme_color?: string;
           logo_path?: string | null;
           address?: string | null;
           whatsapp?: string | null;
@@ -2837,6 +2839,7 @@ export type Database = {
         Update: {
           tenant_id?: string;
           store_name?: string;
+          theme_color?: string;
           logo_path?: string | null;
           address?: string | null;
           whatsapp?: string | null;
