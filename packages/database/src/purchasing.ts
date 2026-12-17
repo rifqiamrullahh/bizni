@@ -412,12 +412,11 @@ export async function saveLocalSupplier(
     if (input.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) {
       throw new Error("Format email supplier tidak valid.");
     }
-    if (input.id) {
-      const existing = await database.query<{ id: string }>(
-        "SELECT id FROM suppliers WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL;",
-        [input.tenantId, input.id],
-      );
-      if (!existing[0]) throw new Error("Supplier tidak ditemukan.");
+    const existing = await database.query<{ id: string }>(
+      "SELECT id FROM suppliers WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL;",
+      [input.tenantId, input.id],
+    );
+    if (existing[0]) {
       await database.query(
         `UPDATE suppliers SET name = ?, contact_name = ?, phone = ?, email = ?,
           address = ?, payment_term_days = ?, note = ?, updated_at = ?
