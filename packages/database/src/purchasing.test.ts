@@ -8,6 +8,11 @@ import {
   payLocalSupplier,
   receiveLocalPurchase,
   returnLocalPurchase,
+  listLocalSuppliers,
+  saveLocalSupplier,
+  archiveLocalSupplier,
+  listLocalPurchases,
+  getLocalPurchase,
   type PurchaseOrderInput,
   type PurchaseReceiptInput,
 } from "./purchasing";
@@ -201,6 +206,61 @@ describe("atomic local purchasing workflows", () => {
       subtotal: 20000.5,
     }))).rejects.toThrow(/subtotal harus berupa bilangan Rupiah bulat/);
     expect(await database!.query("SELECT COUNT(*) AS count FROM purchases;"))
+      .toEqual([{ count: 0 }]);
+  });
+
+  it("manages suppliers and lists purchase details within the authorized branch", async () => {
+    const { ts } = await setup();
+    const saved = await saveLocalSupplier(database!, {
+      id: "supplier-2", tenantId: "tenant-1", userId: "user-1",
+      name: "Supplier Gula", contactName: "Budi", phone: "08123456789",
+      email: "budi@example.com", address: "Purwokerto", paymentTermDays: 14,
+      note: "Kirim pagi", updatedAt: ts,
+    });
+    expect(saved).toEqual({ id: "supplier-2", created: true });
+    expect(await listLocalSuppliers(database!, { userId: "user-1", tenantId: "tenant-1" }))
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: "supplier-2", name: "Supplier Gula", paymentTermDays: 14 }),
+      ]));
+    await saveLocalSupplier(database!, {
+      id: "supplier-2", tenantId: "tenant-1", userId: "user-1",
+      name: "Supplier Gula Jaya", paymentTermDays: 30, updatedAt: ts,
+    });
+    expect((await listLocalSuppliers(database!, { userId: "user-1", tenantId: "tenant-1" }))
+      .find(row => row.id === "supplier-2")?.name).toBe("Supplier Gula Jaya");
+
+    await createLocalPurchaseOrder(database!, order(ts));
+    const purchases = await listLocalPurchases(database!, {
+      userId: "user-1", tenantId: "tenant-1", branchId: "branch-1",
+    });
+    expect(purchases).toEqual([
+      expect.objectContaining({ id: "purchase-1", poNumber: "PO-0001", supplierName: "Supplier Beras", itemCount: 1 }),
+    ]);
+    const detail = await getLocalPurchase(database!, {
+      userId: "user-1", tenantId: "tenant-1", branchId: "branch-1", purchaseId: "purchase-1",
+    });
+    expect(detail?.items).toEqual([
+      expect.objectContaining({ id: "purchase-item-1", quantityMilli: 2000, receivedQuantityMilli: 0 }),
+    ]);
+
+    await archiveLocalSupplier(database!, {
+      userId: "user-1", tenantId: "tenant-1", supplierId: "supplier-2", archivedAt: ts,
+    });
+    expect((await listLocalSuppliers(database!, { userId: "user-1", tenantId: "tenant-1" }))
+      .some(row => row.id === "supplier-2")).toBe(false);
+  });
+
+  it("rejects invalid supplier payment terms and malformed email", async () => {
+    const { ts } = await setup();
+    await expect(saveLocalSupplier(database!, {
+      id: "supplier-bad", tenantId: "tenant-1", userId: "user-1",
+      name: "Supplier", paymentTermDays: 500, updatedAt: ts,
+    })).rejects.toThrow(/Tempo pembayaran/);
+    await expect(saveLocalSupplier(database!, {
+      id: "supplier-bad", tenantId: "tenant-1", userId: "user-1",
+      name: "Supplier", email: "not-an-email", paymentTermDays: 0, updatedAt: ts,
+    })).rejects.toThrow(/Format email/);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM suppliers WHERE id = 'supplier-bad';"))
       .toEqual([{ count: 0 }]);
   });
 });
