@@ -1,0 +1,17 @@
+{
+  "name": "@bizni/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build"
+  },
+  "dependencies": {
+    "electron": "^39.2.7"
+  },
+  "devDependencies": {
+    "electron-vite": "^5.0.0"
+  }
+}
