@@ -229,6 +229,18 @@ CREATE TABLE purchase_returns (
 ) STRICT;
 CREATE INDEX idx_purchase_returns_purchase ON purchase_returns(tenant_id, purchase_id, created_at);
 
+CREATE TRIGGER trg_purchase_returns_validate
+BEFORE INSERT ON purchase_returns
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM purchases p
+    JOIN warehouses w ON w.tenant_id = p.tenant_id
+      AND w.id = NEW.warehouse_id AND w.branch_id = p.branch_id
+    WHERE p.tenant_id = NEW.tenant_id AND p.id = NEW.purchase_id
+      AND p.status IN ('partially_received', 'received')
+  ) THEN RAISE(ABORT, 'Retur harus terkait pembelian diterima dan gudang cabang yang sama') END;
+END;
+
 CREATE TABLE purchase_return_items (
   id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
@@ -262,6 +274,13 @@ BEGIN
         JOIN purchase_returns pr ON pr.tenant_id = pri.tenant_id
           AND pr.id = pri.purchase_return_id
         WHERE pri.tenant_id = NEW.tenant_id AND pri.purchase_item_id = pi.id
+      )
+      AND COALESCE((
+        SELECT SUM(pri.amount) FROM purchase_return_items pri
+        WHERE pri.tenant_id = NEW.tenant_id AND pri.purchase_return_id = NEW.purchase_return_id
+      ), 0) + NEW.amount <= (
+        SELECT total_amount FROM purchase_returns
+        WHERE tenant_id = NEW.tenant_id AND id = NEW.purchase_return_id
       )
       AND EXISTS (
         SELECT 1 FROM stock_balances sb
