@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashLocalPassword, verifyLocalPassword } from "./credentials";
+import { hashLocalPassword, verifyLocalPassword, hashLocalPin, verifyLocalPin } from "./credentials";
 
 describe("local password credentials", () => {
   it("hashes with a unique salt and verifies the original password", async () => {
@@ -16,4 +16,15 @@ describe("local password credentials", () => {
     expect(await verifyLocalPassword("anything", "not-a-hash")).toBe(false);
     expect(await verifyLocalPassword("", "pbkdf2-sha256$310000$aa$bb")).toBe(false);
   });
+  it("hashes six-digit recovery PINs with a unique salt and verifies them", async () => {
+    const first = await hashLocalPin("024681");
+    const second = await hashLocalPin("024681");
+    expect(first).not.toBe(second);
+    expect(first.startsWith("pbkdf2-sha256-pin$310000$")).toBe(true);
+    expect(await verifyLocalPin("024681", first)).toBe(true);
+    expect(await verifyLocalPin("024680", first)).toBe(false);
+    expect(await verifyLocalPin("24681", first)).toBe(false);
+    await expect(hashLocalPin("12345")).rejects.toThrow(/6 digit/);
+  });
+
 });
