@@ -98,7 +98,8 @@ The work adds a separate domain package, six local SQLite migrations, a Node/Ele
 - [x] Keep SQLite access in the Electron main process; expose only a typed status method through context-isolated preload IPC.
 - [x] Disable renderer Node integration, enable context isolation and sandboxing, restrict navigation, and deny arbitrary new windows.
 - [ ] Verify the new Electron workspace build in GitHub Actions.
-- [ ] Add Windows packaging configuration and verify an actual Windows installer.
+- [x] Add electron-builder NSIS configuration, including the SQLite migration resources.
+- [ ] Build and verify an actual Windows installer on a Windows runner.
 - [x] Add a typed IPC allowlist that validates the invoking window and rejects unexpected payloads.
 - [x] Connect app-version and local schema-status commands from the main process through the isolated preload bridge.
 - [x] Upgrade Electron to patched release `45.8.1` after CI's dependency audit identified high-severity advisories in the previous version.
