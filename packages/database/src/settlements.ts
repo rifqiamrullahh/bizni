@@ -102,8 +102,8 @@ export async function returnLocalSale(
     );
     if (existing[0]) return { id: existing[0].id, duplicate: true };
 
-    const sale = await database.query<{ status: string; branch_id: string }>(
-      "SELECT status, branch_id FROM sales WHERE tenant_id = ? AND id = ?;",
+    const sale = await database.query<{ status: string; branch_id: string; grand_total: number }>(
+      "SELECT status, branch_id, grand_total FROM sales WHERE tenant_id = ? AND id = ?;",
       [input.tenantId, input.saleId],
     );
     if (!sale[0] || !["completed", "partially_returned"].includes(sale[0].status)) {
@@ -175,6 +175,64 @@ export async function returnLocalSale(
           item.quantityMilli, item.refundAmount,
         ],
       );
+    }
+
+    // Reverse loyalty points proportionally to cumulative refunds. Each return
+    // creates its own immutable ledger event; the final full refund reverses
+    // the entire earned amount, subject to the customer's available balance.
+    const earnedRows = await database.query<{ customer_id: string; points: number }>(
+      `SELECT customer_id, points FROM loyalty_transactions
+       WHERE tenant_id = ? AND sale_id = ? AND type = 'earn';`,
+      [input.tenantId, input.saleId],
+    );
+    if (earnedRows[0] && Number(sale[0].grand_total) > 0) {
+      const refundedRows = await database.query<{ total: number }>(
+        `SELECT COALESCE(SUM(refund_amount), 0) AS total
+         FROM sale_returns WHERE tenant_id = ? AND sale_id = ?;`,
+        [input.tenantId, input.saleId],
+      );
+      const cumulativeRefund = Number(refundedRows[0]?.total ?? 0);
+      const saleTotal = Number(sale[0].grand_total);
+      const earnedPoints = Number(earnedRows[0].points);
+      if (![cumulativeRefund, saleTotal, earnedPoints].every(Number.isSafeInteger) ||
+          cumulativeRefund < 0 || saleTotal <= 0 || earnedPoints <= 0) {
+        throw new Error("Data dasar pengembalian poin tidak valid.");
+      }
+      const cappedRefund = Math.min(cumulativeRefund, saleTotal);
+      const targetReversal = Number(
+        (BigInt(earnedPoints) * BigInt(cappedRefund)) / BigInt(saleTotal),
+      );
+      const reversedRows = await database.query<{ total: number }>(
+        `SELECT COALESCE(SUM(-points), 0) AS total
+         FROM loyalty_transactions
+         WHERE tenant_id = ? AND sale_id = ? AND type = 'reverse';`,
+        [input.tenantId, input.saleId],
+      );
+      const alreadyReversed = Number(reversedRows[0]?.total ?? 0);
+      const balances = await database.query<{ points_balance: number }>(
+        "SELECT points_balance FROM customers WHERE tenant_id = ? AND id = ?;",
+        [input.tenantId, earnedRows[0].customer_id],
+      );
+      const availablePoints = Number(balances[0]?.points_balance ?? 0);
+      const pointsToReverse = Math.min(
+        Math.max(0, targetReversal - alreadyReversed),
+        availablePoints,
+      );
+      if (pointsToReverse > 0) {
+        await database.query(
+          `INSERT INTO loyalty_transactions (
+            id, tenant_id, customer_id, type, points, balance_after,
+            sale_id, sale_return_id, note, created_by, created_at
+          ) VALUES (?, ?, ?, 'reverse', ?, ?, ?, ?, ?, ?, ?) RETURNING id;`,
+          [
+            `loyalty-return-reverse-${input.id}`, input.tenantId,
+            earnedRows[0].customer_id, -pointsToReverse,
+            availablePoints - pointsToReverse, input.saleId, input.id,
+            `Penyesuaian poin dari retur ${input.returnNumber}`,
+            input.createdBy, input.createdAt,
+          ],
+        );
+      }
     }
     return { id: input.id, duplicate: false };
   });
