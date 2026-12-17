@@ -63,6 +63,53 @@ describe("atomic local settlement workflows", () => {
     })).toEqual({id:"ret1",duplicate:true});
   });
 
+  it("reverses loyalty points proportionally across multiple partial returns", async () => {
+    const { ts } = await setup();
+    await database!.query(
+      `INSERT INTO loyalty_transactions (
+        id, tenant_id, customer_id, type, points, balance_after,
+        sale_id, created_by, created_at
+      ) VALUES ('earn-return-s1', 't1', 'c1', 'earn', 5, 5, 's1', 'u1', ?) RETURNING id;`,
+      [ts],
+    );
+
+    const first = {
+      id:"ret-loyalty-1",tenantId:"t1",saleId:"s1",returnNumber:"RET-LOYALTY-1",
+      branchId:"b1",warehouseId:"w1",refundAmount:5000,
+      reason:"Retur sebagian",restock:true,createdBy:"u1",createdAt:ts,
+      items:[{id:"ri-loyalty-1",saleItemId:"si1",variantId:"v1",quantityMilli:500,refundAmount:5000}],
+    };
+    expect(await returnLocalSale(database!, first)).toEqual({id:"ret-loyalty-1",duplicate:false});
+    expect(await database!.query(
+      "SELECT type, points, sale_return_id FROM loyalty_transactions WHERE sale_id='s1' ORDER BY created_at, id;",
+    )).toEqual([
+      {type:"earn",points:5,sale_return_id:null},
+      {type:"reverse",points:-1,sale_return_id:"ret-loyalty-1"},
+    ]);
+    expect(await database!.query("SELECT points_balance FROM customers WHERE id='c1';"))
+      .toEqual([{points_balance:4}]);
+    expect(await returnLocalSale(database!, {...first,id:"retry-ret-loyalty-1"}))
+      .toEqual({id:"ret-loyalty-1",duplicate:true});
+
+    const second = {
+      id:"ret-loyalty-2",tenantId:"t1",saleId:"s1",returnNumber:"RET-LOYALTY-2",
+      branchId:"b1",warehouseId:"w1",refundAmount:15000,
+      reason:"Sisa retur",restock:true,createdBy:"u1",createdAt:ts,
+      items:[{id:"ri-loyalty-2",saleItemId:"si1",variantId:"v1",quantityMilli:1500,refundAmount:15000}],
+    };
+    expect(await returnLocalSale(database!, second)).toEqual({id:"ret-loyalty-2",duplicate:false});
+    expect(await database!.query(
+      "SELECT points, sale_return_id FROM loyalty_transactions WHERE sale_id='s1' AND type='reverse' ORDER BY sale_return_id;",
+    )).toEqual([
+      {points:-1,sale_return_id:"ret-loyalty-1"},
+      {points:-4,sale_return_id:"ret-loyalty-2"},
+    ]);
+    expect(await database!.query("SELECT points_balance FROM customers WHERE id='c1';"))
+      .toEqual([{points_balance:0}]);
+    expect(await database!.query("SELECT status FROM sales WHERE id='s1';"))
+      .toEqual([{status:"returned"}]);
+  });
+
   it("records cash refunds as cash-out movements in the matching open session", async () => {
     const { ts } = await setup();
     await database!.query(
