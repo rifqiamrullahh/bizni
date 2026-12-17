@@ -113,7 +113,7 @@
 
 /* ---------- Thermal receipt printing ---------- */
 @media print {
-  @page { size: A4 portrait; margin: 0; }
+  @page { margin: 0; }
   body * { visibility: hidden; }
   .print-area, .print-area * { visibility: visible; }
   .print-area { position: absolute; left: 0; top: 0; }
