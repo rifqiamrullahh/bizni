@@ -84,6 +84,7 @@ declare global {
       getPosCatalog(input: { search?: string }): Promise<PosCatalogRow[]>;
       getPosPaymentMethods(): Promise<PosPaymentMethod[]>;
       getPosTaxConfig(): Promise<PosTaxConfig>;
+      printReceipt(): Promise<{ success: true }>;
       checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null }): Promise<PosCheckoutResult>;
       listProducts(input: { search?: string; status?: "active" | "inactive" | "all" }): Promise<ProductRow[]>;
       getProduct(input: { productId: string }): Promise<ProductRow | null>;
@@ -121,6 +122,27 @@ function escapeHtml(value: string): string {
 function showMessage(message: string, kind: "error" | "success" = "error"): void {
   const element = document.querySelector<HTMLElement>("#form-message");
   if (element) { element.textContent = message; element.className = `message ${kind}`; }
+}
+interface BizniBranding { primary: string; accent: string; logo: string | null }
+const BRANDING_KEY = "bizni.branding.v1";
+function readBranding(): BizniBranding {
+  try {
+    const value = JSON.parse(localStorage.getItem(BRANDING_KEY) ?? "null") as Partial<BizniBranding> | null;
+    return {
+      primary: /^#[0-9a-f]{6}$/i.test(value?.primary ?? "") ? value!.primary! : "#b91f27",
+      accent: /^#[0-9a-f]{6}$/i.test(value?.accent ?? "") ? value!.accent! : "#f4c84a",
+      logo: typeof value?.logo === "string" && value.logo.startsWith("data:image/") ? value.logo : null,
+    };
+  } catch { return { primary: "#b91f27", accent: "#f4c84a", logo: null }; }
+}
+function applyBranding(): void {
+  const branding = readBranding();
+  document.documentElement.style.setProperty("--brand-primary", branding.primary);
+  document.documentElement.style.setProperty("--brand-accent", branding.accent);
+  const mark = document.querySelector<HTMLElement>(".brand-mark");
+  if (mark) mark.innerHTML = branding.logo
+    ? `<img src="${branding.logo}" alt="Logo usaha" />`
+    : "B";
 }
 function moneyFormat(value: number): string {
   return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
@@ -237,7 +259,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
     <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
+    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
@@ -250,6 +272,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   document.querySelector<HTMLButtonElement>("#products-button")?.addEventListener("click", () => void renderProducts(session));
   document.querySelector<HTMLButtonElement>("#inventory-button")?.addEventListener("click", () => void renderInventory(session));
   document.querySelector<HTMLButtonElement>("#purchases-button")?.addEventListener("click", () => void renderPurchasing(session));
+  document.querySelector<HTMLButtonElement>("#settings-button")?.addEventListener("click", () => void renderSettings(session));
   document.querySelector<HTMLButtonElement>("#logout-button")?.addEventListener("click", async () => { await window.bizni.logout(); renderLogin(); });
   try {
     const summary = await window.bizni.getDashboardSummary(); const number = new Intl.NumberFormat("id-ID");
@@ -264,6 +287,58 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
     const recent = document.getElementById("recent-sales");
     if (recent) recent.textContent = error instanceof Error ? error.message : "Ringkasan belum dapat dimuat.";
   }
+}
+async function renderSettings(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
+  if (!appRoot) return;
+  const branding = readBranding();
+  appRoot.innerHTML = `
+    <div class="page-heading"><div><p class="eyebrow">PERSONALISASI</p><h1>Tampilan usaha</h1>
+      <p class="description">Atur identitas visual Bizni di perangkat ini. Pengaturan tetap tersimpan meski aplikasi offline.</p></div>
+      <div class="heading-actions"><button id="settings-back" class="secondary" type="button">Dashboard</button></div></div>
+    <form id="branding-form" class="panel branding-panel">
+      <div class="branding-preview"><div class="branding-logo" id="branding-preview-logo">${branding.logo ? `<img src="${branding.logo}" alt="Logo usaha" />` : "B"}</div>
+        <div><strong>Identitas usaha</strong><p class="muted">Logo akan tampil di header aplikasi.</p></div></div>
+      <label>Logo usaha (PNG, JPG, atau WebP)<input id="brand-logo" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+      <div class="form-grid">
+        <label>Warna utama<input name="primary" type="color" value="${branding.primary}" /></label>
+        <label>Warna aksen<input name="accent" type="color" value="${branding.accent}" /></label>
+      </div>
+      <p id="form-message" class="message" role="status"></p>
+      <div class="form-actions"><button type="submit">Simpan tampilan</button><button id="branding-reset" class="secondary" type="button">Kembalikan default</button></div>
+    </form>`;
+  document.querySelector<HTMLButtonElement>("#settings-back")?.addEventListener("click", () => void renderHome(session));
+  const logoInput = document.querySelector<HTMLInputElement>("#brand-logo");
+  logoInput?.addEventListener("change", () => {
+    const file = logoInput.files?.[0]; if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { showMessage("Ukuran logo maksimal 2 MB."); logoInput.value = ""; return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const preview = document.getElementById("branding-preview-logo");
+      if (preview && typeof reader.result === "string") preview.innerHTML = `<img src="${reader.result}" alt="Pratinjau logo" />`;
+    };
+    reader.readAsDataURL(file);
+  });
+  document.querySelector<HTMLFormElement>("#branding-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    const data = new FormData(form);
+    const file = logoInput?.files?.[0];
+    const save = (logo: string | null) => {
+      localStorage.setItem(BRANDING_KEY, JSON.stringify({
+        primary: String(data.get("primary")), accent: String(data.get("accent")), logo,
+      }));
+      applyBranding();
+      showMessage("Tampilan berhasil disimpan.", "success");
+    };
+    if (!file) { save(branding.logo); return; }
+    const reader = new FileReader();
+    reader.onload = () => { if (typeof reader.result === "string") save(reader.result); };
+    reader.onerror = () => showMessage("Logo gagal dibaca.");
+    reader.readAsDataURL(file);
+  });
+  document.querySelector<HTMLButtonElement>("#branding-reset")?.addEventListener("click", () => {
+    localStorage.removeItem(BRANDING_KEY); applyBranding(); void renderSettings(session);
+  });
 }
 async function renderPurchasing(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
   if (!appRoot) return;
@@ -774,6 +849,8 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         <div class="pos-total grand"><span>Total sementara</span><strong id="pos-total">Rp0</strong></div>
         <label>Metode pembayaran<select id="pos-payment"></select></label>
         <label>Uang diterima (Rp)<input id="pos-tendered" type="number" min="0" step="1" value="0" /></label>
+        <div class="pos-change"><span>Kembalian</span><strong id="pos-change">Rp0</strong></div>
+        <p class="keyboard-hints">F2 Cari barang · F8 Pembayaran · Enter Konfirmasi · Esc Dashboard</p>
         <label>Catatan (opsional)<input id="pos-note" maxlength="500" placeholder="Catatan transaksi" /></label>
         <p id="pos-message" class="message" role="alert"></p>
         <button id="pos-checkout" class="pos-submit" type="button" disabled>Selesaikan transaksi</button>
@@ -817,6 +894,9 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       if (method?.type !== "cash") tenderedInput.value = String(quoteTotal);
       else if (Number(tenderedInput.value) === 0) tenderedInput.value = String(quoteTotal);
     }
+    const changeEl = document.getElementById("pos-change");
+    const tendered = Number(tenderedInput?.value ?? 0);
+    if (changeEl) changeEl.textContent = moneyFormat(Math.max(0, tendered - quoteTotal));
     if (checkoutButton) checkoutButton.disabled = cart.size === 0 || paymentMethods.length === 0;
   };
   const renderCart = () => {
@@ -906,39 +986,97 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   });
   paymentSelect?.addEventListener("change", renderTotals);
   tenderedInput?.addEventListener("input", () => {
+    const changeEl = document.getElementById("pos-change");
+    if (changeEl) changeEl.textContent = moneyFormat(Math.max(0, Number(tenderedInput?.value ?? 0) - quoteTotal));
     if (checkoutButton) checkoutButton.disabled = cart.size === 0 || paymentMethods.length === 0;
   });
-  checkoutButton?.addEventListener("click", async () => {
+  const completeCheckout = async () => {
     const method = selectedMethod();
     if (!method || cart.size === 0) return;
-    checkoutButton.disabled = true; checkoutButton.textContent = "Menyimpan transaksi…";
+    const tendered = method.type === "cash" ? Number(tenderedInput?.value ?? 0) : quoteTotal;
+    if (!Number.isSafeInteger(tendered) || tendered < quoteTotal) {
+      if (message) { message.className = "message error"; message.textContent = "Uang diterima belum mencukupi total transaksi."; }
+      tenderedInput?.focus(); tenderedInput?.select(); return;
+    }
+    if (checkoutButton) { checkoutButton.disabled = true; checkoutButton.textContent = "Menyimpan transaksi…"; }
     if (message) { message.className = "message"; message.textContent = ""; }
+    const receiptLines = [...cart.values()].map(line => ({
+      name: line.item.productName + (line.item.variantName ? " · " + line.item.variantName : ""),
+      sku: line.item.sku, quantity: line.quantityMilli, price: line.item.branchPrice ?? line.item.sellPrice,
+    }));
+    const note = document.querySelector<HTMLInputElement>("#pos-note")?.value || null;
     try {
       const result = await window.bizni.checkoutPos({
         lines: [...cart.values()].map(line => ({variantId:line.item.variantId,quantityMilli:line.quantityMilli})),
-        paymentMethodId: method.id,
-        tendered: method.type === "cash" ? Number(tenderedInput?.value ?? 0) : quoteTotal,
-        cashSessionId: cashSession.id,
-        note: document.querySelector<HTMLInputElement>("#pos-note")?.value || null,
+        paymentMethodId: method.id, tendered, cashSessionId: cashSession.id, note,
       });
-      cart.clear(); renderCart(); renderTotals();
-      if (tenderedInput) tenderedInput.value = "0";
-      if (message) { message.className = "message success"; message.textContent =
-        `Transaksi ${result.invoiceNumber} berhasil. Total ${moneyFormat(result.grandTotal)}. Kembalian ${moneyFormat(result.changeAmount)}.`; }
-      catalog = await window.bizni.getPosCatalog({}); renderCatalog();
+      const receiptTime = new Date().toLocaleString("id-ID");
+      appRoot.innerHTML = `
+        <section class="receipt-print">
+          <div class="receipt-brand">${readBranding().logo ? `<img src="${readBranding().logo}" alt="Logo" />` : "<strong>BIZNI</strong>"}</div>
+          <h2>${escapeHtml(session.businessName)}</h2><p>${escapeHtml(session.branchName)}</p>
+          <hr /><p>No. ${escapeHtml(result.invoiceNumber)}</p><p>${receiptTime}</p><hr />
+          ${receiptLines.map(line => `<div class="receipt-line"><span>${escapeHtml(line.name)}<br />${quantityFormat(line.quantity)} × ${moneyFormat(line.price)}</span><strong>${moneyFormat(Math.round(line.price * line.quantity / 1000))}</strong></div>`).join("")}
+          <hr /><div class="receipt-line"><strong>Total</strong><strong>${moneyFormat(result.grandTotal)}</strong></div>
+          <div class="receipt-line"><span>${escapeHtml(method.name)}</span><span>${moneyFormat(result.paidAmount)}</span></div>
+          <div class="receipt-line"><span>Kembalian</span><strong>${moneyFormat(result.changeAmount)}</strong></div>
+          ${note ? `<p>Catatan: ${escapeHtml(note)}</p>` : ""}
+          <hr /><p class="receipt-thanks">Terima kasih telah berbelanja.</p>
+        </section>
+        <div class="receipt-actions"><p class="message success">Transaksi tersimpan. Mengirim nota ke printer…</p><button id="receipt-return" type="button">Kembali ke kasir</button><button id="receipt-reprint" class="secondary" type="button">Cetak ulang</button></div>`;
+      const print = async () => {
+        try { await window.bizni.printReceipt(); }
+        catch (error) { const status = document.querySelector<HTMLElement>(".receipt-actions .message"); if (status) { status.className = "message error"; status.textContent = "Transaksi tersimpan, tetapi cetak nota gagal: " + (error instanceof Error ? error.message : "printer tidak tersedia"); } }
+      };
+      document.querySelector<HTMLButtonElement>("#receipt-return")?.addEventListener("click", () => void renderPos(session));
+      document.querySelector<HTMLButtonElement>("#receipt-reprint")?.addEventListener("click", () => void print());
+      await print();
+      document.querySelector<HTMLButtonElement>("#receipt-return")?.focus();
     } catch(error) {
       if (message) { message.className = "message error"; message.textContent = error instanceof Error ? error.message : "Transaksi gagal disimpan."; }
-    } finally {
-      checkoutButton.disabled = cart.size === 0 || paymentMethods.length === 0;
-      checkoutButton.textContent = "Selesaikan transaksi";
+      if (checkoutButton) { checkoutButton.disabled = false; checkoutButton.textContent = "Selesaikan transaksi"; }
     }
+  };
+  checkoutButton?.addEventListener("click", () => void completeCheckout());
+  tenderedInput?.addEventListener("keydown", event => {
+    if (event.key === "Enter") { event.preventDefault(); void completeCheckout(); }
   });
+  document.onkeydown = event => {
+    const target = event.target as HTMLElement | null;
+    const typing = !!target && (target.matches("input,textarea,select") || target.isContentEditable);
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (cart.size && !window.confirm("Keranjang masih berisi barang. Keluar ke dashboard dan membuang keranjang?")) return;
+      document.onkeydown = null; void renderHome(session); return;
+    }
+    if (event.key === "F2") {
+      event.preventDefault(); const search = document.querySelector<HTMLInputElement>('#pos-search input[name="search"]'); search?.focus(); search?.select(); return;
+    }
+    if (event.key === "F8") {
+      event.preventDefault();
+      if (!cart.size) { if (message) message.textContent = "Tambahkan barang terlebih dahulu."; return; }
+      if (selectedMethod()?.type !== "cash") paymentSelect?.focus();
+      else { tenderedInput?.focus(); tenderedInput?.select(); }
+      return;
+    }
+    if (!typing && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      const buttons = [...(itemsElement?.querySelectorAll<HTMLButtonElement>("[data-add]") ?? [])];
+      if (!buttons.length) return;
+      event.preventDefault();
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      buttons[Math.max(0, Math.min(buttons.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))].focus();
+    }
+    if (!typing && event.key === "Enter" && target?.matches("[data-add]")) {
+      event.preventDefault(); (target as HTMLButtonElement).click();
+    }
+  };
   try {
     const [items, methods, tax] = await Promise.all([window.bizni.getPosCatalog({}), window.bizni.getPosPaymentMethods(), window.bizni.getPosTaxConfig()]);
     catalog = items; paymentMethods = methods; taxConfig = tax;
     if (paymentSelect) paymentSelect.innerHTML = methods.map(method => `<option value="${method.id}">${escapeHtml(method.name)}</option>`).join("");
     if (!methods.length && message) message.textContent = "Belum ada metode pembayaran aktif.";
     renderCatalog(); renderCart(); renderTotals();
+    const searchInput = document.querySelector<HTMLInputElement>('#pos-search input[name="search"]'); searchInput?.focus();
   } catch(error) {
     if (itemsElement) itemsElement.textContent = error instanceof Error ? error.message : "Kasir gagal dimuat.";
   }
@@ -946,6 +1084,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
 
 async function initialize(): Promise<void> {
   try {
+    applyBranding();
     const [appVersion, database] = await Promise.all([window.bizni.getVersion(), window.bizni.getDatabaseStatus()]);
     if (version) version.textContent = `Versi ${appVersion.version} · ${appVersion.platform} · SQLite ${database.schemaVersion}`;
     if (!database.ready) { if (appRoot) appRoot.innerHTML = '<h1>Database belum siap.</h1><p class="description">Periksa log aplikasi sebelum melanjutkan.</p>'; return; }
