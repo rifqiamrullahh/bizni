@@ -110,6 +110,6 @@ describe("SQLite receivables and loyalty migration", () => {
       .run("lt-3", "tenant-1", "customer-1", -8, -1, ts))
       .toThrow(/Saldo poin pelanggan tidak konsisten/);
     expect(() => database.prepare("DELETE FROM loyalty_transactions WHERE id = 'lt-1'").run())
-      .toThrow(/append-only/);
+      .toThrow(/tidak dapat dihapus/);
   });
 });
