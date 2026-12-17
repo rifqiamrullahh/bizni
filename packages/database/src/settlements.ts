@@ -145,7 +145,6 @@ export async function voidLocalSale(
 ): Promise<{ saleId: string; duplicate: boolean }> {
   if (!input.reason.trim()) throw new Error("Alasan pembatalan wajib diisi.");
   return database.transaction(async () => {
-    await assertLocalAuthorization(database, { userId: input.voidedBy, tenantId: input.tenantId, permission: "sales.void" });
     const rows = await database.query<{ status: string; branch_id: string }>(
       "SELECT status, branch_id FROM sales WHERE tenant_id = ? AND id = ?;",
       [input.tenantId, input.saleId],
