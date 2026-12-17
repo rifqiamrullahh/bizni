@@ -49,6 +49,56 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+function MobileBottomNav({ onMore }: { onMore: () => void }) {
+  const pathname = usePathname();
+  const tenant = useTenant();
+  const primaryHrefs = ["/dashboard", "/pos", "/products", "/laporan"];
+  const items = NAV_ITEMS.filter(
+    (item) => primaryHrefs.includes(item.href) && item.permissions.some((permission) => tenant.can(permission)),
+  );
+
+  return (
+    <nav
+      aria-label="Navigasi utama"
+      className="glass-surface fixed inset-x-0 bottom-0 z-40 border-x-0 border-b-0 px-2 pt-2 pb-[env(safe-area-inset-bottom)] lg:hidden"
+    >
+      <div className="mx-auto grid max-w-xl grid-cols-5 gap-1">
+        {items.map((item) => {
+          const href = resolveNavHref(item, tenant.can);
+          const active = isActive(pathname, href, item);
+          return (
+            <Link
+              key={item.href}
+              href={href}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[10px] font-medium transition-colors",
+                active ? "text-primary" : "text-muted-foreground hover:text-primary",
+              )}
+            >
+              <span className={cn("flex size-8 items-center justify-center rounded-xl", active && "bg-primary/10")}>
+                <item.icon className="size-5" aria-hidden />
+              </span>
+              <span className="max-w-full truncate">{item.href === "/products" ? "Produk" : item.label}</span>
+            </Link>
+          );
+        })}
+        <button
+          type="button"
+          onClick={onMore}
+          aria-label="Buka menu lainnya"
+          className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[10px] font-medium text-muted-foreground transition-colors hover:text-primary"
+        >
+          <span className="flex size-8 items-center justify-center rounded-xl">
+            <Menu className="size-5" aria-hidden />
+          </span>
+          <span>Lainnya</span>
+        </button>
+      </div>
+    </nav>
+  );
+}
+
 function Brand() {
   const tenant = useTenant();
   return (
@@ -60,6 +110,7 @@ function Brand() {
         <p className="text-sm font-semibold leading-tight">{APP_NAME}</p>
         <p className="truncate text-xs text-muted-foreground">{tenant.tenantName}</p>
       </div>
+      <MobileBottomNav onMore={() => setMobileOpen(true)} />
     </div>
   );
 }
@@ -102,10 +153,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-white/70 bg-white/65 px-3 shadow-sm shadow-slate-900/[0.025] backdrop-blur-2xl sm:px-6">
-          <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Buka menu">
-            <Menu />
-          </Button>
-
           {tenant.branches.length > 0 ? (
             <div className="flex items-center gap-2">
               <Building2 className="hidden size-4 text-muted-foreground sm:block" aria-hidden />
@@ -205,7 +252,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <SubscriptionBanner />
-        <main className="flex-1 px-3 py-5 sm:px-6 sm:py-7 lg:px-8">{children}</main>
+        <main className="flex-1 px-3 pt-5 pb-24 sm:px-6 sm:pt-7 lg:px-8 lg:pb-7">{children}</main>
       </div>
     </div>
   );
