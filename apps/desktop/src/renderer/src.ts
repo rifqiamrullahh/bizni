@@ -1095,7 +1095,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       if (!buttons.length) return;
       event.preventDefault();
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-      buttons[Math.max(0, Math.min(buttons.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))].focus();
+      buttons[Math.max(0, Math.min(buttons.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))]?.focus();
     }
     if (!typing && event.key === "Enter" && target?.matches("[data-add]")) {
       event.preventDefault(); (target as HTMLButtonElement).click();
