@@ -178,7 +178,9 @@ function renderLogin(info = ""): void {
       <label>Username<input name="username" required minlength="3" maxlength="60" autocomplete="username" /></label>
       <label>Kata sandi<input name="password" type="password" required maxlength="256" autocomplete="current-password" /></label>
       <p id="form-message" class="message ${info ? "success" : ""}" role="status">${escapeHtml(info)}</p><button type="submit">Masuk</button>
+      <button id="recover-account" type="button" class="secondary">Lupa kata sandi?</button>
     </form>`;
+  document.querySelector<HTMLButtonElement>("#recover-account")?.addEventListener("click", () => renderRecovery());
   document.querySelector<HTMLFormElement>("#login-form")?.addEventListener("submit", async (event) => {
     event.preventDefault(); const form = event.currentTarget as HTMLFormElement; const data = new FormData(form);
     const button = form.querySelector<HTMLButtonElement>("button");
