@@ -63,6 +63,46 @@ describe("atomic local settlement workflows", () => {
     })).toEqual({id:"ret1",duplicate:true});
   });
 
+  it("records cash refunds as cash-out movements in the matching open session", async () => {
+    const { ts } = await setup();
+    await database!.query(
+      `INSERT INTO cash_sessions (
+        id, tenant_id, branch_id, cashier_id, opened_at, opening_cash
+      ) VALUES ('cs1', 't1', 'b1', 'u1', ?, 100000) RETURNING id;`,
+      [ts],
+    );
+
+    await expect(returnLocalSale(database!, {
+      id:"ret-cash-missing",tenantId:"t1",saleId:"s1",returnNumber:"RET-CASH-0",
+      branchId:"b1",warehouseId:"w1",refundAmount:3000,refundMethodId:"pm1",
+      reason:"Barang rusak",restock:false,createdBy:"u1",createdAt:ts,
+      items:[{id:"ri-cash-0",saleItemId:"si1",variantId:"v1",quantityMilli:300,refundAmount:3000}],
+    })).rejects.toThrow(/sesi kas yang terbuka/);
+
+    const result = await returnLocalSale(database!, {
+      id:"ret-cash-1",tenantId:"t1",saleId:"s1",returnNumber:"RET-CASH-1",
+      branchId:"b1",warehouseId:"w1",refundAmount:3000,refundMethodId:"pm1",
+      cashSessionId:"cs1",reason:"Barang rusak",restock:false,createdBy:"u1",createdAt:ts,
+      items:[{id:"ri-cash-1",saleItemId:"si1",variantId:"v1",quantityMilli:300,refundAmount:3000}],
+    });
+    expect(result).toEqual({id:"ret-cash-1",duplicate:false});
+    expect(await database!.query(
+      "SELECT type, amount, reason, cash_session_id FROM cash_movements WHERE id = 'sale-return-refund-ret-cash-1';",
+    )).toEqual([{
+      type:"cash_out",amount:3000,
+      reason:"Pengembalian tunai retur RET-CASH-1",cash_session_id:"cs1",
+    }]);
+    expect(await returnLocalSale(database!, {
+      id:"ret-cash-retry",tenantId:"t1",saleId:"s1",returnNumber:"RET-CASH-1",
+      branchId:"b1",warehouseId:"w1",refundAmount:3000,refundMethodId:"pm1",
+      cashSessionId:"cs1",reason:"Barang rusak",restock:false,createdBy:"u1",createdAt:ts,
+      items:[{id:"ri-cash-retry",saleItemId:"si1",variantId:"v1",quantityMilli:300,refundAmount:3000}],
+    })).toEqual({id:"ret-cash-1",duplicate:true});
+    expect(await database!.query(
+      "SELECT COUNT(*) AS count FROM cash_movements WHERE id = 'sale-return-refund-ret-cash-1';",
+    )).toEqual([{count:1}]);
+  });
+
   it("voids a completed sale once and restores its stock", async () => {
     const { ts } = await setup();
     const result = await voidLocalSale(database!, {
