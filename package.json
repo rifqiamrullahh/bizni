@@ -2,6 +2,9 @@
   "name": "bizni",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "apps/desktop"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -12,7 +15,9 @@
     "test:watch": "vitest",
     "test:db": "scripts/db-test.sh",
     "test:e2e": "playwright test --trace off",
-    "db:types": "scripts/gen-types.sh"
+    "db:types": "scripts/gen-types.sh",
+    "desktop:dev": "npm --workspace @bizni/desktop run dev",
+    "desktop:build": "npm --workspace @bizni/desktop run build"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.9",
