@@ -96,11 +96,58 @@ export async function returnLocalSale(
       userId: input.createdBy, tenantId: input.tenantId,
       permission: "sales.return", branchId: input.branchId,
     });
-    const existing = await database.query<{ id: string }>(
-      "SELECT id FROM sale_returns WHERE tenant_id = ? AND return_number = ?;",
+    const existing = await database.query<{
+      id: string; sale_id: string; branch_id: string; warehouse_id: string;
+      refund_amount: number; refund_method_id: string | null; reason: string; restock: number;
+    }>(
+      `SELECT id, sale_id, branch_id, warehouse_id, refund_amount,
+              refund_method_id, reason, restock
+       FROM sale_returns WHERE tenant_id = ? AND return_number = ?;`,
       [input.tenantId, input.returnNumber],
     );
-    if (existing[0]) return { id: existing[0].id, duplicate: true };
+    if (existing[0]) {
+      const row = existing[0];
+      const sameHeader =
+        row.sale_id === input.saleId &&
+        row.branch_id === input.branchId &&
+        row.warehouse_id === input.warehouseId &&
+        Number(row.refund_amount) === input.refundAmount &&
+        row.refund_method_id === (input.refundMethodId ?? null) &&
+        row.reason === input.reason &&
+        Number(row.restock) === (input.restock ? 1 : 0);
+      const savedItems = await database.query<{
+        sale_item_id: string; variant_id: string; quantity_milli: number; refund_amount: number;
+      }>(
+        `SELECT sale_item_id, variant_id, quantity_milli, refund_amount
+         FROM sale_return_items WHERE tenant_id = ? AND sale_return_id = ?
+         ORDER BY sale_item_id, variant_id, quantity_milli, refund_amount;`,
+        [input.tenantId, row.id],
+      );
+      const requestedItems = [...input.items]
+        .map((item) => ({
+          sale_item_id: item.saleItemId,
+          variant_id: item.variantId,
+          quantity_milli: item.quantityMilli,
+          refund_amount: item.refundAmount,
+        }))
+        .sort((a, b) =>
+          a.sale_item_id.localeCompare(b.sale_item_id) ||
+          a.variant_id.localeCompare(b.variant_id) ||
+          a.quantity_milli - b.quantity_milli ||
+          a.refund_amount - b.refund_amount,
+        );
+      const sameItems = savedItems.length === requestedItems.length &&
+        savedItems.every((item, index) =>
+          item.sale_item_id === requestedItems[index].sale_item_id &&
+          item.variant_id === requestedItems[index].variant_id &&
+          Number(item.quantity_milli) === requestedItems[index].quantity_milli &&
+          Number(item.refund_amount) === requestedItems[index].refund_amount,
+        );
+      if (!sameHeader || !sameItems) {
+        throw new Error("Nomor retur sudah digunakan untuk data yang berbeda.");
+      }
+      return { id: row.id, duplicate: true };
+    }
 
     const sale = await database.query<{ status: string; branch_id: string; grand_total: number }>(
       "SELECT status, branch_id, grand_total FROM sales WHERE tenant_id = ? AND id = ?;",
