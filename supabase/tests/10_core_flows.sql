@@ -250,8 +250,22 @@ values (:'tenant_a', 'kasir.a@test.id', :'cashier_role_a', true, encode(extensio
 select tst.login('00000000-0000-0000-0000-0000000000a2');
 select public.accept_invitation('secret-token') as joined \gset
 select tst.assert(:'joined' = :'tenant_a', 'cashier joined tenant A');
-select tst.assert((select count(*) = 1 from public.products), 'cashier sees products');
-select tst.assert((select count(*) = 2 from public.sales), 'cashier sees branch sales');
+select tst.assert((select count(*) = 0 from public.products), 'invited email user blocked until PIN identity is provisioned');
+
+-- The owner provisions a globally unique username and PIN for the accepted member.
+select tst.login(null);
+set role service_role;
+select public.create_staff_account(
+  :'tenant_a',
+  (select id from public.tenant_users where tenant_id = :'tenant_a' and user_id = '00000000-0000-0000-0000-0000000000a2'),
+  'kasir-a',
+  '345678',
+  '00000000-0000-0000-0000-0000000000a1'
+);
+reset role;
+select tst.login('00000000-0000-0000-0000-0000000000a2');
+select tst.assert((select count(*) = 1 from public.products), 'provisioned cashier sees products');
+select tst.assert((select count(*) = 2 from public.sales), 'provisioned cashier sees branch sales');
 -- cashier cannot manage products
 do $$ begin
   update public.products set name = 'Hacked' where id = '10000000-0000-0000-0000-000000000001';
