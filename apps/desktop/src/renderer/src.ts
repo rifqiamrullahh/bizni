@@ -1024,14 +1024,18 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
           <hr /><p class="receipt-thanks">Terima kasih telah berbelanja.</p>
         </section>
         <div class="receipt-actions"><p class="message success">Transaksi tersimpan. Mengirim nota ke printer…</p><button id="receipt-return" type="button">Kembali ke kasir</button><button id="receipt-reprint" class="secondary" type="button">Cetak ulang</button></div>`;
-      const print = async () => {
-        try { await window.bizni.printReceipt(); }
-        catch (error) { const status = document.querySelector<HTMLElement>(".receipt-actions .message"); if (status) { status.className = "message error"; status.textContent = "Transaksi tersimpan, tetapi cetak nota gagal: " + (error instanceof Error ? error.message : "printer tidak tersedia"); } }
+      const print = async (): Promise<boolean> => {
+        try { await window.bizni.printReceipt(); return true; }
+        catch (error) {
+          const status = document.querySelector<HTMLElement>(".receipt-actions .message");
+          if (status) { status.className = "message error"; status.textContent = "Transaksi tersimpan, tetapi cetak nota gagal: " + (error instanceof Error ? error.message : "printer tidak tersedia"); }
+          return false;
+        }
       };
       document.querySelector<HTMLButtonElement>("#receipt-return")?.addEventListener("click", () => void renderPos(session));
-      document.querySelector<HTMLButtonElement>("#receipt-reprint")?.addEventListener("click", () => void print());
-      await print();
-      document.querySelector<HTMLButtonElement>("#receipt-return")?.focus();
+      document.querySelector<HTMLButtonElement>("#receipt-reprint")?.addEventListener("click", async () => { if (await print()) void renderPos(session); });
+      if (await print()) void renderPos(session);
+      else document.querySelector<HTMLButtonElement>("#receipt-return")?.focus();
     } catch(error) {
       if (message) { message.className = "message error"; message.textContent = error instanceof Error ? error.message : "Transaksi gagal disimpan."; }
       if (checkoutButton) { checkoutButton.disabled = false; checkoutButton.textContent = "Selesaikan transaksi"; }
