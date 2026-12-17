@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld("bizni", {
   getPurchase: (input: DesktopCommandMap["purchases:get"]["input"]) => invoke("purchases:get", input),
   createPurchase: (input: DesktopCommandMap["purchases:create"]["input"]) => invoke("purchases:create", input),
   receivePurchase: (input: DesktopCommandMap["purchases:receive"]["input"]) => invoke("purchases:receive", input),
+  payPurchase: (input: DesktopCommandMap["purchases:pay"]["input"]) => invoke("purchases:pay", input),
   createBusiness: (input: DesktopCommandMap["setup:create"]["input"]) => invoke("setup:create", input),
   login: (input: DesktopCommandMap["auth:login"]["input"]) => invoke("auth:login", input),
   logout: () => invoke("auth:logout"),
