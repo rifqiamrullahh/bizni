@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "@/types/database";
 
-const PUBLIC_PATHS = ["/login", "/register", "/staff-login", "/forgot-password", "/reset-password", "/auth", "/invite", "/offline", "/api/webhooks", "/api/health"];
+const PUBLIC_PATHS = ["/login", "/register", "/staff-login", "/forgot-password", "/reset-password", "/auth", "/invite", "/offline", "/api/auth/staff-login", "/api/webhooks", "/api/health"];
 
 /** Refreshes the Supabase session cookie and performs optimistic auth redirects. */
 export async function updateSession(request: NextRequest) {
