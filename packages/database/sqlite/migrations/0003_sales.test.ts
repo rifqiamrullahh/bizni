@@ -183,6 +183,10 @@ describe("SQLite sales and cash migration", () => {
       .toEqual({ quantity_milli: 1000 });
     expect(database.prepare("SELECT movement_type FROM stock_movements WHERE reference_id = 'return-1'").get())
       .toEqual({ movement_type: "sale_return" });
+    expect(() => database.prepare("DELETE FROM stock_movements WHERE reference_id = 'return-1'").run())
+      .toThrow(/append-only/);
+    expect(() => database.prepare("UPDATE sale_return_items SET refund_amount = 0 WHERE id = 'return-item-1'").run())
+      .toThrow(/append-only/);
   });
 
   it("rejects return quantities above the remaining sold quantity", () => {
