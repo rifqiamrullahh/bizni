@@ -114,6 +114,12 @@ export async function createLocalPurchaseOrder(
     grandTotal: input.grandTotal,
   })) assertInteger(value, field);
   if (input.items.length === 0) throw new Error("Pesanan pembelian harus memiliki minimal satu item.");
+  for (const item of input.items) {
+    assertInteger(item.quantityMilli, "quantityMilli", false);
+    assertInteger(item.unitCost, "unitCost");
+    assertInteger(item.discountAmount, "discountAmount");
+    assertInteger(item.lineTotal, "lineTotal");
+  }
 
   const grossItems = input.items.reduce((sum, item) => sum + Number(
     (BigInt(item.unitCost) * BigInt(item.quantityMilli) + 500n) / 1000n,
