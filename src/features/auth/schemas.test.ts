@@ -3,9 +3,9 @@ import { onboardingSchema, registerSchema, safeNextPath, slugify } from "./schem
 
 describe("auth schemas", () => {
   it("requires matching strong passwords", () => {
-    expect(registerSchema.safeParse({ fullName: "Rina", email: "a@b.id", password: "abcdefgh1", confirmPassword: "abcdefgh1" }).success).toBe(true);
-    expect(registerSchema.safeParse({ fullName: "Rina", email: "a@b.id", password: "abcdefgh", confirmPassword: "abcdefgh" }).success).toBe(false);
-    expect(registerSchema.safeParse({ fullName: "Rina", email: "a@b.id", password: "abcdefgh1", confirmPassword: "x" }).success).toBe(false);
+    expect(registerSchema.safeParse({ fullName: "Rina", email: "a@b.id", username: "rina", pin: "123456", password: "abcdefgh1", confirmPassword: "abcdefgh1" }).success).toBe(true);
+    expect(registerSchema.safeParse({ fullName: "Rina", email: "a@b.id", username: "rina", pin: "123456", password: "abcdefgh", confirmPassword: "abcdefgh" }).success).toBe(false);
+    expect(registerSchema.safeParse({ fullName: "Rina", email: "a@b.id", username: "rina", pin: "123456", password: "abcdefgh1", confirmPassword: "x" }).success).toBe(false);
   });
   it("slugifies business names", () => {
     expect(slugify("Toko Batik Sekar Ayu!")).toBe("toko-batik-sekar-ayu");
