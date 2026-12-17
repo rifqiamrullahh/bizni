@@ -1,3 +1,4 @@
+import { computeCart, type PricedVariant } from "../../../../packages/domain/src/pricing";
 export {};
 
 interface BizniAppVersion { version: string; platform: string }
@@ -10,6 +11,15 @@ interface BizniUser { id: string; username: string; fullName: string }
 type BizniSession =
   | { authenticated: false }
   | { authenticated: true; user: BizniUser; businessName: string; branchName: string };
+interface PosCatalogRow {
+  variantId: string; productName: string; variantName: string; sku: string; barcode: string | null;
+  sellPrice: number; branchPrice: number | null; costPrice: number; wholesalePrice: number | null;
+  wholesaleMinQtyMilli: number | null; memberPrice: number | null; quantityMilli: number;
+  minStockMilli: number; trackStock: boolean; allowDecimal: boolean; available: boolean;
+}
+interface PosTaxConfig { enabled: boolean; rateBp: number; inclusive: boolean }
+interface PosPaymentMethod { id: string; name: string; type: "cash" | "transfer" | "qris" | "ewallet" | "card" }
+interface PosCheckoutResult { saleId: string; invoiceNumber: string; grandTotal: number; paidAmount: number; changeAmount: number; duplicate: boolean }
 interface ProductVariant {
   id?: string | null; sku: string; name: string; costPrice: number; sellPrice: number;
   wholesalePrice: number | null; wholesaleMinQtyMilli: number | null; memberPrice: number | null;
@@ -43,6 +53,10 @@ declare global {
       getDatabaseStatus(): Promise<BizniDatabaseStatus>;
       getSetupStatus(): Promise<{ initialized: boolean }>;
       getDashboardSummary(): Promise<BizniDashboardSummary>;
+      getPosCatalog(input: { search?: string }): Promise<PosCatalogRow[]>;
+      getPosPaymentMethods(): Promise<PosPaymentMethod[]>;
+      getPosTaxConfig(): Promise<PosTaxConfig>;
+      checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; tendered: number; note?: string | null }): Promise<PosCheckoutResult>;
       listProducts(input: { search?: string; status?: "active" | "inactive" | "all" }): Promise<ProductRow[]>;
       getProduct(input: { productId: string }): Promise<ProductRow | null>;
       getProductOptions(): Promise<ProductOptions>;
@@ -142,7 +156,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
     <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-    <div class="heading-actions"><button id="products-button" type="button">Kelola produk</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
+    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
@@ -151,6 +165,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
     </section>
     <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">AKTIVITAS</p><h2>Transaksi terbaru</h2></div></div><div id="recent-sales"><p class="muted">Memuat transaksi…</p></div></section>
     <div class="dashboard-footer"><span>Data tersimpan di perangkat ini.</span></div>`;
+  document.querySelector<HTMLButtonElement>("#pos-button")?.addEventListener("click", () => void renderPos(session));
   document.querySelector<HTMLButtonElement>("#products-button")?.addEventListener("click", () => void renderProducts(session));
   document.querySelector<HTMLButtonElement>("#logout-button")?.addEventListener("click", async () => { await window.bizni.logout(); renderLogin(); });
   try {
@@ -309,6 +324,173 @@ async function renderProductForm(session: Extract<BizniSession, { authenticated:
     document.querySelector<HTMLButtonElement>("#form-back")?.addEventListener("click", () => void renderProducts(session));
   }
 }
+
+async function renderPos(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
+  if (!appRoot) return;
+  appRoot.innerHTML = `
+    <div class="page-heading"><div><p class="eyebrow">POINT OF SALE</p><h1>Kasir</h1><p class="description">Transaksi dihitung dari harga dan stok pada database lokal.</p></div>
+      <div class="heading-actions"><button id="pos-back" class="secondary" type="button">Dashboard</button></div></div>
+    <div class="pos-layout">
+      <section class="pos-catalog panel">
+        <form id="pos-search" class="search-bar"><input name="search" placeholder="Cari nama, SKU, atau barcode…" /><button type="submit">Cari</button></form>
+        <div id="pos-items" class="pos-items"><p class="muted">Memuat katalog…</p></div>
+      </section>
+      <aside class="pos-checkout panel">
+        <div class="section-heading"><div><p class="eyebrow">TRANSAKSI BARU</p><h2>Keranjang</h2></div><button id="pos-clear" class="secondary small" type="button">Kosongkan</button></div>
+        <div id="pos-cart" class="pos-cart"><p class="muted">Belum ada barang.</p></div>
+        <div class="pos-total"><span>Subtotal</span><strong id="pos-subtotal">Rp0</strong></div>
+        <div class="pos-total grand"><span>Total sementara</span><strong id="pos-total">Rp0</strong></div>
+        <label>Metode pembayaran<select id="pos-payment"></select></label>
+        <label>Uang diterima (Rp)<input id="pos-tendered" type="number" min="0" step="1" value="0" /></label>
+        <label>Catatan (opsional)<input id="pos-note" maxlength="500" placeholder="Catatan transaksi" /></label>
+        <p id="pos-message" class="message" role="alert"></p>
+        <button id="pos-checkout" class="pos-submit" type="button" disabled>Selesaikan transaksi</button>
+      </aside>
+    </div>`;
+  document.querySelector<HTMLButtonElement>("#pos-back")?.addEventListener("click", () => void renderHome(session));
+  let catalog: PosCatalogRow[] = [];
+  let paymentMethods: PosPaymentMethod[] = [];
+  let taxConfig: PosTaxConfig = {enabled:false,rateBp:0,inclusive:false};
+  const cart = new Map<string, { item: PosCatalogRow; quantityMilli: number }>();
+  const itemsElement = document.getElementById("pos-items");
+  const cartElement = document.getElementById("pos-cart");
+  const paymentSelect = document.querySelector<HTMLSelectElement>("#pos-payment");
+  const tenderedInput = document.querySelector<HTMLInputElement>("#pos-tendered");
+  const checkoutButton = document.querySelector<HTMLButtonElement>("#pos-checkout");
+  const message = document.getElementById("pos-message");
+  let quoteTotal = 0;
+  let quoteSubtotal = 0;
+  const selectedMethod = () => paymentMethods.find(method => method.id === paymentSelect?.value);
+  const renderTotals = () => {
+    const lines = [...cart.values()];
+    if (!lines.length) { quoteTotal = 0; quoteSubtotal = 0; }
+    else {
+      const priced = new Map<string, PricedVariant>(lines.map(({item}) => [item.variantId, {
+        variantId: item.variantId, sellPrice: item.sellPrice, branchPrice: item.branchPrice,
+        memberPrice: item.memberPrice, wholesalePrice: item.wholesalePrice,
+        wholesaleMinQty: item.wholesaleMinQtyMilli == null ? null : item.wholesaleMinQtyMilli / 1000,
+        allowDecimal: item.allowDecimal,
+      }]));
+      const totals = computeCart({lines: lines.map(line => ({variantId: line.item.variantId, quantity: line.quantityMilli / 1000}))},
+        priced, {isMember:false, tax:taxConfig});
+      quoteSubtotal = totals.subtotal; quoteTotal = totals.grandTotal;
+    }
+    const subtotalEl = document.getElementById("pos-subtotal");
+    const totalEl = document.getElementById("pos-total");
+    if (subtotalEl) subtotalEl.textContent = moneyFormat(quoteSubtotal);
+    if (totalEl) totalEl.textContent = moneyFormat(quoteTotal);
+    const method = selectedMethod();
+    if (tenderedInput) {
+      tenderedInput.disabled = method?.type !== "cash";
+      if (method?.type !== "cash") tenderedInput.value = String(quoteTotal);
+      else if (Number(tenderedInput.value) === 0) tenderedInput.value = String(quoteTotal);
+    }
+    if (checkoutButton) checkoutButton.disabled = cart.size === 0 || paymentMethods.length === 0;
+  };
+  const renderCart = () => {
+    if (!cartElement) return;
+    const lines = [...cart.values()];
+    if (!lines.length) cartElement.innerHTML = '<p class="muted">Belum ada barang.</p>';
+    else cartElement.innerHTML = lines.map(({item,quantityMilli}) => {
+      const unitPrice = item.branchPrice ?? item.sellPrice;
+      const lineTotal = Math.round(unitPrice * quantityMilli / 1000);
+      return `<article class="pos-cart-row">
+        <div class="pos-cart-info"><strong>${escapeHtml(item.productName)}${item.variantName ? " · " + escapeHtml(item.variantName) : ""}</strong>
+          <span>${escapeHtml(item.sku)} · ${moneyFormat(unitPrice)}</span></div>
+        <div class="pos-quantity"><button type="button" class="secondary small" data-minus="${item.variantId}">−</button>
+          <input data-qty="${item.variantId}" type="number" min="0.001" step="${item.allowDecimal ? "0.001" : "1"}" value="${quantityFormat(quantityMilli)}" />
+          <button type="button" class="secondary small" data-plus="${item.variantId}">+</button></div>
+        <strong class="pos-line-total">${moneyFormat(lineTotal)}</strong>
+      </article>`;
+    }).join("");
+    cartElement.querySelectorAll<HTMLButtonElement>("[data-minus]").forEach(button => button.addEventListener("click", () => {
+      const id = button.dataset.minus!; const line = cart.get(id); if (!line) return;
+      line.quantityMilli -= 1000;
+      if (line.quantityMilli <= 0) cart.delete(id);
+      renderCart(); renderTotals();
+    }));
+    cartElement.querySelectorAll<HTMLButtonElement>("[data-plus]").forEach(button => button.addEventListener("click", () => {
+      const line = cart.get(button.dataset.plus!); if (!line) return;
+      line.quantityMilli += 1000; renderCart(); renderTotals();
+    }));
+    cartElement.querySelectorAll<HTMLInputElement>("[data-qty]").forEach(input => input.addEventListener("change", () => {
+      const id = input.dataset.qty!; const line = cart.get(id); if (!line) return;
+      const quantity = Number(input.value);
+      if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1_000_000 ||
+          (!line.item.allowDecimal && !Number.isInteger(quantity))) {
+        input.value = quantityFormat(line.quantityMilli); return;
+      }
+      line.quantityMilli = Math.round(quantity * 1000); renderCart(); renderTotals();
+    }));
+  };
+  const renderCatalog = () => {
+    if (!itemsElement) return;
+    if (!catalog.length) { itemsElement.innerHTML = '<div class="empty-state"><strong>Produk tidak ditemukan</strong><span>Coba kata kunci lain atau tambahkan produk melalui menu katalog.</span></div>'; return; }
+    itemsElement.innerHTML = catalog.map(item => {
+      const price = item.branchPrice ?? item.sellPrice;
+      const stock = item.trackStock ? "Stok " + quantityFormat(item.quantityMilli) : "Stok tidak dilacak";
+      return `<button type="button" class="pos-product" data-add="${item.variantId}">
+        <span class="pos-product-name">${escapeHtml(item.productName)}${item.variantName ? " · " + escapeHtml(item.variantName) : ""}</span>
+        <span class="pos-product-meta">${escapeHtml(item.sku)} · ${stock}</span>
+        <strong>${moneyFormat(price)}</strong>
+      </button>`;
+    }).join("");
+    itemsElement.querySelectorAll<HTMLButtonElement>("[data-add]").forEach(button => button.addEventListener("click", () => {
+      const item = catalog.find(row => row.variantId === button.dataset.add); if (!item) return;
+      const existing = cart.get(item.variantId);
+      if (existing) existing.quantityMilli += 1000;
+      else cart.set(item.variantId, {item, quantityMilli:1000});
+      renderCart(); renderTotals();
+      if (message) message.textContent = "";
+    }));
+  };
+  document.querySelector<HTMLFormElement>("#pos-search")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget as HTMLFormElement);
+    if (itemsElement) itemsElement.innerHTML = '<p class="muted">Mencari produk…</p>';
+    try { catalog = await window.bizni.getPosCatalog({search:String(data.get("search") ?? "")}); renderCatalog(); }
+    catch(error) { if(itemsElement) itemsElement.textContent = error instanceof Error ? error.message : "Katalog gagal dimuat."; }
+  });
+  document.querySelector<HTMLButtonElement>("#pos-clear")?.addEventListener("click", () => { cart.clear(); renderCart(); renderTotals(); });
+  paymentSelect?.addEventListener("change", renderTotals);
+  tenderedInput?.addEventListener("input", () => {
+    if (checkoutButton) checkoutButton.disabled = cart.size === 0 || paymentMethods.length === 0;
+  });
+  checkoutButton?.addEventListener("click", async () => {
+    const method = selectedMethod();
+    if (!method || cart.size === 0) return;
+    checkoutButton.disabled = true; checkoutButton.textContent = "Menyimpan transaksi…";
+    if (message) { message.className = "message"; message.textContent = ""; }
+    try {
+      const result = await window.bizni.checkoutPos({
+        lines: [...cart.values()].map(line => ({variantId:line.item.variantId,quantityMilli:line.quantityMilli})),
+        paymentMethodId: method.id,
+        tendered: method.type === "cash" ? Number(tenderedInput?.value ?? 0) : quoteTotal,
+        note: document.querySelector<HTMLInputElement>("#pos-note")?.value || null,
+      });
+      cart.clear(); renderCart(); renderTotals();
+      if (tenderedInput) tenderedInput.value = "0";
+      if (message) { message.className = "message success"; message.textContent =
+        `Transaksi ${result.invoiceNumber} berhasil. Total ${moneyFormat(result.grandTotal)}. Kembalian ${moneyFormat(result.changeAmount)}.`; }
+      catalog = await window.bizni.getPosCatalog({}); renderCatalog();
+    } catch(error) {
+      if (message) { message.className = "message error"; message.textContent = error instanceof Error ? error.message : "Transaksi gagal disimpan."; }
+    } finally {
+      checkoutButton.disabled = cart.size === 0 || paymentMethods.length === 0;
+      checkoutButton.textContent = "Selesaikan transaksi";
+    }
+  });
+  try {
+    const [items, methods, tax] = await Promise.all([window.bizni.getPosCatalog({}), window.bizni.getPosPaymentMethods(), window.bizni.getPosTaxConfig()]);
+    catalog = items; paymentMethods = methods; taxConfig = tax;
+    if (paymentSelect) paymentSelect.innerHTML = methods.map(method => `<option value="${method.id}">${escapeHtml(method.name)}</option>`).join("");
+    if (!methods.length && message) message.textContent = "Belum ada metode pembayaran aktif.";
+    renderCatalog(); renderCart(); renderTotals();
+  } catch(error) {
+    if (itemsElement) itemsElement.textContent = error instanceof Error ? error.message : "Kasir gagal dimuat.";
+  }
+}
+
 async function initialize(): Promise<void> {
   try {
     const [appVersion, database] = await Promise.all([window.bizni.getVersion(), window.bizni.getDatabaseStatus()]);

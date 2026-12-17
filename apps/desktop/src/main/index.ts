@@ -14,6 +14,7 @@ import { authenticateLocalUser } from "../../../../packages/database/src/auth";
 import { isBizniInitialized, setupLocalBusiness } from "../../../../packages/database/src/setup";
 import { assertLocalAuthorization } from "../../../../packages/database/src/authorization";
 import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalProduct, archiveLocalProduct, type LocalProductInput } from "../../../../packages/database/src/products";
+import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -147,6 +148,51 @@ async function registerApplicationIpc(): Promise<void> {
           createdAt: row.created_at, status: row.status,
         })),
       };
+    },
+    "pos:get-catalog": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka kasir.");
+      const value = inputObject(raw);
+      const search = value.search === undefined ? "" : requiredText(value.search, "Pencarian", 0, 100);
+      return getLocalPosCatalog(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, search,
+      });
+    },
+    "pos:get-tax-config": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka kasir.");
+      return getLocalPosTaxConfig(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+      });
+    },
+    "pos:get-payment-methods": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka kasir.");
+      return getLocalPosPaymentMethods(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+      });
+    },
+    "pos:checkout": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuat transaksi.");
+      const value = inputObject(raw);
+      if (!Array.isArray(value.lines)) throw new Error("Daftar item transaksi tidak valid.");
+      const lines = value.lines.map((entry) => {
+        const line = inputObject(entry);
+        return {
+          variantId: requiredText(line.variantId, "ID varian", 1, 64),
+          quantityMilli: line.quantityMilli as number,
+        };
+      });
+      const paymentMethodId = requiredText(value.paymentMethodId, "Metode pembayaran", 1, 64);
+      if (!Number.isSafeInteger(value.tendered) || Number(value.tendered) < 0 || Number(value.tendered) > 1_000_000_000_000) {
+        throw new Error("Uang diterima tidak valid.");
+      }
+      const note = value.note == null ? null : requiredText(value.note, "Catatan", 0, 500);
+      return checkoutLocalSale(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        lines, paymentMethodId, tendered: Number(value.tendered), note,
+      });
     },
     "products:list": async (raw) => {
       const session = localSession;
