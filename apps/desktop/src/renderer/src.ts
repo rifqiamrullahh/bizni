@@ -30,6 +30,21 @@ interface InventoryMovement {
   id: string; variantId: string; productName: string; sku: string; movementType: string;
   quantityMilli: number; balanceAfterMilli: number | null; note: string | null; createdAt: string;
 }
+interface SupplierRow {
+  id: string; name: string; contactName: string | null; phone: string | null;
+  email: string | null; address: string | null; paymentTermDays: number; note: string | null;
+}
+interface PurchaseRow {
+  id: string; poNumber: string; supplierId: string; supplierName: string; status: string;
+  orderDate: string; dueDate: string | null; grandTotal: number; paidAmount: number;
+  returnedAmount: number; paymentStatus: string; itemCount: number;
+}
+interface PurchaseDetail extends PurchaseRow {
+  branchId: string; warehouseId: string; note: string | null;
+  items: Array<{ id: string; variantId: string; productName: string; variantName: string;
+    sku: string; unitName: string | null; quantityMilli: number; receivedQuantityMilli: number;
+    unitCost: number; discountAmount: number; lineTotal: number }>;
+}
 interface ProductVariant {
   id?: string | null; sku: string; name: string; costPrice: number; sellPrice: number;
   wholesalePrice: number | null; wholesaleMinQtyMilli: number | null; memberPrice: number | null;
@@ -78,6 +93,13 @@ declare global {
       listInventory(input: { search?: string }): Promise<InventoryRow[]>;
       getInventoryMovements(): Promise<InventoryMovement[]>;
       adjustInventory(input: { variantId: string; deltaMilli: number; unitCost: number; reason: string; clientTxId: string }): Promise<{ id: string; duplicate: boolean; quantityMilli: number }>;
+      listSuppliers(): Promise<SupplierRow[]>;
+      saveSupplier(input: { id?: string | null; name: string; contactName?: string | null; phone?: string | null; email?: string | null; address?: string | null; paymentTermDays: number; note?: string | null }): Promise<{ id: string; created: boolean }>;
+      archiveSupplier(input: { supplierId: string }): Promise<{ success: true }>;
+      listPurchases(): Promise<PurchaseRow[]>;
+      getPurchase(input: { purchaseId: string }): Promise<PurchaseDetail | null>;
+      createPurchase(input: { supplierId: string; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
+      receivePurchase(input: { purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
       createBusiness(input: { businessName: string; ownerName: string; username: string; password: string; branchName: string }): Promise<{ success: true }>;
       login(input: { username: string; password: string }): Promise<{ success: true; user: BizniUser; businessName: string; branchName: string }>;
       logout(): Promise<{ success: true }>;
@@ -172,7 +194,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
     <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
+    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
@@ -184,6 +206,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   document.querySelector<HTMLButtonElement>("#pos-button")?.addEventListener("click", () => void renderPos(session));
   document.querySelector<HTMLButtonElement>("#products-button")?.addEventListener("click", () => void renderProducts(session));
   document.querySelector<HTMLButtonElement>("#inventory-button")?.addEventListener("click", () => void renderInventory(session));
+  document.querySelector<HTMLButtonElement>("#purchases-button")?.addEventListener("click", () => void renderPurchasing(session));
   document.querySelector<HTMLButtonElement>("#logout-button")?.addEventListener("click", async () => { await window.bizni.logout(); renderLogin(); });
   try {
     const summary = await window.bizni.getDashboardSummary(); const number = new Intl.NumberFormat("id-ID");
@@ -198,6 +221,162 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
     const recent = document.getElementById("recent-sales");
     if (recent) recent.textContent = error instanceof Error ? error.message : "Ringkasan belum dapat dimuat.";
   }
+}
+async function renderPurchasing(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
+  if (!appRoot) return;
+  appRoot.innerHTML = `
+    <div class="page-heading"><div><p class="eyebrow">PENGADAAN</p><h1>Pembelian & supplier</h1><p class="description">Kelola pemasok, buat pesanan pembelian, dan catat penerimaan barang.</p></div>
+      <div class="heading-actions"><button id="back-dashboard" class="secondary" type="button">Dashboard</button></div></div>
+    <section class="panel purchasing-panel">
+      <div class="section-heading"><div><p class="eyebrow">DATA PEMASOK</p><h2>Supplier</h2></div><button id="toggle-supplier" class="secondary" type="button">+ Supplier baru</button></div>
+      <form id="supplier-form" class="form-grid supplier-form" hidden>
+        <input type="hidden" name="id" />
+        <label>Nama supplier<input name="name" required maxlength="120" /></label>
+        <label>Nama kontak<input name="contactName" maxlength="120" /></label>
+        <label>Nomor telepon<input name="phone" maxlength="40" /></label>
+        <label>Email<input name="email" type="email" maxlength="160" /></label>
+        <label>Tempo pembayaran (hari)<input name="paymentTermDays" type="number" min="0" max="365" value="0" /></label>
+        <label>Alamat<input name="address" maxlength="500" /></label>
+        <label class="full-field">Catatan<input name="note" maxlength="500" /></label>
+        <div class="form-actions"><button type="submit">Simpan supplier</button><button id="cancel-supplier" class="secondary" type="button">Batal</button></div>
+      </form>
+      <div id="supplier-list" class="supplier-list"><p class="muted">Memuat supplier…</p></div>
+    </section>
+    <section class="panel purchasing-panel">
+      <div class="section-heading"><div><p class="eyebrow">PESANAN BARANG</p><h2>Buat pembelian</h2></div></div>
+      <form id="purchase-form">
+        <div class="form-grid">
+          <label>Supplier<select name="supplierId" id="purchase-supplier" required><option value="">Pilih supplier</option></select></label>
+          <label>Jatuh tempo<input name="dueDate" type="date" /></label>
+          <label>Diskon total (Rp)<input name="discountAmount" type="number" min="0" step="1" value="0" /></label>
+          <label>Biaya tambahan (Rp)<input name="additionalCost" type="number" min="0" step="1" value="0" /></label>
+          <label>Pajak (Rp)<input name="taxAmount" type="number" min="0" step="1" value="0" /></label>
+          <label>Catatan<input name="note" maxlength="500" /></label>
+        </div>
+        <div class="section-heading purchase-items-heading"><h3>Item pembelian</h3><button id="add-purchase-item" class="secondary small" type="button">+ Tambah item</button></div>
+        <div id="purchase-items"></div>
+        <div class="form-actions"><button type="submit">Simpan pesanan pembelian</button></div>
+      </form>
+    </section>
+    <section class="panel purchasing-panel">
+      <div class="section-heading"><div><p class="eyebrow">RIWAYAT</p><h2>Daftar pembelian</h2></div></div>
+      <div id="purchase-list"><p class="muted">Memuat pembelian…</p></div>
+    </section>`;
+  document.querySelector<HTMLButtonElement>("#back-dashboard")?.addEventListener("click", () => void renderHome(session));
+  const supplierForm = document.querySelector<HTMLFormElement>("#supplier-form")!;
+  const setSupplierForm = (supplier?: SupplierRow) => {
+    supplierForm.hidden = !supplier && !supplierForm.hidden;
+    if (supplier) supplierForm.hidden = false;
+    const fields = supplierForm.elements as HTMLFormControlsCollection;
+    (supplierForm.querySelector('[name="id"]') as HTMLInputElement).value = supplier?.id ?? "";
+    for (const key of ["name","contactName","phone","email","address","paymentTermDays","note"] as const) {
+      const field = supplierForm.querySelector<HTMLInputElement>('[name="' + key + '"]');
+      if (field) field.value = String(supplier?.[key] ?? (key === "paymentTermDays" ? 0 : ""));
+    }
+  };
+  document.querySelector<HTMLButtonElement>("#toggle-supplier")?.addEventListener("click", () => setSupplierForm());
+  document.querySelector<HTMLButtonElement>("#cancel-supplier")?.addEventListener("click", () => { supplierForm.hidden = true; supplierForm.reset(); });
+  let suppliers: SupplierRow[] = [];
+  let products: ProductRow[] = [];
+  try {
+    [suppliers, products] = await Promise.all([window.bizni.listSuppliers(), window.bizni.listProducts({ status: "active" })]);
+  } catch (error) {
+    showMessage(error instanceof Error ? error.message : "Data pembelian gagal dimuat."); return;
+  }
+  const supplierList = document.getElementById("supplier-list");
+  if (supplierList) supplierList.innerHTML = suppliers.length
+    ? suppliers.map(s => `<div class="supplier-row"><div><strong>${escapeHtml(s.name)}</strong><span>${escapeHtml([s.contactName,s.phone,s.email].filter(Boolean).join(" · ") || "Kontak belum diisi")}</span><small>Tempo ${s.paymentTermDays} hari</small></div><button class="secondary small" type="button" data-edit-supplier="${s.id}">Edit</button></div>`).join("")
+    : '<p class="muted">Belum ada supplier. Tambahkan supplier sebelum membuat pembelian.</p>';
+  supplierList?.querySelectorAll<HTMLButtonElement>("[data-edit-supplier]").forEach(button => button.addEventListener("click", () => {
+    const supplier = suppliers.find(s => s.id === button.dataset.editSupplier); if (supplier) setSupplierForm(supplier);
+  }));
+  const supplierSelect = document.getElementById("purchase-supplier") as HTMLSelectElement | null;
+  if (supplierSelect) supplierSelect.innerHTML = '<option value="">Pilih supplier</option>' + suppliers.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join("");
+  const variantOptions = products.flatMap(p => p.variants.filter(v => v.status === "active").map(v =>
+    ({ id: v.id, label: p.name + (v.name ? " · " + v.name : "") + " · " + v.sku, cost: v.costPrice })));
+  const itemContainer = document.getElementById("purchase-items")!;
+  const addItemRow = () => {
+    const row = document.createElement("div"); row.className = "purchase-item-row";
+    row.innerHTML = `<label>Produk / varian<select class="purchase-variant" required><option value="">Pilih produk</option>${variantOptions.map(v => `<option value="${v.id}" data-cost="${v.cost}">${escapeHtml(v.label)}</option>`).join("")}</select></label>
+      <label>Jumlah<input class="purchase-quantity" type="number" min="0.001" max="1000000" step="0.001" value="1" required /></label>
+      <label>Harga modal / satuan<input class="purchase-cost" type="number" min="0" step="1" value="0" required /></label>
+      <button class="danger small remove-purchase-item" type="button" aria-label="Hapus item">Hapus</button>`;
+    const select = row.querySelector<HTMLSelectElement>(".purchase-variant")!;
+    select.addEventListener("change", () => {
+      const option = select.selectedOptions[0];
+      (row.querySelector<HTMLInputElement>(".purchase-cost")!).value = option?.dataset.cost ?? "0";
+    });
+    row.querySelector<HTMLButtonElement>(".remove-purchase-item")!.addEventListener("click", () => {
+      if (itemContainer.children.length > 1) row.remove();
+    });
+    itemContainer.append(row);
+  };
+  addItemRow();
+  document.querySelector<HTMLButtonElement>("#add-purchase-item")?.addEventListener("click", addItemRow);
+  supplierForm.addEventListener("submit", async event => {
+    event.preventDefault(); const data = new FormData(supplierForm);
+    try {
+      await window.bizni.saveSupplier({
+        id: String(data.get("id") || "") || null, name: String(data.get("name") || "").trim(),
+        contactName: String(data.get("contactName") || "") || null,
+        phone: String(data.get("phone") || "") || null, email: String(data.get("email") || "") || null,
+        address: String(data.get("address") || "") || null,
+        paymentTermDays: Number(data.get("paymentTermDays") || 0),
+        note: String(data.get("note") || "") || null,
+      });
+      await renderPurchasing(session);
+    } catch (error) { alert(error instanceof Error ? error.message : "Supplier gagal disimpan."); }
+  });
+  document.querySelector<HTMLFormElement>("#purchase-form")?.addEventListener("submit", async event => {
+    event.preventDefault(); const form = event.currentTarget as HTMLFormElement; const data = new FormData(form);
+    try {
+      const items = [...itemContainer.querySelectorAll<HTMLElement>(".purchase-item-row")].map(row => ({
+        variantId: (row.querySelector<HTMLSelectElement>(".purchase-variant")!).value,
+        quantityMilli: parseQuantity((row.querySelector<HTMLInputElement>(".purchase-quantity")!).value, "Jumlah"),
+        unitCost: parseMoney((row.querySelector<HTMLInputElement>(".purchase-cost")!).value, "Harga modal"),
+      }));
+      if (items.some(item => !item.variantId)) throw new Error("Pilih produk untuk setiap item pembelian.");
+      await window.bizni.createPurchase({
+        supplierId: String(data.get("supplierId") || ""),
+        dueDate: String(data.get("dueDate") || "") || null,
+        discountAmount: parseMoney(String(data.get("discountAmount") || "0"), "Diskon"),
+        additionalCost: parseMoney(String(data.get("additionalCost") || "0"), "Biaya tambahan"),
+        taxAmount: parseMoney(String(data.get("taxAmount") || "0"), "Pajak"),
+        note: String(data.get("note") || "") || null, items,
+      });
+      alert("Pesanan pembelian berhasil disimpan.");
+      await renderPurchasing(session);
+    } catch (error) { alert(error instanceof Error ? error.message : "Pembelian gagal disimpan."); }
+  });
+  const purchases = await window.bizni.listPurchases();
+  const purchaseList = document.getElementById("purchase-list");
+  if (purchaseList) purchaseList.innerHTML = purchases.length
+    ? purchases.map(p => `<div class="purchase-row"><div><strong>${escapeHtml(p.poNumber)} · ${escapeHtml(p.supplierName)}</strong><span>${escapeHtml(p.orderDate)} · ${p.itemCount} item · ${escapeHtml(p.status.replaceAll("_"," "))}</span><small>${moneyFormat(p.grandTotal)} · Dibayar ${moneyFormat(p.paidAmount)} · ${escapeHtml(p.paymentStatus)}</small></div><button class="secondary small" type="button" data-purchase-detail="${p.id}">Detail / terima</button></div>`).join("")
+    : '<p class="muted">Belum ada pesanan pembelian.</p>';
+  purchaseList?.querySelectorAll<HTMLButtonElement>("[data-purchase-detail]").forEach(button => button.addEventListener("click", async () => {
+    try {
+      const detail = await window.bizni.getPurchase({ purchaseId: button.dataset.purchaseDetail! });
+      if (!detail) throw new Error("Pembelian tidak ditemukan.");
+      const remaining = detail.items.filter(item => item.quantityMilli > item.receivedQuantityMilli);
+      if (!remaining.length) {
+        alert(detail.poNumber + "\\nSemua barang sudah diterima.\nTotal: " + moneyFormat(detail.grandTotal));
+        return;
+      }
+      const receiveItems: Array<{purchaseItemId:string;quantityMilli:number;unitCost:number}> = [];
+      for (const item of remaining) {
+        const left = item.quantityMilli - item.receivedQuantityMilli;
+        const input = prompt(item.productName + " · " + item.sku + "\\nSisa pesanan: " + quantityFormat(left) + "\\nJumlah diterima (kosong atau 0 untuk lewati):", quantityFormat(left));
+        if (input === null) return;
+        const qty = Number(input.replace(",", "."));
+        if (!Number.isFinite(qty) || qty < 0 || qty * 1000 > left) throw new Error("Jumlah penerimaan tidak valid atau melebihi sisa pesanan.");
+        if (qty > 0) receiveItems.push({ purchaseItemId: item.id, quantityMilli: Math.round(qty * 1000), unitCost: item.unitCost });
+      }
+      if (!receiveItems.length) return;
+      await window.bizni.receivePurchase({ purchaseId: detail.id, items: receiveItems, note: "Penerimaan " + detail.poNumber });
+      alert("Penerimaan barang berhasil dicatat dan stok diperbarui.");
+      await renderPurchasing(session);
+    } catch (error) { alert(error instanceof Error ? error.message : "Penerimaan barang gagal."); }
+  }));
 }
 async function renderInventory(session: Extract<BizniSession, { authenticated: true }>, search = ""): Promise<void> {
   if (!appRoot) return;
