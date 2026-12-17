@@ -80,6 +80,13 @@ describe("local authorization guard", () => {
     })).rejects.toThrow(/Cabang tidak ditemukan/);
   });
 
+  it("rejects permission codes outside the shared domain catalogue", async () => {
+    await createDatabase();
+    await expect(assertLocalAuthorization(database!, {
+      userId: "owner-1", tenantId: "tenant-1", permission: "platform.super_admin" as never,
+    })).rejects.toThrow(/Kode izin tidak dikenal/);
+  });
+
   it("rejects disabled users, disabled memberships, and suspended tenants", async () => {
     await createDatabase();
     await addLimitedUser();
