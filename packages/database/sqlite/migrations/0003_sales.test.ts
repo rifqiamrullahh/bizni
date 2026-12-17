@@ -148,6 +148,81 @@ describe("SQLite sales and cash migration", () => {
     expect(() => database.prepare("UPDATE cash_movements SET amount = 1 WHERE id = 'cm-1'").run()).toThrow(/append-only/);
   });
 
+
+  function insertSaleItem(database: DatabaseSync, quantity = 2000) {
+    database.prepare(
+      `INSERT INTO sale_items (
+        id, tenant_id, sale_id, variant_id, product_name, sku, quantity_milli,
+        unit_price, unit_cost, line_subtotal, discount_amount, line_total
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run("item-return-1", "tenant-1", "sale-1", "variant-1", "Beras", "BR-001", quantity, 10000, 8000, quantity * 10, 0, quantity * 10);
+  }
+
+  it("records a return, restores stock through the ledger, and updates returned quantity", () => {
+    const { db: database, ts } = setup();
+    insertSale(database, ts);
+    insertSaleItem(database);
+    database.prepare(
+      `INSERT INTO sale_returns (
+        id, tenant_id, sale_id, return_number, branch_id, warehouse_id,
+        refund_amount, reason, restock, created_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+    ).run("return-1", "tenant-1", "sale-1", "RET-0001", "branch-1", "warehouse-1", 10000, "Barang tidak sesuai", "user-1", ts);
+    database.prepare(
+      `INSERT INTO sale_return_items (
+        id, tenant_id, sale_return_id, sale_item_id, variant_id, quantity_milli, refund_amount
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run("return-item-1", "tenant-1", "return-1", "item-return-1", "variant-1", 1000, 10000);
+
+    expect(database.prepare("SELECT returned_quantity_milli FROM sale_items WHERE id = 'item-return-1'").get())
+      .toEqual({ returned_quantity_milli: 1000 });
+    expect(database.prepare("SELECT status FROM sales WHERE id = 'sale-1'").get())
+      .toEqual({ status: "partially_returned" });
+    expect(database.prepare("SELECT quantity_milli FROM stock_balances WHERE warehouse_id = 'warehouse-1' AND variant_id = 'variant-1'").get())
+      .toEqual({ quantity_milli: 1000 });
+    expect(database.prepare("SELECT movement_type FROM stock_movements WHERE reference_id = 'return-1'").get())
+      .toEqual({ movement_type: "sale_return" });
+  });
+
+  it("rejects return quantities above the remaining sold quantity", () => {
+    const { db: database, ts } = setup();
+    insertSale(database, ts);
+    insertSaleItem(database, 1000);
+    database.prepare(
+      `INSERT INTO sale_returns (
+        id, tenant_id, sale_id, return_number, branch_id, warehouse_id,
+        refund_amount, reason, created_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run("return-1", "tenant-1", "sale-1", "RET-0001", "branch-1", "warehouse-1", 10000, "Retur", "user-1", ts);
+
+    expect(() => database.prepare(
+      `INSERT INTO sale_return_items (
+        id, tenant_id, sale_return_id, sale_item_id, variant_id, quantity_milli, refund_amount
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run("return-item-1", "tenant-1", "return-1", "item-return-1", "variant-1", 1500, 10000))
+      .toThrow(/jumlah retur melebihi/);
+  });
+
+  it("voids a completed sale only with audit metadata and restores sold stock", () => {
+    const { db: database, ts } = setup();
+    insertSale(database, ts);
+    insertSaleItem(database, 2500);
+
+    database.prepare(
+      "UPDATE sales SET status = 'voided', voided_at = ?, voided_by = ?, void_reason = ? WHERE id = 'sale-1'",
+    ).run(ts, "user-1", "Salah input");
+
+    expect(database.prepare("SELECT status FROM sales WHERE id = 'sale-1'").get())
+      .toEqual({ status: "voided" });
+    expect(database.prepare("SELECT quantity_milli FROM stock_balances WHERE warehouse_id = 'warehouse-1' AND variant_id = 'variant-1'").get())
+      .toEqual({ quantity_milli: 2500 });
+    expect(database.prepare("SELECT movement_type FROM stock_movements WHERE reference_id = 'sale-1'").get())
+      .toEqual({ movement_type: "sale_void" });
+    expect(() => database.prepare(
+      "UPDATE sales SET void_reason = 'Diubah' WHERE id = 'sale-1'",
+    ).run()).toThrow(/Metadata pembatalan/);
+  });
+
   it("rejects duplicate client transaction IDs within a tenant", () => {
     const { db: database, ts } = setup();
     insertSale(database, ts);
