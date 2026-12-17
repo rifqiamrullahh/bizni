@@ -151,17 +151,16 @@ export async function returnLocalSale(
     );
 
     if (input.refundAmount > 0 && refundMethodType === "cash" && input.cashSessionId) {
-        await database.query(
-          `INSERT INTO cash_movements (
-            id, tenant_id, cash_session_id, type, amount, reason, created_by, created_at
-          ) VALUES (?, ?, ?, 'cash_out', ?, ?, ?, ?) RETURNING id;`,
-          [
-            `sale-return-refund-${input.id}`, input.tenantId, input.cashSessionId,
-            input.refundAmount, `Pengembalian tunai retur ${input.returnNumber}`,
-            input.createdBy, input.createdAt,
-          ],
-        );
-      }
+      await database.query(
+        `INSERT INTO cash_movements (
+          id, tenant_id, cash_session_id, type, amount, reason, created_by, created_at
+        ) VALUES (?, ?, ?, 'cash_out', ?, ?, ?, ?) RETURNING id;`,
+        [
+          `sale-return-refund-${input.id}`, input.tenantId, input.cashSessionId,
+          input.refundAmount, `Pengembalian tunai retur ${input.returnNumber}`,
+          input.createdBy, input.createdAt,
+        ],
+      );
     }
 
     for (const item of input.items) {
