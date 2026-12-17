@@ -23,6 +23,8 @@ describe("first-run local business setup", () => {
       username: "Pemilik",
       fullName: "Pemilik Toko",
       passwordHash: "pbkdf2-sha256$test-salt$test-digest",
+      pinHash: "pbkdf2-sha256-pin$test-salt$test-digest",
+      recoverySecretHash: "a".repeat(64),
       roleId: "role-owner",
       tenantUserId: "tenant-user-1",
       branchId: "branch-1",
