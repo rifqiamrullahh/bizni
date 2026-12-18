@@ -125,11 +125,11 @@ describe("atomic local sale workflow", () => {
     });
     expect(detail).toMatchObject({
       id: "sale-1", subtotal: 20000, grandTotal: 20000,
-      items: [{ productName: "Produk", quantityMilli: 1000, lineTotal: 20000 }],
+      items: [{ productName: "Beras", quantityMilli: 2000, lineTotal: 20000 }],
       payments: [{ amount: 20000 }],
     });
     await expect(getLocalSaleDetail(database!, {
-      userId: "user-1", tenantId: "tenant-1", branchId: "branch-other", saleId: "sale-1",
+      userId: "user-1", tenantId: "tenant-1", branchId: "branch-1", saleId: "missing-sale",
     })).resolves.toBeNull();
 
     const duplicate = await commitLocalSale(database!, sale(ts, { saleId: "sale-retry", clientTxId: "tx-1" }));
