@@ -522,7 +522,7 @@ function registerApplicationIpc(): void {
             const unitName = record.unit.trim().slice(0, 30);
             const found = await db.query<{ id: string }>("SELECT id FROM units WHERE tenant_id = ? AND lower(name) = lower(?) LIMIT 1;", [session.tenantId, unitName]);
             unitId = found[0]?.id ?? randomUUID();
-            if (!found[0]) await db.query("INSERT INTO units (id, tenant_id, name, allow_decimal, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?) RETURNING id;", [unitId, session.tenantId, unitName, new Date().toISOString(), new Date().toISOString()]);
+            if (!found[0]) await db.query("INSERT INTO units (id, tenant_id, name, allow_decimal, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;", [unitId, session.tenantId, unitName, Number.isSafeInteger(record.stockMilli) && Number(record.stockMilli) % 1000 !== 0 ? 1 : 0, new Date().toISOString(), new Date().toISOString()]);
           }
           await saveLocalProduct(db, { userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, product: {
             name: record.name.trim().slice(0, 160), categoryId, unitId, trackStock: true, variants: [{ sku, name: typeof record.variantName === "string" ? record.variantName.slice(0, 120) : "",
