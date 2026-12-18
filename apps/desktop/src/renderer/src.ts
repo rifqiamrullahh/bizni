@@ -769,7 +769,7 @@ async function renderCustomers(session: Extract<BizniSession, { authenticated: t
     });
   };
   document.querySelector<HTMLButtonElement>("#customer-add")?.addEventListener("click", () => openEditor());
-  editor?.querySelectorAll<HTMLButtonElement>("[data-customer-edit]").forEach(button => button.addEventListener("click", () => {
+  document.querySelectorAll<HTMLButtonElement>("[data-customer-edit]").forEach(button => button.addEventListener("click", () => {
     const customer = customers.find(item => item.id === button.dataset.customerEdit);
     if (customer) openEditor(customer);
   }));
