@@ -90,7 +90,7 @@ declare global {
       getPosPaymentMethods(): Promise<PosPaymentMethod[]>;
       listPosCustomers(input: { search?: string }): Promise<PosCustomer[]>;
       listSales(input: { search?: string }): Promise<SaleHistoryRow[]>;
-      getSale(input:{saleId:string}):Promise<SaleDetail|null>;
+      getSale(input:{saleId:string}):Promise<SaleDetail|null>;\n      printSale(input:{saleId:string;paperWidth:58|80;printerName?:string|null}):Promise<{success:true}>;
       getPosTaxConfig(): Promise<PosTaxConfig>;
       listPrinters(): Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
       printReceipt(input: { paperWidth: 58 | 80; printerName?: string | null }): Promise<{ success: true }>;
@@ -359,6 +359,8 @@ async function renderSaleDetail(session: Extract<BizniSession, { authenticated: 
     <h3>Barang</h3><div class="sales-list">${sale.items.map(item=>`<div class="sale-row"><div><strong>${escapeHtml(item.productName)} ${escapeHtml(item.variantName)}</strong><span>SKU: ${escapeHtml(item.sku)}</span><span>${item.quantityMilli/1000} × ${moneyFormat(item.unitPrice)}${item.returnedQuantityMilli?` · Diretur: ${item.returnedQuantityMilli/1000}`:""}</span></div><strong>${moneyFormat(item.lineTotal)}</strong></div>`).join("")}</div>
     <div class="row"><span>Subtotal</span><strong>${moneyFormat(sale.subtotal)}</strong></div><div class="row"><span>Diskon</span><strong>${moneyFormat(sale.itemDiscountTotal+sale.transactionDiscount)}</strong></div><div class="row"><span>Pajak</span><strong>${moneyFormat(sale.taxAmount)}</strong></div><div class="row"><span>Biaya tambahan</span><strong>${moneyFormat(sale.shippingFee)}</strong></div><div class="row"><strong>Total</strong><strong>${moneyFormat(sale.grandTotal)}</strong></div><div class="row"><span>Dibayar</span><strong>${moneyFormat(sale.paidAmount)}</strong></div><div class="row"><span>Sisa tagihan</span><strong>${moneyFormat(sale.dueAmount)}</strong></div>
     <h3>Pembayaran</h3>${sale.payments.map(p=>`<div class="row"><span>${escapeHtml(p.methodName)} · ${escapeHtml(p.type)}</span><strong>${moneyFormat(p.amount)}</strong></div>`).join("")||'<p class="muted">Belum ada pembayaran.</p>'}${sale.note?`<p>Catatan: ${escapeHtml(sale.note)}</p>`:""}`;
+    host.innerHTML += '<div class="form-actions"><button id="reprint-sale" type="button">Cetak ulang nota</button></div>';
+    document.querySelector<HTMLButtonElement>("#reprint-sale")?.addEventListener("click",async()=>{const settings=readPrintSettings();try{await window.bizni.printSale({saleId:sale.id,paperWidth:settings.paperWidth,printerName:settings.printerName||null});window.alert("Nota dikirim ke printer.");}catch(error){window.alert(error instanceof Error?error.message:"Gagal mencetak nota.");}});
   }catch(error){if(host)host.textContent=error instanceof Error?error.message:"Detail transaksi gagal dimuat.";}
 }
 async function renderSettings(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
