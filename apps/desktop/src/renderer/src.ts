@@ -19,7 +19,8 @@ interface PosCatalogRow {
   minStockMilli: number; trackStock: boolean; allowDecimal: boolean; available: boolean;
 }
 interface PosTaxConfig { enabled: boolean; rateBp: number; inclusive: boolean }
-interface PosCashSession { id: string; openingCash: number; openedAt: string }\ninterface CashSessionHistoryRow { id:string; branchId:string; branchName:string; cashierId:string; cashierName:string; openedAt:string; closedAt:string|null; openingCash:number; cashSales:number; cashIn:number; cashOut:number; expenses:number; expectedCash:number|null; countedCash:number|null; difference:number|null; note:string|null }
+interface PosCashSession { id: string; openingCash: number; openedAt: string }
+interface CashSessionHistoryRow { id:string; branchId:string; branchName:string; cashierId:string; cashierName:string; openedAt:string; closedAt:string|null; openingCash:number; cashSales:number; cashIn:number; cashOut:number; expenses:number; expectedCash:number|null; countedCash:number|null; difference:number|null; note:string|null }
 interface PosPaymentMethod { id: string; name: string; type: "cash" | "transfer" | "qris" | "ewallet" | "card" }
 interface PosCustomer { id: string; name: string; whatsapp: string | null; isMember: boolean }
 interface PosCheckoutResult { saleId: string; invoiceNumber: string; grandTotal: number; paidAmount: number; changeAmount: number; duplicate: boolean }
@@ -116,7 +117,8 @@ declare global {
       getDatabaseStatus(): Promise<BizniDatabaseStatus>;
       getSetupStatus(): Promise<{ initialized: boolean }>;
       getDashboardSummary(): Promise<BizniDashboardSummary>;
-      getCashSession(): Promise<PosCashSession | null>;\n      listCashSessionHistory(): Promise<CashSessionHistoryRow[]>;
+      getCashSession(): Promise<PosCashSession | null>;
+      listCashSessionHistory(): Promise<CashSessionHistoryRow[]>;
       openCashSession(input: { openingCash: number; note?: string | null }): Promise<{ id: string; duplicate: boolean }>;
       closeCashSession(input: { cashSessionId: string; countedCash: number; note?: string | null }): Promise<{ id: string; expectedCash?: number; duplicate: boolean }>;
       recordCashMovement(input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }): Promise<{ id: string; duplicate: boolean }>;
@@ -361,7 +363,8 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   document.querySelector<HTMLButtonElement>("#customers-button")?.addEventListener("click", () => void renderCustomers(session));
   document.querySelector<HTMLButtonElement>("#sales-button")?.addEventListener("click", () => void renderSales(session));
   document.querySelector<HTMLButtonElement>("#receivables-button")?.addEventListener("click", () => void renderReceivables(session));
-  document.querySelector<HTMLButtonElement>("#reports-button")?.addEventListener("click", () => void renderReports(session));\n  document.querySelector<HTMLButtonElement>("#cash-history-button")?.addEventListener("click", () => void renderCashHistory(session));
+  document.querySelector<HTMLButtonElement>("#reports-button")?.addEventListener("click", () => void renderReports(session));
+  document.querySelector<HTMLButtonElement>("#cash-history-button")?.addEventListener("click", () => void renderCashHistory(session));
   document.querySelector<HTMLButtonElement>("#team-button")?.addEventListener("click", () => void renderTeam(session));
   document.querySelector<HTMLButtonElement>("#settings-button")?.addEventListener("click", () => void renderSettings(session));
   document.querySelector<HTMLButtonElement>("#logout-button")?.addEventListener("click", async () => { await window.bizni.logout(); renderLogin(); });

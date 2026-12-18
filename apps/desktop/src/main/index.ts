@@ -271,7 +271,14 @@ function registerApplicationIpc(): void {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
       });
     },
-    "cash:list-history": async () => {\n      const session = localSession;\n      if (!session) throw new Error("Silakan login untuk melihat riwayat kas.");\n      return listLocalCashSessionHistory(requireDatabase(), {\n        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,\n      });\n    },\n    "cash:open-session": async (raw) => {
+    "cash:list-history": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk melihat riwayat kas.");
+      return listLocalCashSessionHistory(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+      });
+    },
+    "cash:open-session": async (raw) => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk membuka sesi kas.");
       const value = inputObject(raw);

@@ -29,7 +29,8 @@ export interface DesktopCommandMap {
       recentSales: Array<{ invoiceNumber: string; grandTotal: number; createdAt: string; status: string }>;
     };
   };
-  "cash:get-session": { input: undefined; output: LocalCashSessionSummary | null };\n  "cash:list-history": { input: undefined; output: import("./cash").LocalCashSessionHistoryRow[] };
+  "cash:get-session": { input: undefined; output: LocalCashSessionSummary | null };
+  "cash:list-history": { input: undefined; output: import("./cash").LocalCashSessionHistoryRow[] };
   "cash:open-session": { input: { openingCash: number; note?: string | null }; output: CashSessionResult };
   "cash:close-session": { input: { cashSessionId: string; countedCash: number; note?: string | null }; output: CashSessionResult };
   "cash:record-movement": { input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }; output: CashSessionResult };
