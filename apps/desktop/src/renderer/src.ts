@@ -75,6 +75,15 @@ interface ProductSaveInput {
     initialStockMilli: number | null; status: "active" | "inactive";
   }>;
 }
+interface ProductImportRecord {
+  sourceRow: number; sku: string; barcode: string | null; alternateBarcode: string | null;
+  name: string; costPrice: number; sellPrice: number; stockMilli: number | null;
+  unit: string | null; category: string | null; variantName: string; warnings: string[]; errors: string[];
+}
+interface ProductImportPreview {
+  source: "sid-retail" | "generic"; records: ProductImportRecord[];
+  totalRows: number; validRows: number; invalidRows: number; duplicateBarcodes: string[]; duplicateSkus: string[];
+}
 declare global {
   interface Window {
     bizni: {
@@ -104,6 +113,8 @@ declare global {
       getProductOptions(): Promise<ProductOptions>;
       saveProduct(input: { product: ProductSaveInput }): Promise<{ id: string; created: boolean; variantsSaved: number }>;
       archiveProduct(input: { productId: string }): Promise<{ success: true }>;
+      previewProductImport(): Promise<ProductImportPreview | null>;
+      importProducts(input: { records: ProductImportRecord[] }): Promise<{ imported: number; skipped: number; failed: Array<{ row: number; name: string; reason: string }> }>;
       listInventory(input: { search?: string }): Promise<InventoryRow[]>;
       getInventoryMovements(): Promise<InventoryMovement[]>;
       adjustInventory(input: { variantId: string; deltaMilli: number; unitCost: number; reason: string; clientTxId: string }): Promise<{ id: string; duplicate: boolean; quantityMilli: number }>;
@@ -884,11 +895,12 @@ async function renderProducts(session: Extract<BizniSession, { authenticated: tr
   if (!appRoot) return;
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">KATALOG</p><h1>Produk</h1><p class="description">Kelola produk, varian, harga, barcode, dan stok awal.</p></div>
-    <div class="heading-actions"><button id="new-product" type="button">+ Tambah produk</button><button id="back-dashboard" class="secondary" type="button">Dashboard</button></div></div>
+    <div class="heading-actions"><button id="import-products" class="secondary" type="button">Import Excel/CSV</button><button id="new-product" type="button">+ Tambah produk</button><button id="back-dashboard" class="secondary" type="button">Dashboard</button></div></div>
     <form id="product-search" class="search-bar"><input name="search" value="${escapeHtml(search)}" placeholder="Cari nama produk atau SKU…" /><button type="submit">Cari</button></form>
     <div id="product-list" class="product-list"><p class="muted">Memuat produk…</p></div>`;
   document.querySelector<HTMLButtonElement>("#back-dashboard")?.addEventListener("click", () => void renderHome(session));
   document.querySelector<HTMLButtonElement>("#new-product")?.addEventListener("click", () => void renderProductForm(session));
+  document.querySelector<HTMLButtonElement>("#import-products")?.addEventListener("click", () => void openProductImport(session, search));
   document.querySelector<HTMLFormElement>("#product-search")?.addEventListener("submit", (event) => {
     event.preventDefault(); const data = new FormData(event.currentTarget as HTMLFormElement);
     void renderProducts(session, String(data.get("search") ?? ""));
@@ -915,6 +927,44 @@ async function renderProducts(session: Extract<BizniSession, { authenticated: tr
     const list = document.getElementById("product-list"); if (list) list.textContent = error instanceof Error ? error.message : "Produk tidak dapat dimuat.";
   }
 }
+async function openProductImport(session: Extract<BizniSession, { authenticated: true }>, returnSearch = ""): Promise<void> {
+  if (!appRoot) return;
+  try {
+    const preview = await window.bizni.previewProductImport();
+    if (!preview) return;
+    appRoot.innerHTML = '<div class="page-heading"><div><p class="eyebrow">MIGRASI DATA</p><h1>Pratinjau impor produk</h1><p class="description" id="import-summary"></p></div><button id="import-cancel" class="secondary" type="button">Batal</button></div><section class="panel"><pre id="import-preview" class="import-preview"></pre><p id="import-message" class="message" role="alert"></p><div class="form-actions"><button id="import-confirm" type="button">Impor barang valid</button><button id="import-cancel-bottom" class="secondary" type="button">Kembali</button></div></section>';
+    const summary = document.getElementById("import-summary");
+    if (summary) summary.textContent = (preview.source === "sid-retail" ? "Format SID Retail terdeteksi. " : "Format umum. ") + preview.totalRows + " baris · " + preview.validRows + " siap diimpor · " + preview.invalidRows + " perlu diperiksa.";
+    const previewNode = document.getElementById("import-preview");
+    if (previewNode) previewNode.textContent = ["BARIS | NAMA | SKU | BARCODE | HARGA JUAL | STOK | STATUS", ...preview.records.slice(0, 100).map(record =>
+      [record.sourceRow, record.name, record.sku || "(otomatis)", record.barcode || "-", moneyFormat(record.sellPrice), record.stockMilli == null ? "-" : quantityFormat(record.stockMilli), record.errors.join(" ") || record.warnings.join(" ") || "Siap"].join(" | ")
+    )].join("\n") + "\n\nMenampilkan maksimal 100 dari " + preview.records.length + " baris.";
+    const cancel = () => void renderProducts(session, returnSearch);
+    document.querySelector<HTMLButtonElement>("#import-cancel")?.addEventListener("click", cancel);
+    document.querySelector<HTMLButtonElement>("#import-cancel-bottom")?.addEventListener("click", cancel);
+    const submit = document.querySelector<HTMLButtonElement>("#import-confirm");
+    if (submit) {
+      submit.disabled = preview.validRows === 0;
+      submit.textContent = "Impor " + preview.validRows + " barang";
+      submit.addEventListener("click", async () => {
+        if (!confirm("Impor " + preview.validRows + " barang ke database lokal usaha ini?")) return;
+        submit.disabled = true; submit.textContent = "Mengimpor…";
+        const message = document.getElementById("import-message");
+        try {
+          const result = await window.bizni.importProducts({ records: preview.records.filter(record => record.errors.length === 0) });
+          if (message) { message.className = "message success"; message.textContent = "Selesai. Berhasil: " + result.imported + ", dilewati: " + result.skipped + ", gagal: " + result.failed.length + "."; }
+          if (result.failed.length && previewNode) previewNode.textContent += "\n\nGAGAL:\n" + result.failed.slice(0, 30).map(item => "Baris " + item.row + " — " + item.name + ": " + item.reason).join("\n");
+          submit.textContent = "Impor selesai";
+          const back = document.createElement("button"); back.type = "button"; back.textContent = "Kembali ke produk"; back.addEventListener("click", cancel); message?.after(back);
+        } catch (error) {
+          if (message) message.textContent = error instanceof Error ? error.message : "Impor gagal.";
+          submit.disabled = false; submit.textContent = "Coba lagi";
+        }
+      });
+    }
+  } catch (error) { alert(error instanceof Error ? error.message : "File tidak dapat dibaca."); }
+}
+
 function variantCard(variant: Partial<ProductVariant> & { initialStockMilli?: number | null } = {}, index = 0): string {
   const val = (v: unknown) => v == null ? "" : String(v);
   return `<section class="variant-card" data-variant>
