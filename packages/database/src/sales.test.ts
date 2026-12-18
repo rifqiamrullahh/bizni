@@ -33,6 +33,8 @@ describe("atomic local sale workflow", () => {
       ["variant-1", "tenant-1", "product-1", "BR-001", 10000, 5000, ts, ts]);
     await database.query("INSERT INTO payment_methods(id, tenant_id, type, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;",
       ["cash-1", "tenant-1", "cash", "Tunai", ts, ts]);
+    await database.query("INSERT INTO cash_sessions(id,tenant_id,branch_id,cashier_id,opened_at,opening_cash) VALUES(?,?,?,?,?,?) RETURNING id;",
+      ["cash-session-1","tenant-1","branch-1","user-1",ts,100000]);
     await database.query("INSERT INTO customers(id, tenant_id, name, credit_limit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;",
       ["customer-1", "tenant-1", "Pelanggan", 30000, ts, ts]);
     await database.query(`INSERT INTO stock_movements(
@@ -155,6 +157,8 @@ describe("atomic local sale workflow", () => {
       .toEqual([{ quantity_milli: 4000 }]);
     expect(await database!.query("SELECT status FROM sales WHERE id='sale-1';"))
       .toEqual([{ status: "partially_returned" }]);
+    expect(await database!.query("SELECT type,amount,reason FROM cash_movements WHERE id='sale-return-refund-return-1';"))
+      .toEqual([{type:"cash_out",amount:10000,reason:"Pengembalian tunai retur return-1"}]);
     await expect(processLocalSaleReturn(database!, input)).resolves.toMatchObject({ duplicate: true, refundAmount: 10000 });
   });
 
