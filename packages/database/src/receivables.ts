@@ -1,7 +1,7 @@
 import { assertLocalAuthorization } from "./authorization";
 import type { SqliteMigrationAdapter } from "./migrations";
 
-export interface LocalReceivableRow {
+export interface LocalReceivableRow extends Record<string,unknown> {
  id:string;invoiceNumber:string;customerName:string;branchName:string;
  originalAmount:number;paidAmount:number;balance:number;status:"open"|"partial"|"paid";
  dueDate:string|null;createdAt:string;paymentCount:number;
@@ -12,7 +12,7 @@ export interface LocalReceivablePaymentRow {
 export interface LocalReceivableDetail extends LocalReceivableRow {
  customerWhatsapp:string|null;payments:LocalReceivablePaymentRow[];
 }
-export interface LocalReceivablePaymentMethod {id:string;name:string;type:string}
+export interface LocalReceivablePaymentMethod extends Record<string,unknown> {id:string;name:string;type:string}
 
 export async function listLocalReceivables(
  database:SqliteMigrationAdapter,input:{userId:string;tenantId:string;branchId:string;search?:string;status?:"open"|"partial"|"paid"|"all"},
