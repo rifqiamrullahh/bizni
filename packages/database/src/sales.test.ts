@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applyMigrations } from "./migrations";
 import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
-import { commitLocalSale, listLocalSales, type LocalSaleCommitInput } from "./sales";
+import { commitLocalSale, getLocalSaleDetail, listLocalSales, type LocalSaleCommitInput } from "./sales";
 
 describe("atomic local sale workflow", () => {
   let database: NodeSqliteAdapter | undefined;
@@ -120,6 +120,17 @@ describe("atomic local sale workflow", () => {
     await expect(listLocalSales(database!, {
       userId: "user-1", tenantId: "tenant-1", branchId: "branch-1", search: "tidak-ada",
     })).resolves.toEqual([]);
+    const detail = await getLocalSaleDetail(database!, {
+      userId: "user-1", tenantId: "tenant-1", branchId: "branch-1", saleId: "sale-1",
+    });
+    expect(detail).toMatchObject({
+      id: "sale-1", subtotal: 20000, grandTotal: 20000,
+      items: [{ productName: "Produk", quantityMilli: 1000, lineTotal: 20000 }],
+      payments: [{ amount: 20000 }],
+    });
+    await expect(getLocalSaleDetail(database!, {
+      userId: "user-1", tenantId: "tenant-1", branchId: "branch-other", saleId: "sale-1",
+    })).resolves.toBeNull();
 
     const duplicate = await commitLocalSale(database!, sale(ts, { saleId: "sale-retry", clientTxId: "tx-1" }));
     expect(duplicate).toEqual({ ...result, duplicate: true });
