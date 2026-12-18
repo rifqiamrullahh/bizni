@@ -1130,6 +1130,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     const typing = !!target && (target.matches("input,textarea,select") || target.isContentEditable);
     if (event.key === "Escape") {
       event.preventDefault();
+      if (paymentModal && !paymentModal.hidden) { closePayment(); openPaymentButton?.focus(); return; }
       if (cart.size && !window.confirm("Keranjang masih berisi barang. Keluar ke dashboard dan membuang keranjang?")) return;
       document.onkeydown = null; void renderHome(session); return;
     }
