@@ -337,7 +337,13 @@ async function registerApplicationIpc(): Promise<void> {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, search,
       });
     },
-    "sales:get": async (raw) => {\n      const session=localSession;\n      if(!session) throw new Error("Silakan login untuk melihat detail penjualan.");\n      const value=inputObject(raw);\n      return getLocalSaleDetail(requireDatabase(),{userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,saleId:requiredText(value.saleId,"ID penjualan",1,64)});\n    },\n    "sales:print": async (raw) => {
+    "sales:get": async (raw) => {
+      const session=localSession;
+      if(!session) throw new Error("Silakan login untuk melihat detail penjualan.");
+      const value=inputObject(raw);
+      return getLocalSaleDetail(requireDatabase(),{userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,saleId:requiredText(value.saleId,"ID penjualan",1,64)});
+    },
+    "sales:print": async (raw) => {
       const session=localSession;
       if(!session) throw new Error("Silakan login untuk mencetak nota.");
       const value=inputObject(raw);
