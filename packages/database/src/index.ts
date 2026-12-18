@@ -17,3 +17,5 @@ export * from "./inventory";
 export * from "./pos";
 
 export * from "./customers";
+
+export * from "./stocktake";
