@@ -77,14 +77,20 @@ describe("local cash-session workflows", () => {
   });
 
   it("filters cash history by inclusive opening dates and rejects invalid ranges", async () => {
-    const ts = await setup();
+    await setup();
     await openLocalCashSession(database!, {
       id:"cs-old",tenantId:"t1",branchId:"b1",cashierId:"u1",
       openedAt:"2026-12-15T09:00:00.000Z",openingCash:10000,
     });
+    await closeLocalCashSession(database!, {
+      tenantId:"t1",cashSessionId:"cs-old",closedAt:"2026-12-15T17:00:00.000Z",closedBy:"u1",countedCash:10000,
+    });
     await openLocalCashSession(database!, {
       id:"cs-middle",tenantId:"t1",branchId:"b1",cashierId:"u1",
       openedAt:"2026-12-17T09:00:00.000Z",openingCash:20000,
+    });
+    await closeLocalCashSession(database!, {
+      tenantId:"t1",cashSessionId:"cs-middle",closedAt:"2026-12-17T17:00:00.000Z",closedBy:"u1",countedCash:20000,
     });
     await openLocalCashSession(database!, {
       id:"cs-new",tenantId:"t1",branchId:"b1",cashierId:"u1",
