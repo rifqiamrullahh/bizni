@@ -46,6 +46,12 @@ interface StockTransferSummary {
   id:string; status:"draft"|"in_transit"|"completed"|"cancelled"; sourceWarehouseName:string;
   destinationWarehouseName:string; createdAt:string; itemCount:number; receivedItems:number;
 }
+interface ReportData {
+ summary:{startDate:string;endDate:string;transactions:number;grossSales:number;refunds:number;netSales:number;discounts:number;tax:number;paidAtSale:number;outstandingAtSale:number;receivablesCreated:number;receivablesCollected:number;cashIn:number;cashOut:number;expenses:number};
+ daily:Array<{date:string;transactions:number;grossSales:number;refunds:number;netSales:number;paid:number}>;
+ payments:Array<{methodName:string;type:string;amount:number;transactionCount:number}>;
+ topProducts:Array<{productName:string;variantName:string;sku:string;quantityMilli:number;netSales:number}>;
+}
 interface TeamRole {id:string;code:string;name:string;description:string|null;isSystem:boolean;permissions:Permission[];memberCount:number}
 interface TeamStaff {id:string;username:string;fullName:string;phone:string|null;status:"active"|"disabled";roleId:string;roleName:string;allBranches:boolean;branchIds:string[];createdAt:string;lastLoginAt:string|null}
 interface TeamBranch {id:string;code:string;name:string;status:"active"|"inactive"}
@@ -151,6 +157,7 @@ declare global {
       saveStocktake(input: { stocktakeId: string; counts: Array<{ itemId: string; countedQuantityMilli: number }> }): Promise<{ saved: number }>;
       finalizeStocktake(input: { stocktakeId: string }): Promise<{ completed: true; movements: number; duplicate: boolean }>;
       adjustInventory(input: { variantId: string; deltaMilli: number; unitCost: number; reason: string; clientTxId: string }): Promise<{ id: string; duplicate: boolean; quantityMilli: number }>;
+      getReports(input:{startDate:string;endDate:string}):Promise<ReportData>;
       listTeamRoles():Promise<TeamRole[]>;
       listTeamStaff():Promise<TeamStaff[]>;
       listTeamBranches():Promise<TeamBranch[]>;
@@ -330,7 +337,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
     <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
+    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="reports-button" class="secondary" type="button">Laporan</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
@@ -345,6 +352,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   document.querySelector<HTMLButtonElement>("#purchases-button")?.addEventListener("click", () => void renderPurchasing(session));
   document.querySelector<HTMLButtonElement>("#customers-button")?.addEventListener("click", () => void renderCustomers(session));
   document.querySelector<HTMLButtonElement>("#sales-button")?.addEventListener("click", () => void renderSales(session));
+  document.querySelector<HTMLButtonElement>("#reports-button")?.addEventListener("click", () => void renderReports(session));
   document.querySelector<HTMLButtonElement>("#team-button")?.addEventListener("click", () => void renderTeam(session));
   document.querySelector<HTMLButtonElement>("#settings-button")?.addEventListener("click", () => void renderSettings(session));
   document.querySelector<HTMLButtonElement>("#logout-button")?.addEventListener("click", async () => { await window.bizni.logout(); renderLogin(); });
@@ -452,6 +460,46 @@ async function renderSaleDetail(session: Extract<BizniSession, { authenticated: 
     host.innerHTML += '<div class="form-actions"><button id="reprint-sale" type="button">Cetak ulang nota</button></div>';
     document.querySelector<HTMLButtonElement>("#reprint-sale")?.addEventListener("click",async()=>{const settings=readPrintSettings();try{await window.bizni.printSale({saleId:sale.id,paperWidth:settings.paperWidth,printerName:settings.printerName||null});window.alert("Nota dikirim ke printer.");}catch(error){window.alert(error instanceof Error?error.message:"Gagal mencetak nota.");}});
   }catch(error){if(host)host.textContent=error instanceof Error?error.message:"Detail transaksi gagal dimuat.";}
+}
+async function renderReports(session:Extract<BizniSession,{authenticated:true}>,startDate?:string,endDate?:string):Promise<void>{
+ if(!appRoot)return;
+ const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+ const from=startDate??new Date(Date.parse(today+"T00:00:00Z")-6*86_400_000).toISOString().slice(0,10);
+ const to=endDate??today;
+ appRoot.innerHTML=`
+ <div class="page-heading"><div><p class="eyebrow">ANALISIS USAHA</p><h1>Laporan usaha</h1><p class="description">Ringkasan penjualan, retur, pembayaran, produk, piutang dan pergerakan kas. Periode mengikuti tanggal operasional WIB.</p></div><div class="heading-actions"><button id="reports-back" class="secondary" type="button">Dashboard</button></div></div>
+ <section class="panel"><form id="reports-filter" class="form-grid"><label>Tanggal awal<input type="date" name="startDate" value="${escapeHtml(from)}" required/></label><label>Tanggal akhir<input type="date" name="endDate" value="${escapeHtml(to)}" required/></label><div class="form-actions"><button type="submit">Tampilkan laporan</button></div></form></section>
+ <div id="report-content"><p class="muted">Memuat laporan…</p></div>`;
+ document.querySelector("#reports-back")?.addEventListener("click",()=>void renderHome(session));
+ document.querySelector<HTMLFormElement>("#reports-filter")?.addEventListener("submit",event=>{
+  event.preventDefault();const data=new FormData(event.currentTarget as HTMLFormElement);
+  void renderReports(session,String(data.get("startDate")),String(data.get("endDate")));
+ });
+ const host=document.getElementById("report-content");
+ try{
+  const report=await window.bizni.getReports({startDate:from,endDate:to});if(!host)return;
+  const summary=report.summary,number=new Intl.NumberFormat("id-ID");
+  const cards=[
+   ["Transaksi",number.format(summary.transactions)],["Penjualan kotor",moneyFormat(summary.grossSales)],
+   ["Retur",moneyFormat(summary.refunds)],["Penjualan bersih",moneyFormat(summary.netSales)],
+   ["Diskon",moneyFormat(summary.discounts)],["Pajak",moneyFormat(summary.tax)],
+   ["Dibayar saat transaksi",moneyFormat(summary.paidAtSale)],["Sisa tagihan saat penjualan",moneyFormat(summary.outstandingAtSale)],
+   ["Piutang baru",moneyFormat(summary.receivablesCreated)],["Pembayaran piutang",moneyFormat(summary.receivablesCollected)],
+   ["Kas masuk",moneyFormat(summary.cashIn)],["Kas keluar",moneyFormat(summary.cashOut)],
+   ["Pengeluaran",moneyFormat(summary.expenses)]
+  ];
+  host.innerHTML=`
+   <section class="stats-grid report-stats">${cards.map(([label,value])=>`<article class="stat-card"><span>${label}</span><strong>${value}</strong></article>`).join("")}</section>
+   <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">TREN HARIAN</p><h2>Penjualan per hari</h2></div></div>
+    ${report.daily.length?`<div class="report-table-wrap"><table class="report-table"><thead><tr><th>Tanggal</th><th>Transaksi</th><th>Penjualan kotor</th><th>Retur</th><th>Penjualan bersih</th><th>Dibayar</th></tr></thead><tbody>${report.daily.map(row=>`<tr><td>${escapeHtml(new Date(row.date+"T00:00:00+07:00").toLocaleDateString("id-ID"))}</td><td>${number.format(row.transactions)}</td><td>${moneyFormat(row.grossSales)}</td><td>${moneyFormat(row.refunds)}</td><td>${moneyFormat(row.netSales)}</td><td>${moneyFormat(row.paid)}</td></tr>`).join("")}</tbody></table></div>`:'<p class="muted">Belum ada transaksi pada periode ini.</p>'}
+   </section>
+   <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">METODE PEMBAYARAN</p><h2>Penerimaan per metode</h2></div></div>
+    ${report.payments.length?`<div class="report-table-wrap"><table class="report-table"><thead><tr><th>Metode</th><th>Jenis</th><th>Jumlah transaksi/tagihan</th><th>Total diterima</th></tr></thead><tbody>${report.payments.map(row=>`<tr><td>${escapeHtml(row.methodName)}</td><td>${escapeHtml(row.type)}</td><td>${number.format(row.transactionCount)}</td><td>${moneyFormat(row.amount)}</td></tr>`).join("")}</tbody></table></div>`:'<p class="muted">Belum ada penerimaan pembayaran.</p>'}
+   </section>
+   <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">PRODUK TERLARIS</p><h2>Penjualan per produk</h2></div></div>
+    ${report.topProducts.length?`<div class="report-table-wrap"><table class="report-table"><thead><tr><th>Produk</th><th>SKU</th><th>Qty bersih</th><th>Penjualan bersih item</th></tr></thead><tbody>${report.topProducts.map(row=>`<tr><td>${escapeHtml(row.productName)} · ${escapeHtml(row.variantName)}</td><td>${escapeHtml(row.sku)}</td><td>${quantityFormat(row.quantityMilli)}</td><td>${moneyFormat(row.netSales)}</td></tr>`).join("")}</tbody></table></div>`:'<p class="muted">Belum ada penjualan produk pada periode ini.</p>'}
+   </section>`;
+ }catch(error){if(host)host.innerHTML=`<p class="message error">${escapeHtml(error instanceof Error?error.message:"Laporan gagal dimuat.")}</p>`;}
 }
 const PERMISSION_LABELS:Record<Permission,string>={
  "dashboard.view":"Melihat dashboard","pos.access":"Mengakses kasir","sales.create":"Membuat penjualan",
