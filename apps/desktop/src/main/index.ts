@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { copyFile, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import {
   registerDesktopIpc,
   type DesktopIpcMainPort,
@@ -11,6 +11,7 @@ import {
 import { NodeSqliteAdapter } from "../../../../packages/database/src/node-sqlite";
 import { applyMigrations, type SqliteMigrationAdapter } from "../../../../packages/database/src/migrations";
 import { readSqliteMigrations } from "../../../../packages/database/src/migration-files";
+import { restoreDatabaseFile } from "../../../../packages/database/src/restore";
 import { hashLocalPassword, hashLocalPin, verifyLocalPin } from "../../../../packages/database/src/credentials";
 import { getLocalRecoveryRecord, recordLocalRecoveryFailure, resetLocalCredentials } from "../../../../packages/database/src/recovery";
 import { authenticateLocalUser } from "../../../../packages/database/src/auth";
@@ -281,39 +282,18 @@ function registerApplicationIpc(): void {
       const target = localDatabasePath();
       if (source === resolve(target)) throw new Error("Pilih file backup, bukan database yang sedang digunakan.");
       const schemaVersion = await validateLocalBackup(source);
-      const temporary = target + "." + randomUUID() + ".restore";
-      const rollback = target + "." + randomUUID() + ".rollback";
-      let movedOriginal = false;
-      let installedReplacement = false;
-      try {
-        await copyFile(source, temporary);
-        await validateLocalBackup(temporary);
-        await db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
-        db.close();
-        database = undefined;
-        databaseStatus = "starting";
-        localSession = null;
-        await rename(target, rollback);
-        movedOriginal = true;
-        await rename(temporary, target);
-        installedReplacement = true;
-        await initializeLocalDatabase();
-        if (!isDatabaseReady()) throw new Error("Database hasil pemulihan gagal dibuka.");
-        await rm(rollback, { force: true });
-        return { restored: true as const, schemaVersion };
-      } catch (error) {
-        await rm(temporary, { force: true }).catch(() => undefined);
-        database?.close();
-        database = undefined;
-        if (installedReplacement) await rm(target, { force: true }).catch(() => undefined);
-        if (movedOriginal) {
-          await rename(rollback, target);
-          await initializeLocalDatabase();
-        } else if (!database) {
-          await initializeLocalDatabase();
-        }
-        throw error;
-      }
+      await db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+      await restoreDatabaseFile(source, target, {
+        validate: validateLocalBackup,
+        closeDatabase: () => {
+          db.close();
+          database = undefined;
+          databaseStatus = "starting";
+          localSession = null;
+        },
+        reopenDatabase: initializeLocalDatabase,
+      });
+      return { restored: true as const, schemaVersion };
     },
     "database:get-status": async () => {
       if (!database || databaseStatus !== "ready") return { ready: false, schemaVersion: 0 };

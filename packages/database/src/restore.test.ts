@@ -1,0 +1,99 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { restoreDatabaseFile } from "./restore";
+
+describe("restoreDatabaseFile", () => {
+  let directory: string | undefined;
+
+  async function setup(sourceContent = "backup", targetContent = "original") {
+    directory = await mkdtemp(join(tmpdir(), "bizni-restore-"));
+    const source = join(directory, "backup.bizni-backup");
+    const target = join(directory, "bizni.sqlite");
+    await writeFile(source, sourceContent);
+    await writeFile(target, targetContent);
+    return { source, target };
+  }
+
+  afterEach(async () => {
+    if (directory) await rm(directory, { recursive: true, force: true });
+    directory = undefined;
+  });
+
+  it("validates, installs and reopens a replacement before removing rollback", async () => {
+    const { source, target } = await setup();
+    const validate = vi.fn(async () => undefined);
+    const closeDatabase = vi.fn();
+    const reopenDatabase = vi.fn(async () => undefined);
+
+    await restoreDatabaseFile(source, target, { validate, closeDatabase, reopenDatabase });
+
+    expect(await readFile(target, "utf8")).toBe("backup");
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(closeDatabase).toHaveBeenCalledOnce();
+    expect(reopenDatabase).toHaveBeenCalledOnce();
+  });
+
+  it("rejects an invalid backup before closing or changing the active database", async () => {
+    const { source, target } = await setup();
+    const validate = vi.fn(async (path: string) => {
+      if (path === source) throw new Error("backup tidak valid");
+    });
+    const closeDatabase = vi.fn();
+    const reopenDatabase = vi.fn(async () => undefined);
+
+    await expect(restoreDatabaseFile(source, target, {
+      validate, closeDatabase, reopenDatabase,
+    })).rejects.toThrow("backup tidak valid");
+
+    expect(await readFile(target, "utf8")).toBe("original");
+    expect(closeDatabase).not.toHaveBeenCalled();
+    expect(reopenDatabase).not.toHaveBeenCalled();
+  });
+
+  it("keeps the active database untouched when staged validation fails", async () => {
+    const { source, target } = await setup();
+    const validate = vi.fn(async (path: string) => {
+      if (path !== source) throw new Error("salinan backup rusak");
+    });
+    const closeDatabase = vi.fn();
+    const reopenDatabase = vi.fn(async () => undefined);
+
+    await expect(restoreDatabaseFile(source, target, {
+      validate, closeDatabase, reopenDatabase,
+    })).rejects.toThrow("salinan backup rusak");
+
+    expect(await readFile(target, "utf8")).toBe("original");
+    expect(closeDatabase).not.toHaveBeenCalled();
+    expect(reopenDatabase).not.toHaveBeenCalled();
+  });
+
+  it("restores the original file if the replacement database cannot reopen", async () => {
+    const { source, target } = await setup();
+    const reopenDatabase = vi.fn()
+      .mockRejectedValueOnce(new Error("replacement gagal dibuka"))
+      .mockResolvedValueOnce(undefined);
+
+    await expect(restoreDatabaseFile(source, target, {
+      validate: async () => undefined,
+      closeDatabase: () => undefined,
+      reopenDatabase,
+    })).rejects.toThrow("replacement gagal dibuka");
+
+    expect(await readFile(target, "utf8")).toBe("original");
+    expect(reopenDatabase).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not allow restoring the active database onto itself", async () => {
+    const { target } = await setup();
+    const validate = vi.fn(async () => undefined);
+
+    await expect(restoreDatabaseFile(target, target, {
+      validate,
+      closeDatabase: () => undefined,
+      reopenDatabase: async () => undefined,
+    })).rejects.toThrow("database yang sedang digunakan");
+    expect(validate).not.toHaveBeenCalled();
+  });
+});
