@@ -115,6 +115,8 @@ declare global {
     bizni: {
       getVersion(): Promise<BizniAppVersion>;
       getDatabaseStatus(): Promise<BizniDatabaseStatus>;
+      backupDatabase(): Promise<{ saved: boolean; schemaVersion: number }>;
+      restoreDatabase(): Promise<{ restored: boolean; schemaVersion: number }>;
       getSetupStatus(): Promise<{ initialized: boolean }>;
       getDashboardSummary(): Promise<BizniDashboardSummary>;
       getCashSession(): Promise<PosCashSession | null>;
@@ -720,7 +722,13 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
       <p class="muted printer-help">Pilih ukuran sesuai kertas thermal. Jika memilih printer default Windows, Bizni mengikuti printer default sistem.</p>
       <p id="form-message" class="message" role="status"></p>
       <div class="form-actions"><button type="submit">Simpan tampilan</button><button id="branding-reset" class="secondary" type="button">Kembalikan default</button></div>
-    </form>`;
+    </form>
+    <section class="panel branding-panel">
+      <h2 class="settings-section-title">Backup & pemulihan data</h2>
+      <p class="muted">Simpan salinan seluruh database usaha ke file di perangkat atau media eksternal. File backup berisi data usaha dan harus dijaga kerahasiaannya.</p>
+      <div class="form-actions"><button id="database-backup" type="button">Buat backup database</button><button id="database-restore" class="secondary" type="button">Pulihkan dari backup</button></div>
+      <p id="database-backup-message" class="message" role="status"></p>
+    </section>`;
   document.querySelector<HTMLButtonElement>("#settings-back")?.addEventListener("click", () => void renderHome(session));
   const logoInput = document.querySelector<HTMLInputElement>("#brand-logo");
   logoInput?.addEventListener("change", () => {
@@ -751,6 +759,32 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
     reader.onload = () => { if (typeof reader.result === "string") save(reader.result); };
     reader.onerror = () => showMessage("Logo gagal dibaca.");
     reader.readAsDataURL(file);
+  });
+  const backupMessage = document.querySelector<HTMLElement>("#database-backup-message");
+  document.querySelector<HTMLButtonElement>("#database-backup")?.addEventListener("click", async event => {
+    const button = event.currentTarget as HTMLButtonElement;
+    button.disabled = true;
+    if (backupMessage) { backupMessage.className = "message"; backupMessage.textContent = "Menyiapkan backup database…"; }
+    try {
+      const result = await window.bizni.backupDatabase();
+      if (backupMessage) { backupMessage.className = "message success"; backupMessage.textContent = "Backup berhasil dibuat. Versi skema: " + result.schemaVersion + "."; }
+    } catch (error) {
+      if (backupMessage) { backupMessage.className = "message error"; backupMessage.textContent = error instanceof Error ? error.message : "Backup database gagal."; }
+    } finally { button.disabled = false; }
+  });
+  document.querySelector<HTMLButtonElement>("#database-restore")?.addEventListener("click", async event => {
+    if (!window.confirm("Pemulihan akan mengganti seluruh data lokal saat ini dengan isi file backup. Pastikan backup terbaru sudah tersedia. Lanjutkan?")) return;
+    const button = event.currentTarget as HTMLButtonElement;
+    button.disabled = true;
+    if (backupMessage) { backupMessage.className = "message"; backupMessage.textContent = "Memeriksa dan memulihkan database…"; }
+    try {
+      const result = await window.bizni.restoreDatabase();
+      if (backupMessage) { backupMessage.className = "message success"; backupMessage.textContent = "Database berhasil dipulihkan. Silakan login kembali. Versi skema: " + result.schemaVersion + "."; }
+      await window.bizni.logout();
+      window.location.reload();
+    } catch (error) {
+      if (backupMessage) { backupMessage.className = "message error"; backupMessage.textContent = error instanceof Error ? error.message : "Pemulihan database gagal."; }
+    } finally { button.disabled = false; }
   });
   document.querySelector<HTMLButtonElement>("#branding-reset")?.addEventListener("click", () => {
     localStorage.removeItem(BRANDING_KEY); applyBranding(); void renderSettings(session);
