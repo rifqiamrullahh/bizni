@@ -615,33 +615,63 @@ async function renderInventory(session: Extract<BizniSession, { authenticated: t
             <div class="row-actions">${row.trackStock ? `<button class="secondary small" data-adjust="${row.variantId}" type="button">Sesuaikan stok</button>` : ""}</div>
           </article>`;
         }).join("");
-        list.querySelectorAll<HTMLButtonElement>("[data-adjust]").forEach(button => button.addEventListener("click", async () => {
+        list.querySelectorAll<HTMLButtonElement>("[data-adjust]").forEach(button => button.addEventListener("click", () => {
           const row = rows.find(item => item.variantId === button.dataset.adjust);
-          if (!row) return;
-          const amountText = prompt("Perubahan stok untuk " + row.productName + " (" + row.sku + ").\nMasukkan jumlah: positif untuk stok masuk, negatif untuk stok keluar. Contoh: 5 atau -2,5.");
-          if (amountText === null) return;
-          const amount = Number(amountText.replace(",", "."));
-          if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 1_000_000) {
-            alert("Jumlah stok tidak valid."); return;
-          }
-          const reason = prompt("Alasan penyesuaian stok (wajib diisi):");
-          if (reason === null) return;
-          const unitCostText = prompt("Harga modal per satuan (Rp):", String(row.costPrice));
-          if (unitCostText === null) return;
-          try {
-            const result = await window.bizni.adjustInventory({
-              variantId: row.variantId,
-              deltaMilli: Math.round(amount * 1000),
-              unitCost: parseMoney(unitCostText, "Harga modal"),
-              reason,
-              clientTxId: crypto.randomUUID(),
-            });
-            alert((result.duplicate ? "Penyesuaian sudah tercatat sebelumnya. " : "Penyesuaian berhasil. ") +
-              "Stok sekarang: " + quantityFormat(result.quantityMilli));
-            await renderInventory(session, search);
-          } catch (error) {
-            alert(error instanceof Error ? error.message : "Penyesuaian stok gagal.");
-          }
+          if (!row || !appRoot) return;
+          document.getElementById("stock-adjust-dialog")?.remove();
+          const dialog = document.createElement("section");
+          dialog.id = "stock-adjust-dialog";
+          dialog.className = "panel";
+          dialog.setAttribute("role", "dialog");
+          dialog.setAttribute("aria-labelledby", "stock-adjust-title");
+          dialog.innerHTML = `
+            <div class="section-heading"><div><p class="eyebrow">KOREKSI PERSEDIAAN</p><h2 id="stock-adjust-title">Sesuaikan stok</h2></div>
+              <button id="stock-adjust-cancel" class="secondary small" type="button">Tutup</button></div>
+            <p class="description"><strong>${escapeHtml(row.productName)}</strong> · SKU ${escapeHtml(row.sku)}</p>
+            <p class="muted">Stok saat ini: <strong>${quantityFormat(row.quantityMilli)} ${escapeHtml(row.unitName ?? "")}</strong></p>
+            <form id="stock-adjust-form">
+              <label>Perubahan jumlah (positif = masuk, negatif = keluar)
+                <input name="amount" type="number" step="0.001" min="-1000000" max="1000000" required placeholder="Contoh: 5 atau -2.5" /></label>
+              <label>Harga modal per satuan (Rp)
+                <input name="unitCost" type="number" step="1" min="0" max="1000000000000" required value="${row.costPrice}" /></label>
+              <label>Alasan penyesuaian
+                <textarea name="reason" required minlength="3" maxlength="500" rows="3" placeholder="Contoh: stok fisik berbeda dari catatan"></textarea></label>
+              <p id="stock-adjust-message" class="message" role="alert"></p>
+              <div class="row-actions"><button type="submit">Simpan penyesuaian</button><button id="stock-adjust-cancel-bottom" class="secondary" type="button">Batal</button></div>
+            </form>`;
+          list.insertAdjacentElement("afterend", dialog);
+          const close = () => dialog.remove();
+          dialog.querySelector("#stock-adjust-cancel")?.addEventListener("click", close);
+          dialog.querySelector("#stock-adjust-cancel-bottom")?.addEventListener("click", close);
+          dialog.querySelector<HTMLFormElement>("#stock-adjust-form")?.addEventListener("submit", async event => {
+            event.preventDefault();
+            const form = event.currentTarget as HTMLFormElement;
+            const data = new FormData(form);
+            const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+            const message = dialog.querySelector<HTMLElement>("#stock-adjust-message");
+            try {
+              const amount = Number(String(data.get("amount") ?? "").replace(",", "."));
+              if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 1_000_000) {
+                throw new Error("Perubahan stok harus nonnol dan maksimal 1.000.000 satuan.");
+              }
+              const reason = String(data.get("reason") ?? "").trim();
+              if (reason.length < 3 || reason.length > 500) throw new Error("Alasan penyesuaian harus 3–500 karakter.");
+              const unitCost = parseMoney(String(data.get("unitCost") ?? ""), "Harga modal");
+              if (submit) { submit.disabled = true; submit.textContent = "Menyimpan…"; }
+              const result = await window.bizni.adjustInventory({
+                variantId: row.variantId, deltaMilli: Math.round(amount * 1000),
+                unitCost, reason, clientTxId: crypto.randomUUID(),
+              });
+              dialog.remove();
+              alert((result.duplicate ? "Penyesuaian sudah tercatat sebelumnya. " : "Penyesuaian berhasil. ") +
+                "Stok sekarang: " + quantityFormat(result.quantityMilli));
+              await renderInventory(session, search);
+            } catch (error) {
+              if (message) { message.textContent = error instanceof Error ? error.message : "Penyesuaian stok gagal."; message.className = "message error"; }
+              if (submit) { submit.disabled = false; submit.textContent = "Simpan penyesuaian"; }
+            }
+          });
+          dialog.querySelector<HTMLInputElement>('input[name="amount"]')?.focus();
         }));
       }
     }
