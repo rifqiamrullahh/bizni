@@ -170,6 +170,7 @@ function parseQuantity(value: string, label: string): number {
 function renderSetup(): void {
   if (!appRoot) return;
   appRoot.innerHTML = `
+    <div class="auth-screen"><div class="auth-content">
     <p class="eyebrow">PERSIAPAN AWAL</p><h1>Mulai kelola usaha dengan Bizni.</h1>
     <p class="description">Buat profil usaha dan akun pemilik. Data disimpan di perangkat ini, tanpa perlu internet.</p>
     <form id="setup-form" class="panel">
@@ -181,7 +182,7 @@ function renderSetup(): void {
       <p class="description">Bizni akan membuat file pemulihan darurat. Simpan file tersebut di tempat aman, terpisah dari komputer ini.</p>
       <label>Nama cabang utama<input name="branchName" required minlength="2" maxlength="120" value="Toko Utama" /></label>
       <p id="form-message" class="message" role="alert"></p><button type="submit">Buat usaha</button>
-    </form>`;
+    </form></div></div>`;
   document.querySelector<HTMLFormElement>("#setup-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement; const data = new FormData(form);
@@ -203,6 +204,7 @@ function renderSetup(): void {
 function renderLogin(info = ""): void {
   if (!appRoot) return;
   appRoot.innerHTML = `
+    <div class="auth-screen"><div class="auth-content">
     <p class="eyebrow">MASUK KE BIZNI</p><h1>Selamat datang kembali.</h1>
     <p class="description">Masuk menggunakan akun lokal yang terdaftar di perangkat ini.</p>
     <form id="login-form" class="panel">
@@ -210,7 +212,7 @@ function renderLogin(info = ""): void {
       <label>Kata sandi<input name="password" type="password" required maxlength="256" autocomplete="current-password" /></label>
       <p id="form-message" class="message ${info ? "success" : ""}" role="status">${escapeHtml(info)}</p><button type="submit">Masuk</button>
       <button id="recover-account" type="button" class="secondary">Lupa kata sandi?</button>
-    </form>`;
+    </form></div></div>`;
   document.querySelector<HTMLButtonElement>("#recover-account")?.addEventListener("click", () => renderRecovery());
   document.querySelector<HTMLFormElement>("#login-form")?.addEventListener("submit", async (event) => {
     event.preventDefault(); const form = event.currentTarget as HTMLFormElement; const data = new FormData(form);
@@ -229,6 +231,7 @@ function renderLogin(info = ""): void {
 function renderRecovery(): void {
   if (!appRoot) return;
   appRoot.innerHTML = `
+    <div class="auth-screen"><div class="auth-content">
     <p class="eyebrow">PEMULIHAN AKUN OFFLINE</p><h1>Atur ulang akses Bizni.</h1>
     <p class="description">Siapkan file pemulihan darurat yang dibuat saat setup, PIN pemulihan 6 digit, kata sandi baru, dan PIN baru. File pemulihan akan dipilih melalui jendela file Windows.</p>
     <form id="recovery-form" class="panel">
@@ -239,7 +242,7 @@ function renderRecovery(): void {
       <p id="form-message" class="message" role="alert"></p>
       <button type="submit">Verifikasi dan pulihkan akun</button>
       <button id="back-login" type="button" class="secondary">Kembali ke login</button>
-    </form>`;
+    </form></div></div>`;
   document.querySelector<HTMLButtonElement>("#back-login")?.addEventListener("click", () => renderLogin());
   document.querySelector<HTMLFormElement>("#recovery-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -893,14 +896,23 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         <div class="section-heading"><div><p class="eyebrow">TRANSAKSI BARU</p><h2>Keranjang</h2><p class="muted">Sesi kas dibuka · modal ${moneyFormat(cashSession.openingCash)}</p></div><div class="row-actions"><button id="pos-close-cash" class="secondary small" type="button">Tutup kas</button><button id="pos-clear" class="secondary small" type="button">Kosongkan</button></div></div>
         <div id="pos-cart" class="pos-cart"><p class="muted">Belum ada barang.</p></div>
         <div class="pos-total"><span>Subtotal</span><strong id="pos-subtotal">Rp0</strong></div>
-        <div class="pos-total grand"><span>Total sementara</span><strong id="pos-total">Rp0</strong></div>
-        <label>Metode pembayaran<select id="pos-payment"></select></label>
-        <label>Uang diterima (Rp)<input id="pos-tendered" type="number" min="0" step="1" value="0" /></label>
-        <div class="pos-change"><span>Kembalian</span><strong id="pos-change">Rp0</strong></div>
-        <p class="keyboard-hints">F2 Cari barang · F8 Pembayaran · Enter Konfirmasi · Esc Dashboard</p>
-        <label>Catatan (opsional)<input id="pos-note" maxlength="500" placeholder="Catatan transaksi" /></label>
+        <div class="pos-total grand"><span>Total belanja</span><strong id="pos-total">Rp0</strong></div>
+        <p class="keyboard-hints">F2 Cari barang · F8 Pembayaran · Esc Dashboard</p>
         <p id="pos-message" class="message" role="alert"></p>
-        <button id="pos-checkout" class="pos-submit" type="button" disabled>Selesaikan transaksi</button>
+        <button id="pos-open-payment" class="pos-submit" type="button" disabled>F8 · Pembayaran</button>
+        <div id="pos-payment-modal" class="pos-payment-overlay" hidden>
+          <section class="pos-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="pos-payment-title">
+            <div class="section-heading"><div><p class="eyebrow">PEMBAYARAN</p><h2 id="pos-payment-title">Selesaikan pembayaran</h2></div>
+              <button id="pos-payment-close" class="secondary small" type="button">Tutup</button></div>
+            <div class="payment-total"><span>Total belanja</span><strong id="pos-payment-total">Rp0</strong></div>
+            <label>Metode pembayaran<select id="pos-payment"></select></label>
+            <label>Jumlah dibayarkan (Rp)<input id="pos-tendered" type="number" min="0" step="1" value="0" /></label>
+            <div class="pos-change"><span>Kembalian</span><strong id="pos-change">Rp0</strong></div>
+            <label>Catatan (opsional)<input id="pos-note" maxlength="500" placeholder="Catatan transaksi" /></label>
+            <p id="pos-payment-message" class="message" role="alert"></p>
+            <button id="pos-checkout" class="pos-submit" type="button" disabled>Selesaikan Transaksi & Cetak Nota</button>
+          </section>
+        </div>
       </aside>
     </div>`;
   document.querySelector<HTMLButtonElement>("#pos-back")?.addEventListener("click", () => void renderHome(session));
@@ -913,6 +925,9 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   const paymentSelect = document.querySelector<HTMLSelectElement>("#pos-payment");
   const tenderedInput = document.querySelector<HTMLInputElement>("#pos-tendered");
   const checkoutButton = document.querySelector<HTMLButtonElement>("#pos-checkout");
+  const openPaymentButton = document.querySelector<HTMLButtonElement>("#pos-open-payment");
+  const paymentModal = document.getElementById("pos-payment-modal");
+  const paymentMessage = document.getElementById("pos-payment-message");
   const message = document.getElementById("pos-message");
   let quoteTotal = 0;
   let quoteSubtotal = 0;
@@ -935,6 +950,8 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     const totalEl = document.getElementById("pos-total");
     if (subtotalEl) subtotalEl.textContent = moneyFormat(quoteSubtotal);
     if (totalEl) totalEl.textContent = moneyFormat(quoteTotal);
+    const paymentTotalEl = document.getElementById("pos-payment-total");
+    if (paymentTotalEl) paymentTotalEl.textContent = moneyFormat(quoteTotal);
     const method = selectedMethod();
     if (tenderedInput) {
       tenderedInput.disabled = method?.type !== "cash";
@@ -945,6 +962,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     const tendered = Number(tenderedInput?.value ?? 0);
     if (changeEl) changeEl.textContent = moneyFormat(Math.max(0, tendered - quoteTotal));
     if (checkoutButton) checkoutButton.disabled = cart.size === 0 || paymentMethods.length === 0;
+    if (openPaymentButton) openPaymentButton.disabled = cart.size === 0 || paymentMethods.length === 0;
   };
   const renderCart = () => {
     if (!cartElement) return;
@@ -1032,6 +1050,17 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     }
   });
   paymentSelect?.addEventListener("change", renderTotals);
+  const closePayment = () => { if (paymentModal) paymentModal.hidden = true; };
+  openPaymentButton?.addEventListener("click", () => {
+    if (!cart.size || !paymentModal) return;
+    if (paymentMessage) { paymentMessage.textContent = ""; paymentMessage.className = "message"; }
+    paymentModal.hidden = false;
+    renderTotals();
+    if (selectedMethod()?.type === "cash") { tenderedInput?.focus(); tenderedInput?.select(); }
+    else paymentSelect?.focus();
+  });
+  document.querySelector<HTMLButtonElement>("#pos-payment-close")?.addEventListener("click", closePayment);
+  paymentModal?.addEventListener("click", event => { if (event.target === paymentModal) closePayment(); });
   tenderedInput?.addEventListener("input", () => {
     const changeEl = document.getElementById("pos-change");
     if (changeEl) changeEl.textContent = moneyFormat(Math.max(0, Number(tenderedInput?.value ?? 0) - quoteTotal));
@@ -1042,11 +1071,13 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (!method || cart.size === 0) return;
     const tendered = method.type === "cash" ? Number(tenderedInput?.value ?? 0) : quoteTotal;
     if (!Number.isSafeInteger(tendered) || tendered < quoteTotal) {
-      if (message) { message.className = "message error"; message.textContent = "Uang diterima belum mencukupi total transaksi."; }
+      const targetMessage = paymentMessage ?? message;
+      if (targetMessage) { targetMessage.className = "message error"; targetMessage.textContent = "Jumlah pembayaran belum mencukupi total transaksi."; }
       tenderedInput?.focus(); tenderedInput?.select(); return;
     }
     if (checkoutButton) { checkoutButton.disabled = true; checkoutButton.textContent = "Menyimpan transaksi…"; }
     if (message) { message.className = "message"; message.textContent = ""; }
+    if (paymentMessage) { paymentMessage.className = "message"; paymentMessage.textContent = ""; }
     const receiptLines = [...cart.values()].map(line => ({
       name: line.item.productName + (line.item.variantName ? " · " + line.item.variantName : ""),
       sku: line.item.sku, quantity: line.quantityMilli, price: line.item.branchPrice ?? line.item.sellPrice,
@@ -1085,8 +1116,9 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       if (await print()) void renderPos(session);
       else document.querySelector<HTMLButtonElement>("#receipt-return")?.focus();
     } catch(error) {
-      if (message) { message.className = "message error"; message.textContent = error instanceof Error ? error.message : "Transaksi gagal disimpan."; }
-      if (checkoutButton) { checkoutButton.disabled = false; checkoutButton.textContent = "Selesaikan transaksi"; }
+      if (paymentMessage) { paymentMessage.className = "message error"; paymentMessage.textContent = error instanceof Error ? error.message : "Transaksi gagal disimpan."; }
+      else if (message) { message.className = "message error"; message.textContent = error instanceof Error ? error.message : "Transaksi gagal disimpan."; }
+      if (checkoutButton) { checkoutButton.disabled = false; checkoutButton.textContent = "Selesaikan Transaksi & Cetak Nota"; }
     }
   };
   checkoutButton?.addEventListener("click", () => void completeCheckout());
@@ -1107,12 +1139,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (event.key === "F8") {
       event.preventDefault();
       if (!cart.size) { if (message) message.textContent = "Tambahkan barang terlebih dahulu."; return; }
-      if (selectedMethod()?.type !== "cash") {
-        const cashMethod = paymentMethods.find(method => method.type === "cash");
-        if (cashMethod && paymentSelect) { paymentSelect.value = cashMethod.id; renderTotals(); }
-      }
-      if (selectedMethod()?.type === "cash") { tenderedInput?.focus(); tenderedInput?.select(); }
-      else paymentSelect?.focus();
+      openPaymentButton?.click();
       return;
     }
     if (!typing && event.ctrlKey && event.key === "Backspace") {
