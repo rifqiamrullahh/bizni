@@ -18,10 +18,10 @@ This register tracks parity by business workflow, not just by the presence of da
 | Dashboard | dashboard | Basic sales/product/low-stock summary | Add complete date/branch filters, cash, receivables, profit and trends |
 | POS checkout | pos / sales | Local SQLite checkout and receipt printing exist | Customer/member selection, discounts, split payments, credit, held carts, tax/shipping controls, receipt accuracy and end-to-end testing |
 | Product catalogue | products | Local product/variant CRUD exists | Category/brand/unit management screens, full filters, bulk actions |
-| Product Excel import/export | products/excel.ts | Import UI and local importer in progress: XLSX/CSV, SID Retail header recognition, barcode/SKU checks, preview and safe skip of existing items | Finish CI/tests, manual column mapping for unfamiliar exports, legacy XLS support decision, import rollback/recovery and product export |
+| Product Excel import/export | products/excel.ts | XLSX/CSV import with SID Retail aliases, manual column mapping, preview, duplicate checks and atomic rollback; XLSX export by variant | Verify latest CI; legacy XLS binary remains unsupported; add whole-workflow integration coverage and import history/recovery UI |
 | Barcode | barcode | Product barcode field exists | Camera/scanner workflow, barcode generation and label printing |
-| Inventory adjustment | inventory | Local adjustment service and UI action exist | Replace prompt-based flow with validated form; test permissions and stock reconciliation |
-| Stock opname | inventory/opname | Not implemented locally | Draft/count/review/commit workflow with snapshot and ledger rebasing |
+| Inventory adjustment | inventory | Local adjustment service and validated form action exist | Add end-to-end permission, concurrency and reconciliation tests |
+| Stock opname | inventory/opname | Initial local draft/count/save/finalize workflow added with snapshot, stale-stock guard and append-only ledger adjustments; CI pending | Add draft-session list/resume/cancel, review/difference report, multi-warehouse selection and integration tests |
 | Stock transfer | inventory/transfers | Not implemented locally | Send/partial receive/complete/cancel workflow and ledger |
 | Customers and members | customers | Local tables exist; no management screen/service | Customer CRUD/search/detail, member tiers, customer picker at POS, history |
 | Loyalty | customers / loyalty schema | Automatic point accrual/reversal logic exists | Rules UI, point history, redemption and customer balance screens |
