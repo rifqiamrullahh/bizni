@@ -21,6 +21,7 @@ import { previewProductImport, type ProductImportMapping, type ProductImportReco
 import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
 import { getLocalCashSession, openLocalCashSession, closeLocalCashSession, recordLocalCashMovement } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
+import { createLocalStocktake, getLocalStocktake, saveLocalStocktakeCounts, finalizeLocalStocktake } from "../../../../packages/database/src/stocktake";
 import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier, returnLocalPurchase } from "../../../../packages/database/src/purchasing";
 import { listLocalCustomers, listLocalPosCustomers, saveLocalCustomer, type LocalCustomerInput } from "../../../../packages/database/src/customers";
 import { listLocalSales, getLocalSaleDetail, processLocalSaleReturn } from "../../../../packages/database/src/sales";
@@ -675,6 +676,44 @@ function registerApplicationIpc(): void {
         deltaMilli: Number(value.deltaMilli), unitCost: Number(value.unitCost),
         reason: requiredText(value.reason, "Alasan", 3, 500),
         clientTxId: requiredText(value.clientTxId, "ID transaksi", 1, 64),
+      });
+    },
+    "inventory:stocktake-create": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk memulai stok opname.");
+      const value = raw === undefined ? {} : inputObject(raw);
+      return createLocalStocktake(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        note: value.note == null ? null : requiredText(value.note, "Catatan", 0, 500),
+      });
+    },
+    "inventory:stocktake-get": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka stok opname.");
+      const value = inputObject(raw);
+      return getLocalStocktake(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        stocktakeId: requiredText(value.stocktakeId, "ID opname", 1, 64),
+      });
+    },
+    "inventory:stocktake-save": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk menyimpan hasil opname.");
+      const value = inputObject(raw);
+      if (!Array.isArray(value.counts)) throw new Error("Daftar hitung fisik tidak valid.");
+      return saveLocalStocktakeCounts(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        stocktakeId: requiredText(value.stocktakeId, "ID opname", 1, 64),
+        counts: value.counts as Array<{ itemId: string; countedQuantityMilli: number }>,
+      });
+    },
+    "inventory:stocktake-finalize": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk menyelesaikan stok opname.");
+      const value = inputObject(raw);
+      return finalizeLocalStocktake(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        stocktakeId: requiredText(value.stocktakeId, "ID opname", 1, 64),
       });
     },
     "suppliers:list": async () => {
