@@ -554,7 +554,7 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
       <div class="section-heading"><div><p class="eyebrow">RIWAYAT</p><h2>Daftar pembelian</h2></div></div>
       <div id="purchase-list"><p class="muted">Memuat pembelian…</p></div>
     </section>`;
-  document.querySelector<HTMLButtonElement>("#back-dashboard")?.addEventListener("click", () => void renderHome(session));
+  document.querySelector<HTMLButtonElement>("#back-dashboard")?.addEventListener("click", () => void renderHome(session));\n  document.querySelector<HTMLButtonElement>("#open-stock-transfers")?.addEventListener("click", () => void renderStockTransfers(session));
   const supplierForm = document.querySelector<HTMLFormElement>("#supplier-form")!;
   const setSupplierForm = (supplier?: SupplierRow) => {
     supplierForm.hidden = !supplier && !supplierForm.hidden;
