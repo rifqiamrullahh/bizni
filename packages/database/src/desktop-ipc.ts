@@ -4,7 +4,7 @@ import type { LocalCashSessionSummary, CashSessionResult } from "./cash";
 import type { LocalInventoryRow, LocalInventoryMovement } from "./inventory";
 import type { LocalSupplierRow, LocalPurchaseRow, LocalPurchaseDetail } from "./purchasing";
 import type { LocalCustomerInput, LocalCustomerRow, LocalPosCustomer } from "./customers";
-import type { LocalSaleHistoryRow, LocalSaleDetail } from "./sales";
+import type { LocalSaleHistoryRow, LocalSaleDetail, LocalSaleReturnInput, LocalSaleReturnResult } from "./sales";
 
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
@@ -35,7 +35,7 @@ export interface DesktopCommandMap {
   "pos:list-customers": { input: { search?: string }; output: LocalPosCustomer[] };
   "sales:list": { input: { search?: string }; output: LocalSaleHistoryRow[] };
   "sales:get": { input: { saleId:string }; output: LocalSaleDetail | null };
-  "sales:print": { input:{saleId:string;paperWidth:58|80;printerName?:string|null}; output:{success:true} };
+  "sales:print": { input:{saleId:string;paperWidth:58|80;printerName?:string|null}; output:{success:true} };\n  "sales:return": { input:Omit<LocalSaleReturnInput,"tenantId"|"userId">; output:LocalSaleReturnResult };
   "customers:list": { input: { search?: string }; output: LocalCustomerRow[] };
   "customers:save": { input: { customer: LocalCustomerInput }; output: { id: string; created: boolean } };
   "products:list": { input: { search?: string; status?: "active" | "inactive" | "all" }; output: LocalProductListRow[] };
