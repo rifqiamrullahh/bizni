@@ -614,13 +614,17 @@ async function renderInventory(session: Extract<BizniSession, { authenticated: t
         list.innerHTML = '<div class="empty-state"><strong>Belum ada stok</strong><span>Tambahkan produk yang melacak stok untuk mulai mengelola persediaan.</span></div>';
       } else {
         list.innerHTML = rows.map(row => {
-          const low = row.trackStock && row.minStockMilli > 0 && row.quantityMilli <= row.minStockMilli;
+          const negative = row.trackStock && row.quantityMilli < 0;
+          const empty = row.trackStock && row.quantityMilli === 0;
+          const low = row.trackStock && !negative && !empty && row.minStockMilli > 0 && row.quantityMilli <= row.minStockMilli;
+          const stockClass = negative ? "stock-negative" : empty ? "stock-zero" : low ? "stock-low" : "stock-in";
+          const stockLabel = negative ? "Stok minus" : empty ? "Habis" : low ? "Stok menipis" : "Stok tersedia";
           return `<article class="product-row inventory-row">
             <div class="product-info"><strong>${escapeHtml(row.productName)}${row.variantName ? " · " + escapeHtml(row.variantName) : ""}</strong>
               <span>SKU: ${escapeHtml(row.sku)}${row.barcode ? " · Barcode: " + escapeHtml(row.barcode) : ""}</span>
               <small>${escapeHtml(row.unitName ?? "Satuan belum diatur")} · Modal ${moneyFormat(row.costPrice)}</small></div>
-            <div class="product-meta"><strong class="${low ? "stock-low" : ""}">${row.trackStock ? quantityFormat(row.quantityMilli) : "—"} ${escapeHtml(row.unitName ?? "")}</strong>
-              <span>${row.trackStock ? (low ? "Stok menipis" : "Stok tersedia") : "Tidak dilacak"}</span></div>
+            <div class="product-meta"><strong class="${stockClass}">${row.trackStock ? quantityFormat(row.quantityMilli) : "—"} ${escapeHtml(row.unitName ?? "")}</strong>
+              <span class="${stockClass}">${row.trackStock ? stockLabel : "Tidak dilacak"}</span></div>
             <div class="row-actions">${row.trackStock ? `<button class="secondary small" data-adjust="${row.variantId}" type="button">Sesuaikan stok</button>` : ""}</div>
           </article>`;
         }).join("");
@@ -1058,9 +1062,14 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         allowDecimal: item.allowDecimal,
       }, quantityMilli / 1000, selectedCustomer()?.isMember === true).price;
       const lineTotal = Math.round(unitPrice * quantityMilli / 1000);
+      const projectedStock = item.quantityMilli - quantityMilli;
+      const stockWarning = item.trackStock && projectedStock < 0
+        ? `<small class="stock-negative">Stok akan minus: ${quantityFormat(projectedStock)}</small>`
+        : item.trackStock && projectedStock === 0
+          ? '<small class="stock-zero">Stok akan habis</small>' : "";
       return `<article class="pos-cart-row">
         <div class="pos-cart-info"><strong>${escapeHtml(item.productName)}${item.variantName ? " · " + escapeHtml(item.variantName) : ""}</strong>
-          <span>${escapeHtml(item.sku)} · ${moneyFormat(unitPrice)}</span></div>
+          <span>${escapeHtml(item.sku)} · ${moneyFormat(unitPrice)}</span>${stockWarning}</div>
         <div class="pos-quantity"><button type="button" class="secondary small" data-minus="${item.variantId}">−</button>
           <input data-qty="${item.variantId}" type="number" min="0.001" step="${item.allowDecimal ? "0.001" : "1"}" value="${quantityFormat(quantityMilli)}" />
           <button type="button" class="secondary small" data-plus="${item.variantId}">+</button></div>
@@ -1092,10 +1101,15 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (!catalog.length) { itemsElement.innerHTML = '<div class="empty-state"><strong>Produk tidak ditemukan</strong><span>Coba kata kunci lain atau tambahkan produk melalui menu katalog.</span></div>'; return; }
     itemsElement.innerHTML = catalog.map(item => {
       const price = item.branchPrice ?? item.sellPrice;
-      const stock = item.trackStock ? "Stok " + quantityFormat(item.quantityMilli) : "Stok tidak dilacak";
+      const stockClass = !item.trackStock ? "" : item.quantityMilli < 0 ? "stock-negative"
+        : item.quantityMilli === 0 ? "stock-zero"
+          : item.minStockMilli > 0 && item.quantityMilli <= item.minStockMilli ? "stock-low" : "stock-in";
+      const stock = !item.trackStock ? "Stok tidak dilacak"
+        : item.quantityMilli < 0 ? "Stok minus: " + quantityFormat(item.quantityMilli)
+          : item.quantityMilli === 0 ? "Habis" : "Stok " + quantityFormat(item.quantityMilli);
       return `<button type="button" class="pos-product" data-add="${item.variantId}">
         <span class="pos-product-name">${escapeHtml(item.productName)}${item.variantName ? " · " + escapeHtml(item.variantName) : ""}</span>
-        <span class="pos-product-meta">${escapeHtml(item.sku)} · ${stock}</span>
+        <span class="pos-product-meta">${escapeHtml(item.sku)} · <strong class="${stockClass}">${stock}</strong></span>
         <strong>${moneyFormat(price)}</strong>
       </button>`;
     }).join("");
