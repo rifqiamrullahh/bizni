@@ -33,6 +33,18 @@ interface InventoryMovement {
   id: string; variantId: string; productName: string; sku: string; movementType: string;
   quantityMilli: number; balanceAfterMilli: number | null; note: string | null; createdAt: string;
 }
+interface WarehouseRow { id:string; code:string; name:string; isDefault:boolean; status:"active"|"inactive" }
+interface WarehouseInventoryRow { variantId:string; productName:string; variantName:string; sku:string; unitName:string|null; quantityMilli:number; trackStock:boolean }
+interface StockTransferItem { id:string; variantId:string; productName:string; variantName:string; sku:string; unitName:string|null; quantityMilli:number; receivedQuantityMilli:number }
+interface StockTransfer {
+  id:string; status:"draft"|"in_transit"|"completed"|"cancelled"; sourceWarehouseId:string; sourceWarehouseName:string;
+  destinationWarehouseId:string; destinationWarehouseName:string; note:string|null; createdAt:string;
+  dispatchedAt:string|null; completedAt:string|null; items:StockTransferItem[];
+}
+interface StockTransferSummary {
+  id:string; status:"draft"|"in_transit"|"completed"|"cancelled"; sourceWarehouseName:string;
+  destinationWarehouseName:string; createdAt:string; itemCount:number; receivedItems:number;
+}
 interface SupplierRow {
   id: string; name: string; contactName: string | null; phone: string | null;
   email: string | null; address: string | null; paymentTermDays: number; note: string | null;
@@ -118,7 +130,16 @@ declare global {
       exportProducts(): Promise<{ saved: boolean }>;
       importProducts(input: { records: ProductImportRecord[] }): Promise<{ imported: number; skipped: number; failed: Array<{ row: number; name: string; reason: string }> }>;
       listInventory(input: { search?: string }): Promise<InventoryRow[]>;
-      getInventoryMovements(): Promise<InventoryMovement[]>;
+      getInventoryMovements(): Promise<InventoryMovement[]>;\n      listWarehouses(): Promise<WarehouseRow[]>;
+      createWarehouse(input:{code:string;name:string}):Promise<{id:string;created:true}>;
+      getWarehouseInventory(input:{warehouseId:string;search?:string}):Promise<WarehouseInventoryRow[]>;
+      listStockTransfers():Promise<StockTransferSummary[]>;
+      createStockTransfer(input:{sourceWarehouseId:string;destinationWarehouseId:string;note?:string|null;items:Array<{variantId:string;quantityMilli:number}>}):Promise<StockTransfer>;
+      getStockTransfer(input:{transferId:string}):Promise<StockTransfer|null>;
+      dispatchStockTransfer(input:{transferId:string}):Promise<{dispatched:true;movements:number;duplicate:boolean}>;
+      receiveStockTransfer(input:{transferId:string;clientTxId:string;items:Array<{transferItemId:string;quantityMilli:number}>}):Promise<{received:true;completed:boolean;movements:number;duplicate:boolean}>;
+      cancelStockTransfer(input:{transferId:string}):Promise<{cancelled:true;duplicate:boolean}>;
+
       listStocktakes(): Promise<Array<{ id: string; status: "draft" | "completed" | "cancelled"; createdAt: string; itemCount: number; countedItems: number }>>;
       cancelStocktake(input: { stocktakeId: string }): Promise<{ cancelled: true; duplicate: boolean }>;
       createStocktake(input: { note?: string | null }): Promise<{ id: string; status: "draft" | "completed" | "cancelled"; warehouseId: string; createdAt: string; items: Array<{ id: string; variantId: string; productName: string; variantName: string; sku: string; unitName: string | null; expectedQuantityMilli: number; countedQuantityMilli: number | null }> }>;
@@ -706,6 +727,137 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
     } catch (error) { alert(error instanceof Error ? error.message : "Penerimaan barang gagal."); }
   }));
 }
+async function renderStockTransferDetail(session: Extract<BizniSession, { authenticated: true }>, transferId: string): Promise<void> {
+  if (!appRoot) return;
+  try {
+    const transfer = await window.bizni.getStockTransfer({transferId});
+    if (!transfer) throw new Error("Transfer stok tidak ditemukan.");
+    const statusLabel = transfer.status === "draft" ? "Draf" : transfer.status === "in_transit" ? "Dalam perjalanan" : transfer.status === "completed" ? "Selesai" : "Dibatalkan";
+    appRoot.innerHTML = `
+      <div class="page-heading"><div><p class="eyebrow">PERSEDIAAN</p><h1>Detail transfer stok</h1><p class="description">${escapeHtml(transfer.sourceWarehouseName)} → ${escapeHtml(transfer.destinationWarehouseName)} · ${statusLabel}</p></div>
+      <button id="transfer-detail-back" class="secondary" type="button">Kembali ke transfer</button></div>
+      <section class="panel"><p class="muted">${escapeHtml(transfer.note ?? "Tanpa catatan")} · Dibuat ${new Date(transfer.createdAt).toLocaleString("id-ID")}</p>
+      <div class="table-wrap"><table><thead><tr><th>Produk</th><th>SKU</th><th>Dikirim</th><th>Diterima</th><th>Sisa</th></tr></thead><tbody>${transfer.items.map(item=>`<tr><td>${escapeHtml(item.productName)} ${item.variantName ? "· "+escapeHtml(item.variantName):""}</td><td>${escapeHtml(item.sku)}</td><td>${quantityFormat(item.quantityMilli)}</td><td>${quantityFormat(item.receivedQuantityMilli)}</td><td>${quantityFormat(item.quantityMilli-item.receivedQuantityMilli)}</td></tr>`).join("")}</tbody></table></div>
+      <p id="transfer-detail-message" class="message" role="alert"></p><div class="form-actions" id="transfer-detail-actions"></div></section>`;
+    document.querySelector<HTMLButtonElement>("#transfer-detail-back")?.addEventListener("click",()=>void renderStockTransfers(session));
+    const actions=document.getElementById("transfer-detail-actions");
+    if(transfer.status==="draft"&&actions){
+      actions.innerHTML='<button id="transfer-dispatch" type="button">Kirim barang</button><button id="transfer-cancel" class="danger" type="button">Batalkan draf</button>';
+      document.querySelector<HTMLButtonElement>("#transfer-dispatch")?.addEventListener("click",async event=>{
+        const button=event.currentTarget as HTMLButtonElement;if(!confirm("Kirim seluruh barang dari gudang asal? Stok asal akan langsung berkurang."))return;
+        button.disabled=true;try{await window.bizni.dispatchStockTransfer({transferId});await renderStockTransferDetail(session,transferId);}
+        catch(error){alert(error instanceof Error?error.message:"Transfer gagal dikirim.");button.disabled=false;}
+      });
+      document.querySelector<HTMLButtonElement>("#transfer-cancel")?.addEventListener("click",async()=>{
+        if(!confirm("Batalkan draf transfer ini? Saldo stok tidak berubah."))return;
+        try{await window.bizni.cancelStockTransfer({transferId});await renderStockTransfers(session);}
+        catch(error){alert(error instanceof Error?error.message:"Transfer gagal dibatalkan.");}
+      });
+    } else if(transfer.status==="in_transit"&&actions){
+      actions.innerHTML='<button id="transfer-receive" type="button">Catat penerimaan</button>';
+      document.querySelector<HTMLButtonElement>("#transfer-receive")?.addEventListener("click",async event=>{
+        const button=event.currentTarget as HTMLButtonElement;button.disabled=true;
+        try{
+          const items:Array<{transferItemId:string;quantityMilli:number}>=[];
+          for(const item of transfer.items){
+            const outstanding=item.quantityMilli-item.receivedQuantityMilli;if(outstanding<=0)continue;
+            const raw=prompt(item.productName+" · "+item.sku+"\\nSisa belum diterima: "+quantityFormat(outstanding)+"\\nJumlah yang diterima:",quantityFormat(outstanding));
+            if(raw===null)return;
+            const qty=Number(raw.replace(",","."));
+            if(!Number.isFinite(qty)||qty<0||Math.round(qty*1000)>outstanding)throw new Error("Jumlah penerimaan tidak valid atau melebihi sisa.");
+            if(qty>0)items.push({transferItemId:item.id,quantityMilli:Math.round(qty*1000)});
+          }
+          if(!items.length)return;
+          const result=await window.bizni.receiveStockTransfer({transferId,clientTxId:crypto.randomUUID(),items});
+          if(result.completed)alert("Transfer selesai. Semua barang sudah diterima.");
+          else alert("Penerimaan parsial tersimpan. Sisa barang masih dalam perjalanan.");
+          await renderStockTransferDetail(session,transferId);
+        }catch(error){alert(error instanceof Error?error.message:"Penerimaan transfer gagal.");}
+        finally{button.disabled=false;}
+      });
+    }
+  } catch(error) {
+    alert(error instanceof Error?error.message:"Transfer tidak dapat dibuka.");
+    await renderStockTransfers(session);
+  }
+}
+
+async function renderStockTransfers(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
+  if(!appRoot)return;
+  appRoot.innerHTML=`
+    <div class="page-heading"><div><p class="eyebrow">PERSEDIAAN</p><h1>Transfer antar-gudang</h1><p class="description">Pindahkan stok antar-gudang dalam cabang yang sama. Pengiriman mengurangi stok asal; penerimaan menambah stok tujuan.</p></div><button id="transfer-back-stock" class="secondary" type="button">Kembali ke stok</button></div>
+    <section class="panel"><div class="section-heading"><div><h2>Gudang cabang</h2><p class="muted">Gudang utama dibuat saat setup. Tambahkan gudang lain jika diperlukan.</p></div></div>
+      <form id="warehouse-create-form" class="search-bar"><input name="code" required maxlength="16" placeholder="Kode gudang" /><input name="name" required minlength="2" maxlength="100" placeholder="Nama gudang baru" /><button type="submit">Tambah gudang</button></form><div id="warehouse-list" class="product-list">Memuat gudang…</div></section>
+    <section class="panel"><h2>Buat transfer</h2><form id="transfer-create-form">
+      <div class="form-grid"><label>Gudang asal<select name="source" required></select></label><label>Gudang tujuan<select name="destination" required></select></label>
+      <label>Barang<select name="variant" required></select></label><label>Jumlah dikirim<input name="quantity" type="number" min="0.001" step="0.001" required value="1" /></label>
+      <label>Catatan (opsional)<input name="note" maxlength="500" /></label></div>
+      <p id="transfer-stock-hint" class="muted"></p><div class="form-actions"><button id="transfer-add-item" class="secondary" type="button">Tambah barang ke daftar</button><button type="submit">Simpan draf transfer</button></div>
+      <div id="transfer-draft-items"></div><p id="transfer-create-message" class="message" role="alert"></p></form></section>
+    <section class="panel"><h2>Riwayat transfer</h2><div id="transfer-history">Memuat transfer…</div></section>`;
+  document.querySelector<HTMLButtonElement>("#transfer-back-stock")?.addEventListener("click",()=>void renderInventory(session));
+  const warehouseList=document.getElementById("warehouse-list");
+  const form=document.querySelector<HTMLFormElement>("#transfer-create-form");
+  const source=form?.elements.namedItem("source") as HTMLSelectElement|null;
+  const destination=form?.elements.namedItem("destination") as HTMLSelectElement|null;
+  const variantSelect=form?.elements.namedItem("variant") as HTMLSelectElement|null;
+  const qtyInput=form?.elements.namedItem("quantity") as HTMLInputElement|null;
+  const noteInput=form?.elements.namedItem("note") as HTMLInputElement|null;
+  const hint=document.getElementById("transfer-stock-hint");
+  const draftNode=document.getElementById("transfer-draft-items");
+  const message=document.getElementById("transfer-create-message");
+  let inventory:WarehouseInventoryRow[]=[];let draft:Array<{variantId:string;quantityMilli:number;label:string;sku:string}>=[];
+  const renderDraft=()=>{if(draftNode)draftNode.innerHTML=draft.length?'<div class="table-wrap"><table><thead><tr><th>Barang</th><th>Jumlah</th><th></th></tr></thead><tbody>'+draft.map((item,index)=>'<tr><td>'+escapeHtml(item.label)+' · '+escapeHtml(item.sku)+'</td><td>'+quantityFormat(item.quantityMilli)+'</td><td><button type="button" class="danger small" data-remove-transfer-item="'+index+'">Hapus</button></td></tr>').join("")+'</tbody></table></div>':'<p class="muted">Belum ada barang dalam draf.</p>';
+    draftNode?.querySelectorAll<HTMLButtonElement>("[data-remove-transfer-item]").forEach(button=>button.addEventListener("click",()=>{draft.splice(Number(button.dataset.removeTransferItem),1);renderDraft();}));};
+  const loadWarehouseStock=async()=>{
+    if(!source?.value)return;
+    try{
+      inventory=await window.bizni.getWarehouseInventory({warehouseId:source.value});
+      if(variantSelect)variantSelect.innerHTML=inventory.map(item=>'<option value="'+item.variantId+'">'+escapeHtml(item.productName+(item.variantName?" · "+item.variantName:""))+' · '+escapeHtml(item.sku)+' · stok '+quantityFormat(item.quantityMilli)+'</option>').join("");
+      const selected=inventory.find(item=>item.variantId===variantSelect?.value);
+      if(hint)hint.textContent=selected?"Stok tersedia di gudang asal: "+quantityFormat(selected.quantityMilli)+" "+(selected.unitName??""):"Tidak ada barang aktif yang melacak stok di gudang ini.";
+    }catch(error){if(hint)hint.textContent=error instanceof Error?error.message:"Stok gudang gagal dimuat.";}
+  };
+  try{
+    const [warehouses,transfers]=await Promise.all([window.bizni.listWarehouses(),window.bizni.listStockTransfers()]);
+    if(!warehouses.length)throw new Error("Belum ada gudang aktif di cabang ini.");
+    if(warehouseList)warehouseList.innerHTML=warehouses.map(w=>'<article class="product-row"><div class="product-info"><strong>'+escapeHtml(w.name)+(w.isDefault?' · Gudang utama':'')+'</strong><span>'+escapeHtml(w.code)+' · '+(w.status==="active"?"Aktif":"Nonaktif")+'</span></div></article>').join("");
+    const options=warehouses.filter(w=>w.status==="active").map(w=>'<option value="'+w.id+'">'+escapeHtml(w.name)+(w.isDefault?' (utama)':'')+'</option>').join("");
+    if(source)source.innerHTML=options;if(destination)destination.innerHTML=options;
+    if(source&&destination&&source.value===destination.value&&warehouses.length>1)destination.selectedIndex=1;
+    source?.addEventListener("change",()=>void loadWarehouseStock());
+    variantSelect?.addEventListener("change",()=>{const selected=inventory.find(item=>item.variantId===variantSelect.value);if(hint)hint.textContent=selected?"Stok tersedia di gudang asal: "+quantityFormat(selected.quantityMilli)+" "+(selected.unitName??""):"";});
+    await loadWarehouseStock();renderDraft();
+    document.querySelector<HTMLFormElement>("#warehouse-create-form")?.addEventListener("submit",async event=>{
+      event.preventDefault();const f=event.currentTarget as HTMLFormElement;const data=new FormData(f);
+      const button=f.querySelector<HTMLButtonElement>('button[type="submit"]');if(button)button.disabled=true;
+      try{await window.bizni.createWarehouse({code:String(data.get("code")??""),name:String(data.get("name")??"")});await renderStockTransfers(session);}
+      catch(error){alert(error instanceof Error?error.message:"Gudang gagal dibuat.");if(button)button.disabled=false;}
+    });
+    document.querySelector<HTMLButtonElement>("#transfer-add-item")?.addEventListener("click",()=>{
+      const item=inventory.find(row=>row.variantId===variantSelect?.value);if(!item||!qtyInput)return;
+      const qty=Number(qtyInput.value.replace(",","."));
+      if(!Number.isFinite(qty)||qty<=0||qty>1_000_000){if(message)message.textContent="Jumlah barang tidak valid.";return;}
+      const quantityMilli=Math.round(qty*1000);
+      const existing=draft.find(row=>row.variantId===item.variantId);
+      if(existing)existing.quantityMilli+=quantityMilli;else draft.push({variantId:item.variantId,quantityMilli,label:item.productName+(item.variantName?" · "+item.variantName:""),sku:item.sku});
+      if(message)message.textContent="";renderDraft();
+    });
+    form?.addEventListener("submit",async event=>{
+      event.preventDefault();if(!source?.value||!destination?.value||source.value===destination.value){if(message)message.textContent="Pilih dua gudang yang berbeda.";return;}
+      if(!draft.length){if(message)message.textContent="Tambahkan minimal satu barang.";return;}
+      const submit=form.querySelector<HTMLButtonElement>('button[type="submit"]');if(submit)submit.disabled=true;
+      try{
+        const transfer=await window.bizni.createStockTransfer({sourceWarehouseId:source.value,destinationWarehouseId:destination.value,note:noteInput?.value||null,items:draft.map(item=>({variantId:item.variantId,quantityMilli:item.quantityMilli}))});
+        await renderStockTransferDetail(session,transfer.id);
+      }catch(error){if(message)message.textContent=error instanceof Error?error.message:"Draf transfer gagal disimpan.";if(submit)submit.disabled=false;}
+    });
+    const history=document.getElementById("transfer-history");
+    if(history)history.innerHTML=transfers.length?'<div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Asal → Tujuan</th><th>Status</th><th>Item diterima</th><th></th></tr></thead><tbody>'+transfers.map(t=>'<tr><td>'+new Date(t.createdAt).toLocaleString("id-ID")+'</td><td>'+escapeHtml(t.sourceWarehouseName)+' → '+escapeHtml(t.destinationWarehouseName)+'</td><td>'+({draft:"Draf",in_transit:"Dalam perjalanan",completed:"Selesai",cancelled:"Dibatalkan"}[t.status])+'</td><td>'+t.receivedItems+'/'+t.itemCount+'</td><td><button type="button" class="secondary small" data-open-transfer="'+t.id+'">Buka</button></td></tr>').join("")+'</tbody></table></div>':'<p class="muted">Belum ada transfer.</p>';
+    history?.querySelectorAll<HTMLButtonElement>("[data-open-transfer]").forEach(button=>button.addEventListener("click",()=>void renderStockTransferDetail(session,button.dataset.openTransfer??"")));
+  }catch(error){if(warehouseList)warehouseList.textContent=error instanceof Error?error.message:"Gudang tidak dapat dimuat.";}
+}
+
 async function renderStocktake(session: Extract<BizniSession, { authenticated: true }>, stocktakeId: string, returnSearch = ""): Promise<void> {
   if (!appRoot) return;
   try {
@@ -773,7 +925,7 @@ async function renderInventory(session: Extract<BizniSession, { authenticated: t
   if (!appRoot) return;
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">PERSEDIAAN</p><h1>Stok barang</h1><p class="description">Pantau saldo stok dan catat penyesuaian masuk atau keluar. Semua perubahan tersimpan di buku pergerakan stok.</p></div>
-    <div class="heading-actions"><button id="start-stocktake" type="button">Mulai stok opname</button><button id="back-dashboard" class="secondary" type="button">Dashboard</button><button id="inventory-products" class="secondary" type="button">Kelola produk</button></div></div>
+    <div class="heading-actions"><button id="open-stock-transfers" class="secondary" type="button">Transfer antar-gudang</button><button id="start-stocktake" type="button">Mulai stok opname</button><button id="back-dashboard" class="secondary" type="button">Dashboard</button><button id="inventory-products" class="secondary" type="button">Kelola produk</button></div></div>
     <form id="inventory-search" class="search-bar"><input name="search" value="${escapeHtml(search)}" placeholder="Cari produk, SKU, atau barcode…" /><button type="submit">Cari</button></form>
     <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">SESI OPNAME</p><h2>Stok opname tersimpan</h2></div></div><div id="stocktake-sessions"><p class="muted">Memuat sesi opname…</p></div></section>\n    <div id="inventory-list" class="product-list"><p class="muted">Memuat stok…</p></div>
     <section class="panel recent-panel inventory-history"><div class="section-heading"><div><p class="eyebrow">BUKU STOK</p><h2>Pergerakan terbaru</h2></div></div><div id="inventory-movements"><p class="muted">Memuat riwayat…</p></div></section>`;
