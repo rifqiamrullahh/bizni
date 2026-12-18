@@ -30,12 +30,12 @@ This register tracks parity by business workflow, not just by the presence of da
 | Purchasing and suppliers | purchasing | Local supplier and purchase workflow exists | Verify complete UI, supplier balance and purchase detail |
 | Purchase return | purchasing | Local service/schema exists | Verify UI and ledger/credit behavior |
 | Receivables | sales / receivables | Offline branch-scoped receivable list/search/status filter, detail and payment history; partial/full collections; idempotent payment payload; cash receipts post to append-only cash ledger | Due-date editing, overdue aging, WhatsApp reminders, customer statements and receivable write-offs |
-| Cash management | POS / settings | Local open/close sessions, cash-in/out and expense entries; branch-scoped history for the latest 200 sessions includes cash sales, movements, expected/count cash and reconciliation difference; service and integration test added | Add desktop history/reconciliation screen, movement-level detail, export and cash reconciliation review workflow |
+| Cash management | POS / settings | Local open/close sessions, cash-in/out and expense entries; branch-scoped history screen for the latest 200 sessions; per-session movement detail (latest 500 records) with cashier, timestamp, type, reason and amount; service and integration tests cover totals, movement detail and branch isolation | Add cash-history export and formal cash reconciliation review workflow |
 | Team, users and roles | team | Owner-only local staff create/edit/disable, role create/edit, 27-permission matrix and branch assignments; password reset by owner | Add staff recovery workflow, owner-controlled account audit history and multi-device session revocation |
 | Reports | laporan | Offline branch-scoped date-range report for sales, returns, discounts, tax, payments, top products, receivables and cash movements; WIB date boundaries; report permission enforced | Stock valuation, purchasing analytics, margin/profit accounting, multi-branch comparison and XLSX/CSV export |
 | Business settings | settings | Branding/logo and printer settings exist | Business identity, branches, warehouses, payment methods, tax, invoice and receipt settings |
 | User profile | profile | Basic local user identity exists | Profile edit and password/PIN change screen |
-| Backup and restore | desktop requirement | Not implemented | Scheduled/manual backup, restore validation, pre-migration backup |
+| Backup and restore | desktop requirement | Manual local backup and restore controls; SQLite `VACUUM INTO` snapshot, integrity/foreign-key/schema-version validation, temporary restore file and rollback copy; access requires `settings.manage` | Add direct backup/restore failure-injection tests, packaged Windows runtime testing, backup checksum/metadata and optional scheduled backup |
 | Offline licensing | desktop requirement | Not implemented | Signed offline license, activation/import and recovery procedure |
 | LAN host/client | desktop requirement | Not implemented | Windows local host API, Android client, idempotent sync and conflict review |
 | Android app | desktop requirement | Not implemented | Capacitor shell, native SQLite, camera, file and printing integration |
@@ -57,7 +57,7 @@ The following must not become runtime dependencies for the offline product: Supa
 2. Staff users, roles and permission matrix.
 3. XLSX product import/export.
 4. Sales history, sale detail, returns/void and receipt reprint.
-5. Cash movements, expenses and cash-session history.
+5. Cash movements, expenses, cash-session history and per-session movement detail.
 6. Receivables and loyalty screens.
 
 ### P2 — inventory, reporting and settings
@@ -65,7 +65,7 @@ The following must not become runtime dependencies for the offline product: Supa
 2. Reports and exports.
 3. Full business settings, branches, warehouses and payment methods.
 4. Barcode scanning and label printing.
-5. Backup and restore.
+5. Backup and restore verification, recovery drills and backup metadata.
 
 ### P3 — device and release readiness
 1. Offline license lifecycle.
