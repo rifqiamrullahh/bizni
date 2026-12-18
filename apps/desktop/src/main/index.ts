@@ -153,7 +153,7 @@ async function chooseProductImportPreview() {
     try { await workbook.xlsx.readFile(filePath); }
     catch { throw new Error("File .xls ini bukan format Excel modern yang kompatibel. Buka di Excel/LibreOffice lalu simpan sebagai .xlsx atau CSV."); }
     const sheet = workbook.worksheets[0]; if (!sheet) throw new Error("File Excel tidak memiliki sheet.");
-    headers = sheet.getRow(1).values.slice(1).map(value => String(value ?? "").trim());
+    headers = Array.from({ length: sheet.columnCount }, (_, index) => sheet.getCell(1, index + 1).text.trim());
     for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
       const sourceRow = sheet.getRow(rowNumber); const record: Record<string, string | number | null> = {};
       headers.forEach((header, index) => { const cell = sourceRow.getCell(index + 1); const raw = cell.value;
@@ -165,7 +165,7 @@ async function chooseProductImportPreview() {
   return previewProductImport(headers, rows);
 }
 
-function registerApplicationIpc(): Promise<void> {
+function registerApplicationIpc(): void {
   const port: DesktopIpcMainPort = {
     handle(channel, listener) {
       ipcMain.handle(channel, (event, input) => listener({ sender: event.sender }, input));
