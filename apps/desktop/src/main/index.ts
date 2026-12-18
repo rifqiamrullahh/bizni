@@ -491,9 +491,11 @@ function registerApplicationIpc(): void {
           if (typeof record.name !== "string" || !record.name.trim() || !Number.isSafeInteger(record.sellPrice) || record.sellPrice < 0 || !Number.isSafeInteger(record.costPrice) || record.costPrice < 0) throw new Error("Data produk tidak valid.");
           if (Array.isArray(record.errors) && record.errors.length) { skipped += 1; continue; }
           const sku = (typeof record.sku === "string" ? record.sku.trim() : "") || ("IMP-" + randomUUID().slice(0, 12).toUpperCase());
+          const primaryBarcode = typeof record.barcode === "string" ? record.barcode.trim() : "";
+          const alternateBarcode = typeof record.alternateBarcode === "string" ? record.alternateBarcode.trim() : "";
           const existing = await db.query<{ id: string }>(
-            "SELECT p.id FROM products p JOIN product_variants pv ON pv.tenant_id = p.tenant_id AND pv.product_id = p.id LEFT JOIN product_barcodes pb ON pb.tenant_id = pv.tenant_id AND pb.variant_id = pv.id WHERE p.tenant_id = ? AND p.deleted_at IS NULL AND pv.deleted_at IS NULL AND (lower(pv.sku) = lower(?) OR (? <> '' AND pb.barcode = ?)) LIMIT 1;",
-            [session.tenantId, sku, record.barcode ?? "", record.barcode ?? ""]);
+            "SELECT p.id FROM products p JOIN product_variants pv ON pv.tenant_id = p.tenant_id AND pv.product_id = p.id LEFT JOIN product_barcodes pb ON pb.tenant_id = pv.tenant_id AND pb.variant_id = pv.id WHERE p.tenant_id = ? AND p.deleted_at IS NULL AND pv.deleted_at IS NULL AND (lower(pv.sku) = lower(?) OR (? <> '' AND pb.barcode = ?) OR (? <> '' AND pb.barcode = ?)) LIMIT 1;",
+            [session.tenantId, sku, primaryBarcode, primaryBarcode, alternateBarcode, alternateBarcode]);
           if (existing[0]) { skipped += 1; continue; }
           let categoryId: string | null = null;
           if (typeof record.category === "string" && record.category.trim()) {
@@ -513,7 +515,20 @@ function registerApplicationIpc(): void {
             name: record.name.trim().slice(0, 160), categoryId, unitId, trackStock: true, variants: [{ sku, name: typeof record.variantName === "string" ? record.variantName.slice(0, 120) : "",
               costPrice: record.costPrice, sellPrice: record.sellPrice, barcode: typeof record.barcode === "string" ? record.barcode.trim() || null : null,
               alternateBarcodes: typeof record.alternateBarcode === "string" && record.alternateBarcode.trim() ? [record.alternateBarcode.trim()] : [],
-              barcodeFormat: "CODE128", initialStockMilli: Number.isSafeInteger(record.stockMilli) && Number(record.stockMilli) > 0 ? Number(record.stockMilli) : null }],
+              barcodeFormat: (() => {
+                const code = primaryBarcode;
+                const validCheckDigit = (digits: string): boolean => {
+                  const values = [...digits].map(Number);
+                  const check = values.pop();
+                  if (check === undefined || values.some(value => !Number.isInteger(value))) return false;
+                  const sum = values.reduce((total, value, index) => total + value * ((values.length - index) % 2 === 0 ? 3 : 1), 0);
+                  return (10 - (sum % 10)) % 10 === check;
+                };
+                if (/^\d{13}$/.test(code) && validCheckDigit(code)) return "EAN13" as const;
+                if (/^\d{8}$/.test(code) && validCheckDigit(code)) return "EAN8" as const;
+                if (/^\d{12}$/.test(code) && validCheckDigit(code)) return "UPC" as const;
+                return "CODE128" as const;
+              })(), initialStockMilli: Number.isSafeInteger(record.stockMilli) && Number(record.stockMilli) > 0 ? Number(record.stockMilli) : null }],
           }});
           imported += 1;
         } catch (error) {
