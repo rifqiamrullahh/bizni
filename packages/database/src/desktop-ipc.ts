@@ -20,6 +20,8 @@ import type { Permission } from "../../domain/src/permissions";
 export interface DesktopCommandMap {
   "app:get-version": { input: undefined; output: { version: string; platform: string } };
   "database:get-status": { input: undefined; output: { ready: boolean; schemaVersion: number } };
+  "database:backup": { input: undefined; output: { saved: boolean; schemaVersion: number } };
+  "database:restore": { input: undefined; output: { restored: boolean; schemaVersion: number } };
   "setup:get-status": { input: undefined; output: { initialized: boolean } };
   "dashboard:get-summary": {
     input: undefined;
@@ -136,7 +138,7 @@ export function registerDesktopIpc(
   for (const channel of channels) {
     ipc.handle(channel, async (event, input) => {
       if (!isTrustedSender(event.sender)) throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
-      if ((channel === "app:get-version" || channel === "database:get-status" ||
+      if ((channel === "app:get-version" || channel === "database:get-status" || channel === "database:backup" || channel === "database:restore" ||
            channel === "setup:get-status" || channel === "dashboard:get-summary" ||
            channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" || channel === "cash:list-history" ||
            channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "team:roles-list" || channel === "team:staff-list" || channel === "team:branches-list" || channel === "suppliers:list" ||
