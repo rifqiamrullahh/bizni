@@ -488,6 +488,68 @@ function registerApplicationIpc(): void {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, product,
       });
     },
+    "products:export": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk mengekspor produk.");
+      const db = requireDatabase();
+      const products = await listLocalProducts(db, {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, status: "all",
+      });
+      if (!mainWindow) throw new Error("Jendela Bizni belum siap.");
+      const date = new Date().toISOString().slice(0, 10);
+      const picked = await dialog.showSaveDialog(mainWindow, {
+        title: "Ekspor katalog produk Bizni",
+        defaultPath: join(app.getPath("documents"), `Bizni-Produk-${date}.xlsx`),
+        buttonLabel: "Simpan Excel",
+        filters: [{ name: "Excel Workbook", extensions: ["xlsx"] }],
+      });
+      if (picked.canceled || !picked.filePath) return { saved: false };
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = "Bizni";
+      workbook.created = new Date();
+      const sheet = workbook.addWorksheet("Produk");
+      sheet.columns = [
+        { header: "Nama Produk", key: "productName", width: 30 },
+        { header: "Kategori", key: "category", width: 20 },
+        { header: "SKU", key: "sku", width: 20 },
+        { header: "Nama Varian", key: "variant", width: 22 },
+        { header: "Barcode", key: "barcode", width: 20 },
+        { header: "Harga Modal", key: "costPrice", width: 16 },
+        { header: "Harga Jual", key: "sellPrice", width: 16 },
+        { header: "Harga Member", key: "memberPrice", width: 16 },
+        { header: "Harga Grosir", key: "wholesalePrice", width: 16 },
+        { header: "Minimal Grosir", key: "wholesaleMinQty", width: 16 },
+        { header: "Stok", key: "stock", width: 14 },
+        { header: "Batas Stok Minimum", key: "minStock", width: 18 },
+        { header: "Status Produk", key: "productStatus", width: 16 },
+        { header: "Status Varian", key: "variantStatus", width: 16 },
+      ];
+      for (const product of products) {
+        for (const variant of product.variants) {
+          sheet.addRow({
+            productName: product.name,
+            category: product.categoryName ?? "",
+            sku: variant.sku,
+            variant: variant.name,
+            barcode: variant.barcode ?? "",
+            costPrice: variant.costPrice,
+            sellPrice: variant.sellPrice,
+            memberPrice: variant.memberPrice ?? "",
+            wholesalePrice: variant.wholesalePrice ?? "",
+            wholesaleMinQty: variant.wholesaleMinQtyMilli == null ? "" : variant.wholesaleMinQtyMilli / 1000,
+            stock: variant.stockMilli / 1000,
+            minStock: variant.minStockMilli / 1000,
+            productStatus: product.status,
+            variantStatus: variant.status,
+          });
+        }
+      }
+      sheet.views = [{ state: "frozen", ySplit: 1 }];
+      sheet.autoFilter = { from: "A1", to: "N1" };
+      sheet.getRow(1).font = { bold: true };
+      await workbook.xlsx.writeFile(picked.filePath);
+      return { saved: true };
+    },
     "products:import-preview": async () => {
       if (!localSession) throw new Error("Silakan login untuk mengimpor produk.");
       await assertLocalAuthorization(requireDatabase(), { userId: localSession.user.id, tenantId: localSession.tenantId, permission: "products.manage", branchId: localSession.branchId });
