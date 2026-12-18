@@ -31,6 +31,7 @@ describe("atomic local settlement workflows", () => {
     await exec("INSERT INTO product_variants(id,tenant_id,product_id,sku,sell_price,cost_price,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) RETURNING id;", ["v1","t1","p1","BR-1",10000,5000,ts,ts]);
     await exec("INSERT INTO customers(id,tenant_id,name,created_at,updated_at) VALUES(?,?,?,?,?) RETURNING id;", ["c1","t1","Pelanggan",ts,ts]);
     await exec("INSERT INTO payment_methods(id,tenant_id,type,name,created_at,updated_at) VALUES(?,?,?,?,?,?) RETURNING id;", ["pm1","t1","cash","Tunai",ts,ts]);
+    await exec("INSERT INTO payment_methods(id,tenant_id,type,name,created_at,updated_at) VALUES(?,?,?,?,?,?) RETURNING id;", ["pm2","t1","transfer","Transfer",ts,ts]);
     await exec(`INSERT INTO sales(
       id,tenant_id,client_tx_id,invoice_number,branch_id,warehouse_id,cashier_id,customer_id,
       status,payment_status,subtotal,taxable_amount,grand_total,paid_amount,due_amount,due_date,total_cost,created_at
@@ -217,7 +218,7 @@ describe("atomic local settlement workflows", () => {
   it("settles receivables idempotently and updates the sale due balance", async () => {
     const { ts } = await setup();
     const input = {
-      id:"rp1",tenantId:"t1",receivableId:"ar1",paymentMethodId:"pm1",
+      id:"rp1",tenantId:"t1",receivableId:"ar1",paymentMethodId:"pm2",
       clientTxId:"collect-tx1",amount:4000,paidAt:ts,createdBy:"u1",
     };
     expect(await collectLocalReceivable(database!,input)).toEqual({id:"rp1",duplicate:false});
