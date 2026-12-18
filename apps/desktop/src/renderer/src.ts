@@ -361,6 +361,44 @@ async function renderSaleDetail(session: Extract<BizniSession, { authenticated: 
     <h3>Barang</h3><div class="sales-list">${sale.items.map(item=>`<div class="sale-row"><div><strong>${escapeHtml(item.productName)} ${escapeHtml(item.variantName)}</strong><span>SKU: ${escapeHtml(item.sku)}</span><span>${item.quantityMilli/1000} × ${moneyFormat(item.unitPrice)}${item.returnedQuantityMilli?` · Diretur: ${item.returnedQuantityMilli/1000}`:""}</span></div><strong>${moneyFormat(item.lineTotal)}</strong></div>`).join("")}</div>
     <div class="row"><span>Subtotal</span><strong>${moneyFormat(sale.subtotal)}</strong></div><div class="row"><span>Diskon</span><strong>${moneyFormat(sale.itemDiscountTotal+sale.transactionDiscount)}</strong></div><div class="row"><span>Pajak</span><strong>${moneyFormat(sale.taxAmount)}</strong></div><div class="row"><span>Biaya tambahan</span><strong>${moneyFormat(sale.shippingFee)}</strong></div><div class="row"><strong>Total</strong><strong>${moneyFormat(sale.grandTotal)}</strong></div><div class="row"><span>Dibayar</span><strong>${moneyFormat(sale.paidAmount)}</strong></div><div class="row"><span>Sisa tagihan</span><strong>${moneyFormat(sale.dueAmount)}</strong></div>
     <h3>Pembayaran</h3>${sale.payments.map(p=>`<div class="row"><span>${escapeHtml(p.methodName)} · ${escapeHtml(p.type)}</span><strong>${moneyFormat(p.amount)}</strong></div>`).join("")||'<p class="muted">Belum ada pembayaran.</p>'}${sale.note?`<p>Catatan: ${escapeHtml(sale.note)}</p>`:""}`;
+    if(sale.status==="completed"||sale.status==="partially_returned"){
+      host.innerHTML += '<div class="form-actions"><button id="return-sale" type="button" class="secondary">Proses retur barang</button></div>';
+      document.querySelector<HTMLButtonElement>("#return-sale")?.addEventListener("click",async()=>{
+        const selected:Array<{saleItemId:string;quantityMilli:number}>=[];
+        let estimatedRefund=0;
+        for(const item of sale.items){
+          const remaining=item.quantityMilli-item.returnedQuantityMilli;
+          if(remaining<=0)continue;
+          const answer=window.prompt(item.productName+" · "+item.sku+"\\nTerjual: "+(item.quantityMilli/1000)+"\\nSudah diretur: "+(item.returnedQuantityMilli/1000)+"\\nSisa dapat diretur: "+(remaining/1000)+"\\nJumlah retur (0 untuk lewati):","0");
+          if(answer===null)return;
+          const quantity=Number(answer);
+          if(!Number.isFinite(quantity)||quantity<0||Math.round(quantity*1000)!==quantity*1000||quantity*1000>remaining){window.alert("Jumlah retur tidak valid.");return;}
+          const quantityMilli=Math.round(quantity*1000);
+          if(quantityMilli>0){selected.push({saleItemId:item.id,quantityMilli});estimatedRefund+=Math.floor(item.lineTotal*quantityMilli/item.quantityMilli);}
+        }
+        if(!selected.length){window.alert("Belum ada barang yang dipilih.");return;}
+        const reason=window.prompt("Alasan retur:");if(reason===null)return;
+        if(!reason.trim()){window.alert("Alasan retur wajib diisi.");return;}
+        const restock=window.confirm("Kembalikan barang ke stok? Pilih Batal jika barang tidak layak dijual kembali.");
+        let refundMethodId:string|null=null;
+        if(estimatedRefund>0){
+          const methods=await window.bizni.getPosPaymentMethods();
+          if(!methods.length){window.alert("Belum ada metode pembayaran aktif untuk pengembalian dana.");return;}
+          const options=methods.map((m,i)=>(i+1)+". "+m.name).join("\\n");
+          const choice=window.prompt("Estimasi pengembalian dana: "+moneyFormat(estimatedRefund)+"\\nPilih metode pengembalian:\\n"+options,"1");
+          if(choice===null)return;
+          const index=Number(choice)-1;
+          if(!Number.isInteger(index)||!methods[index]){window.alert("Metode pengembalian tidak valid.");return;}
+          refundMethodId=methods[index].id;
+        }
+        if(!window.confirm("Konfirmasi retur "+selected.length+" jenis barang? Proses ini tidak dapat dibatalkan."))return;
+        try{
+          const result=await window.bizni.returnSale({id:crypto.randomUUID(),saleId:sale.id,refundMethodId,reason:reason.trim(),restock,createdAt:new Date().toISOString(),items:selected});
+          window.alert("Retur berhasil dicatat. Nomor: "+result.returnNumber+" · Pengembalian: "+moneyFormat(result.refundAmount));
+          await renderSaleDetail(session,saleId,search);
+        }catch(error){window.alert(error instanceof Error?error.message:"Retur gagal diproses.");}
+      });
+    }
     host.innerHTML += '<div class="form-actions"><button id="reprint-sale" type="button">Cetak ulang nota</button></div>';
     document.querySelector<HTMLButtonElement>("#reprint-sale")?.addEventListener("click",async()=>{const settings=readPrintSettings();try{await window.bizni.printSale({saleId:sale.id,paperWidth:settings.paperWidth,printerName:settings.printerName||null});window.alert("Nota dikirim ke printer.");}catch(error){window.alert(error instanceof Error?error.message:"Gagal mencetak nota.");}});
   }catch(error){if(host)host.textContent=error instanceof Error?error.message:"Detail transaksi gagal dimuat.";}
