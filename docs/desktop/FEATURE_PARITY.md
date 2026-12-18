@@ -21,8 +21,8 @@ This register tracks parity by business workflow, not just by the presence of da
 | Product Excel import/export | products/excel.ts | XLSX/CSV import with SID Retail aliases, manual column mapping, preview, duplicate checks and atomic rollback; XLSX export by variant | Verify latest CI; legacy XLS binary remains unsupported; add whole-workflow integration coverage and import history/recovery UI |
 | Barcode | barcode | Product barcode field exists | Camera/scanner workflow, barcode generation and label printing |
 | Inventory adjustment | inventory | Local adjustment service and validated form action exist | Add end-to-end permission, concurrency and reconciliation tests |
-| Stock opname | inventory/opname | Initial local draft/count/save/finalize workflow added with snapshot, stale-stock guard and append-only ledger adjustments; CI pending | Add draft-session list/resume/cancel, review/difference report, multi-warehouse selection and integration tests |
-| Stock transfer | inventory/transfers | Not implemented locally | Send/partial receive/complete/cancel workflow and ledger |
+| Stock opname | inventory/opname | Local draft/count/save/finalize workflow with snapshot, stale-stock guard, saved-session resume/cancel and append-only ledger adjustments; CI verified | Add review/difference report and multi-warehouse stocktake selection |
+| Stock transfer | inventory/transfers | Local warehouse list/create, draft, dispatch, partial receipt, complete and draft-cancel workflow; receipt idempotency and append-only stock ledger implemented | Add full integration/concurrency tests and warehouse selection to stock opname |
 | Customers and members | customers | Local tables exist; no management screen/service | Customer CRUD/search/detail, member tiers, customer picker at POS, history |
 | Loyalty | customers / loyalty schema | Automatic point accrual/reversal logic exists | Rules UI, point history, redemption and customer balance screens |
 | Sales history and detail | sales | Not implemented locally | Filtered list, detail, payment history, return/void and receipt reprint |
