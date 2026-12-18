@@ -493,10 +493,25 @@ function registerApplicationIpc(): Promise<void> {
             "SELECT p.id FROM products p JOIN product_variants pv ON pv.tenant_id = p.tenant_id AND pv.product_id = p.id LEFT JOIN product_barcodes pb ON pb.tenant_id = pv.tenant_id AND pb.variant_id = pv.id WHERE p.tenant_id = ? AND p.deleted_at IS NULL AND pv.deleted_at IS NULL AND (lower(pv.sku) = lower(?) OR (? <> '' AND pb.barcode = ?)) LIMIT 1;",
             [session.tenantId, sku, record.barcode ?? "", record.barcode ?? ""]);
           if (existing[0]) { skipped += 1; continue; }
+          let categoryId: string | null = null;
+          if (typeof record.category === "string" && record.category.trim()) {
+            const categoryName = record.category.trim().slice(0, 80);
+            const found = await db.query<{ id: string }>("SELECT id FROM categories WHERE tenant_id = ? AND lower(name) = lower(?) AND deleted_at IS NULL LIMIT 1;", [session.tenantId, categoryName]);
+            categoryId = found[0]?.id ?? randomUUID();
+            if (!found[0]) await db.query("INSERT INTO categories (id, tenant_id, parent_id, name, created_at, updated_at) VALUES (?, ?, NULL, ?, ?, ?) RETURNING id;", [categoryId, session.tenantId, categoryName, new Date().toISOString(), new Date().toISOString()]);
+          }
+          let unitId: string | null = null;
+          if (typeof record.unit === "string" && record.unit.trim()) {
+            const unitName = record.unit.trim().slice(0, 30);
+            const found = await db.query<{ id: string }>("SELECT id FROM units WHERE tenant_id = ? AND lower(name) = lower(?) LIMIT 1;", [session.tenantId, unitName]);
+            unitId = found[0]?.id ?? randomUUID();
+            if (!found[0]) await db.query("INSERT INTO units (id, tenant_id, name, allow_decimal, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?) RETURNING id;", [unitId, session.tenantId, unitName, new Date().toISOString(), new Date().toISOString()]);
+          }
           await saveLocalProduct(db, { userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, product: {
-            name: record.name.trim().slice(0, 160), trackStock: true, variants: [{ sku, name: typeof record.variantName === "string" ? record.variantName.slice(0, 120) : "",
-              costPrice: record.costPrice, sellPrice: record.sellPrice, barcode: typeof record.barcode === "string" ? record.barcode.trim() || null : null, barcodeFormat: "CODE128",
-              initialStockMilli: Number.isSafeInteger(record.stockMilli) && Number(record.stockMilli) > 0 ? Number(record.stockMilli) : null }],
+            name: record.name.trim().slice(0, 160), categoryId, unitId, trackStock: true, variants: [{ sku, name: typeof record.variantName === "string" ? record.variantName.slice(0, 120) : "",
+              costPrice: record.costPrice, sellPrice: record.sellPrice, barcode: typeof record.barcode === "string" ? record.barcode.trim() || null : null,
+              alternateBarcodes: typeof record.alternateBarcode === "string" && record.alternateBarcode.trim() ? [record.alternateBarcode.trim()] : [],
+              barcodeFormat: "CODE128", initialStockMilli: Number.isSafeInteger(record.stockMilli) && Number(record.stockMilli) > 0 ? Number(record.stockMilli) : null }],
           }});
           imported += 1;
         } catch (error) {
