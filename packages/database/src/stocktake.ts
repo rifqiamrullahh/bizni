@@ -162,3 +162,55 @@ export async function finalizeLocalStocktake(
     return { completed: true, movements, duplicate: false };
   });
 }
+
+
+export interface LocalStocktakeSummary {
+  id: string;
+  status: "draft" | "completed" | "cancelled";
+  createdAt: string;
+  itemCount: number;
+  countedItems: number;
+}
+
+export async function listLocalStocktakes(
+  database: SqliteMigrationAdapter,
+  input: { userId: string; tenantId: string; branchId: string; limit?: number },
+): Promise<LocalStocktakeSummary[]> {
+  await assertLocalAuthorization(database, { userId: input.userId, tenantId: input.tenantId, permission: "inventory.view", branchId: input.branchId });
+  const limit = input.limit ?? 30;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error("Batas daftar opname tidak valid.");
+  const rows = await database.query<{
+    id: string; status: "draft" | "completed" | "cancelled"; created_at: string;
+    item_count: number; counted_items: number;
+  }>(
+    `SELECT s.id, s.status, s.created_at, COUNT(si.id) AS item_count,
+       SUM(CASE WHEN si.counted_quantity_milli IS NOT NULL THEN 1 ELSE 0 END) AS counted_items
+     FROM stocktakes s LEFT JOIN stocktake_items si
+       ON si.tenant_id = s.tenant_id AND si.stocktake_id = s.id
+     WHERE s.tenant_id = ? AND s.branch_id = ?
+     GROUP BY s.id ORDER BY s.created_at DESC LIMIT ?;`,
+    [input.tenantId, input.branchId, limit]);
+  return rows.map(row => ({
+    id: row.id, status: row.status, createdAt: row.created_at,
+    itemCount: Number(row.item_count), countedItems: Number(row.counted_items),
+  }));
+}
+
+export async function cancelLocalStocktake(
+  database: SqliteMigrationAdapter,
+  input: { userId: string; tenantId: string; branchId: string; stocktakeId: string },
+): Promise<{ cancelled: true; duplicate: boolean }> {
+  return database.transaction(async () => {
+    await assertLocalAuthorization(database, { userId: input.userId, tenantId: input.tenantId, permission: "inventory.manage", branchId: input.branchId });
+    const rows = await database.query<{ status: string }>(
+      "SELECT status FROM stocktakes WHERE tenant_id = ? AND branch_id = ? AND id = ? LIMIT 1;",
+      [input.tenantId, input.branchId, input.stocktakeId]);
+    if (!rows[0]) throw new Error("Sesi opname tidak ditemukan.");
+    if (rows[0].status === "cancelled") return { cancelled: true, duplicate: true };
+    if (rows[0].status !== "draft") throw new Error("Opname yang sudah selesai tidak dapat dibatalkan.");
+    await database.query(
+      "UPDATE stocktakes SET status = 'cancelled' WHERE tenant_id = ? AND branch_id = ? AND id = ? AND status = 'draft' RETURNING id;",
+      [input.tenantId, input.branchId, input.stocktakeId]);
+    return { cancelled: true, duplicate: false };
+  });
+}
