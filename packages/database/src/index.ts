@@ -20,3 +20,4 @@ export * from "./customers";
 
 export * from "./stocktake";
 export * from "./stock-transfer";
+export * from "./team";
