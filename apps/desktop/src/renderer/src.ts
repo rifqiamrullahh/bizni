@@ -22,6 +22,7 @@ interface PosCashSession { id: string; openingCash: number; openedAt: string }
 interface PosPaymentMethod { id: string; name: string; type: "cash" | "transfer" | "qris" | "ewallet" | "card" }
 interface PosCustomer { id: string; name: string; whatsapp: string | null; isMember: boolean }
 interface PosCheckoutResult { saleId: string; invoiceNumber: string; grandTotal: number; paidAmount: number; changeAmount: number; duplicate: boolean }
+interface SaleDetail extends SaleHistoryRow { branchName:string; note:string|null; subtotal:number; itemDiscountTotal:number; transactionDiscount:number; taxAmount:number; shippingFee:number; payments:Array<{id:string;methodName:string;type:string;amount:number;reference:string|null;createdAt:string}>; items:Array<{id:string;productName:string;variantName:string;sku:string;quantityMilli:number;unitPrice:number;discountAmount:number;lineTotal:number;returnedQuantityMilli:number}> }
 interface SaleHistoryRow { id:string; invoiceNumber:string; createdAt:string; customerName:string|null; cashierName:string; status:"completed"|"voided"|"partially_returned"|"returned"; paymentStatus:"paid"|"partial"|"unpaid"; grandTotal:number; paidAmount:number; dueAmount:number; itemCount:number }
 interface InventoryRow {
   variantId: string; productId: string; productName: string; variantName: string; sku: string;
@@ -89,6 +90,7 @@ declare global {
       getPosPaymentMethods(): Promise<PosPaymentMethod[]>;
       listPosCustomers(input: { search?: string }): Promise<PosCustomer[]>;
       listSales(input: { search?: string }): Promise<SaleHistoryRow[]>;
+      getSale(input:{saleId:string}):Promise<SaleDetail|null>;
       getPosTaxConfig(): Promise<PosTaxConfig>;
       listPrinters(): Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
       printReceipt(input: { paperWidth: 58 | 80; printerName?: string | null }): Promise<{ success: true }>;
@@ -337,11 +339,27 @@ async function renderSales(session: Extract<BizniSession, { authenticated: true 
         <span>${escapeHtml(new Date(sale.createdAt).toLocaleString("id-ID"))} · ${escapeHtml(sale.customerName || "Pelanggan umum")}</span>
         <span>${escapeHtml(status[sale.status])} · ${sale.itemCount} item · Kasir: ${escapeHtml(sale.cashierName)}</span>
         ${sale.dueAmount > 0 ? `<span class="stock-negative">Sisa tagihan: ${moneyFormat(sale.dueAmount)}</span>` : ""}
-      </div><strong>${moneyFormat(sale.grandTotal)}</strong></article>`).join("")}</div>`
+      </div><div class="sale-actions"><strong>${moneyFormat(sale.grandTotal)}</strong><button type="button" class="secondary small" data-sale-detail="${escapeHtml(sale.id)}">Detail</button></div></article>`).join("")}</div>`
       : '<p class="muted">Transaksi tidak ditemukan.</p>';
   } catch (error) {
     if (target) target.textContent = error instanceof Error ? error.message : "Riwayat penjualan gagal dimuat.";
   }
+
+  target?.querySelectorAll<HTMLButtonElement>("[data-sale-detail]").forEach(button=>button.addEventListener("click",()=>void renderSaleDetail(session,button.dataset.saleDetail||"",search)));}
+async function renderSaleDetail(session: Extract<BizniSession, { authenticated: true }>, saleId:string, search:string):Promise<void>{
+  if(!appRoot)return;
+  appRoot.innerHTML='<div class="page-heading"><div><p class="eyebrow">PENJUALAN</p><h1>Detail transaksi</h1></div><div class="heading-actions"><button id="detail-back" class="secondary">Kembali</button></div></div><section id="sale-detail" class="panel"><p class="muted">Memuat detail…</p></section>';
+  document.querySelector<HTMLButtonElement>("#detail-back")?.addEventListener("click",()=>void renderSales(session,search));
+  const host=document.getElementById("sale-detail");
+  try{
+    const sale=await window.bizni.getSale({saleId});if(!host)return;if(!sale){host.textContent="Transaksi tidak ditemukan.";return;}
+    const status:Record<SaleHistoryRow["status"],string>={completed:"Selesai",voided:"Dibatalkan",partially_returned:"Retur sebagian",returned:"Diretur"};
+    host.innerHTML=`<div class="section-heading"><div><h2>${escapeHtml(sale.invoiceNumber)}</h2><p class="muted">${escapeHtml(new Date(sale.createdAt).toLocaleString("id-ID"))} · ${escapeHtml(sale.branchName)}</p></div><strong>${escapeHtml(status[sale.status])}</strong></div>
+    <div class="form-grid"><p>Pelanggan: <strong>${escapeHtml(sale.customerName||"Pelanggan umum")}</strong></p><p>Kasir: <strong>${escapeHtml(sale.cashierName)}</strong></p></div>
+    <h3>Barang</h3><div class="sales-list">${sale.items.map(item=>`<div class="sale-row"><div><strong>${escapeHtml(item.productName)} ${escapeHtml(item.variantName)}</strong><span>SKU: ${escapeHtml(item.sku)}</span><span>${item.quantityMilli/1000} × ${moneyFormat(item.unitPrice)}${item.returnedQuantityMilli?` · Diretur: ${item.returnedQuantityMilli/1000}`:""}</span></div><strong>${moneyFormat(item.lineTotal)}</strong></div>`).join("")}</div>
+    <div class="row"><span>Subtotal</span><strong>${moneyFormat(sale.subtotal)}</strong></div><div class="row"><span>Diskon</span><strong>${moneyFormat(sale.itemDiscountTotal+sale.transactionDiscount)}</strong></div><div class="row"><span>Pajak</span><strong>${moneyFormat(sale.taxAmount)}</strong></div><div class="row"><span>Biaya tambahan</span><strong>${moneyFormat(sale.shippingFee)}</strong></div><div class="row"><strong>Total</strong><strong>${moneyFormat(sale.grandTotal)}</strong></div><div class="row"><span>Dibayar</span><strong>${moneyFormat(sale.paidAmount)}</strong></div><div class="row"><span>Sisa tagihan</span><strong>${moneyFormat(sale.dueAmount)}</strong></div>
+    <h3>Pembayaran</h3>${sale.payments.map(p=>`<div class="row"><span>${escapeHtml(p.methodName)} · ${escapeHtml(p.type)}</span><strong>${moneyFormat(p.amount)}</strong></div>`).join("")||'<p class="muted">Belum ada pembayaran.</p>'}${sale.note?`<p>Catatan: ${escapeHtml(sale.note)}</p>`:""}`;
+  }catch(error){if(host)host.textContent=error instanceof Error?error.message:"Detail transaksi gagal dimuat.";}
 }
 async function renderSettings(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
   if (!appRoot) return;
