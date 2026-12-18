@@ -467,3 +467,48 @@ export async function commitLocalSale(
     return { saleId: input.saleId, invoiceNumber, duplicate: false };
   });
 }
+
+
+export interface LocalSaleHistoryRow {
+  id: string;
+  invoiceNumber: string;
+  createdAt: string;
+  customerName: string | null;
+  cashierName: string;
+  status: "completed" | "voided" | "partially_returned" | "returned";
+  paymentStatus: "paid" | "partial" | "unpaid";
+  grandTotal: number;
+  paidAmount: number;
+  dueAmount: number;
+  itemCount: number;
+}
+
+export async function listLocalSales(
+  database: SqliteMigrationAdapter,
+  input: { userId: string; tenantId: string; branchId: string; search?: string },
+): Promise<LocalSaleHistoryRow[]> {
+  await assertLocalAuthorization(database, {
+    userId: input.userId,
+    tenantId: input.tenantId,
+    permission: "sales.view",
+    branchId: input.branchId,
+  });
+  const search = (input.search ?? "").trim().slice(0, 100);
+  const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
+  return database.query<LocalSaleHistoryRow>(
+    `SELECT s.id, s.invoice_number AS invoiceNumber, s.created_at AS createdAt,
+       c.name AS customerName, p.full_name AS cashierName, s.status,
+       s.payment_status AS paymentStatus, s.grand_total AS grandTotal,
+       s.paid_amount AS paidAmount, s.due_amount AS dueAmount,
+       (SELECT COUNT(*) FROM sale_items si WHERE si.tenant_id = s.tenant_id AND si.sale_id = s.id) AS itemCount
+     FROM sales s
+     LEFT JOIN customers c ON c.tenant_id = s.tenant_id AND c.id = s.customer_id
+     JOIN profiles p ON p.id = s.cashier_id
+     WHERE s.tenant_id = ? AND s.branch_id = ?
+       AND (? = '' OR s.invoice_number LIKE ? ESCAPE '\\'
+         OR c.name LIKE ? ESCAPE '\\')
+     ORDER BY s.created_at DESC, s.invoice_number DESC
+     LIMIT 200;`,
+    [input.tenantId, input.branchId, search, pattern, pattern],
+  );
+}
