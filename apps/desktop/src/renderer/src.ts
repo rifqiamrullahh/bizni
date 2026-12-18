@@ -119,6 +119,8 @@ declare global {
       importProducts(input: { records: ProductImportRecord[] }): Promise<{ imported: number; skipped: number; failed: Array<{ row: number; name: string; reason: string }> }>;
       listInventory(input: { search?: string }): Promise<InventoryRow[]>;
       getInventoryMovements(): Promise<InventoryMovement[]>;
+      listStocktakes(): Promise<Array<{ id: string; status: "draft" | "completed" | "cancelled"; createdAt: string; itemCount: number; countedItems: number }>>;
+      cancelStocktake(input: { stocktakeId: string }): Promise<{ cancelled: true; duplicate: boolean }>;
       createStocktake(input: { note?: string | null }): Promise<{ id: string; status: "draft" | "completed" | "cancelled"; warehouseId: string; createdAt: string; items: Array<{ id: string; variantId: string; productName: string; variantName: string; sku: string; unitName: string | null; expectedQuantityMilli: number; countedQuantityMilli: number | null }> }>;
       getStocktake(input: { stocktakeId: string }): Promise<{ id: string; status: "draft" | "completed" | "cancelled"; warehouseId: string; createdAt: string; items: Array<{ id: string; variantId: string; productName: string; variantName: string; sku: string; unitName: string | null; expectedQuantityMilli: number; countedQuantityMilli: number | null }> } | null>;
       saveStocktake(input: { stocktakeId: string; counts: Array<{ itemId: string; countedQuantityMilli: number }> }): Promise<{ saved: number }>;
