@@ -9,7 +9,9 @@
     "build": "electron-vite build",
     "package:win": "electron-vite build && electron-builder --win nsis --x64 --publish never"
   },
-  "dependencies": {},
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  },
   "devDependencies": {
     "electron-builder": "^26.15.0",
     "electron-vite": "^5.0.0",
