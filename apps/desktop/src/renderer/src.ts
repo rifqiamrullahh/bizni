@@ -848,7 +848,7 @@ async function renderStockTransfers(session: Extract<BizniSession, { authenticat
       if(!draft.length){if(message)message.textContent="Tambahkan minimal satu barang.";return;}
       const submit=form.querySelector<HTMLButtonElement>('button[type="submit"]');if(submit)submit.disabled=true;
       try{
-        const transfer=await window.bizni.createStockTransfer({sourceWarehouseId:source.value,destinationWarehouseId:destination.value,note:noteInput?.value||null,items:draft.map(item=>({variantId:item.variantId,quantityMilli:item.quantityMilli}))});
+        const transfer=await window.bizni.createStockTransfer({clientTxId:crypto.randomUUID(),sourceWarehouseId:source.value,destinationWarehouseId:destination.value,note:noteInput?.value||null,items:draft.map(item=>({variantId:item.variantId,quantityMilli:item.quantityMilli}))});
         await renderStockTransferDetail(session,transfer.id);
       }catch(error){if(message)message.textContent=error instanceof Error?error.message:"Draf transfer gagal disimpan.";if(submit)submit.disabled=false;}
     });
