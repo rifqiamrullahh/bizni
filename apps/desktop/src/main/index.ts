@@ -337,7 +337,31 @@ async function registerApplicationIpc(): Promise<void> {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, search,
       });
     },
-    "sales:get": async (raw) => {\n      const session=localSession;\n      if(!session) throw new Error("Silakan login untuk melihat detail penjualan.");\n      const value=inputObject(raw);\n      return getLocalSaleDetail(requireDatabase(),{userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,saleId:requiredText(value.saleId,"ID penjualan",1,64)});\n    },\n    "customers:list": async (raw) => {
+    "sales:get": async (raw) => {\n      const session=localSession;\n      if(!session) throw new Error("Silakan login untuk melihat detail penjualan.");\n      const value=inputObject(raw);\n      return getLocalSaleDetail(requireDatabase(),{userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,saleId:requiredText(value.saleId,"ID penjualan",1,64)});\n    },\n    "sales:print": async (raw) => {
+      const session=localSession;
+      if(!session) throw new Error("Silakan login untuk mencetak nota.");
+      const value=inputObject(raw);
+      const saleId=requiredText(value.saleId,"ID penjualan",1,64);
+      const paperWidth=value.paperWidth===58?58:value.paperWidth===80?80:null;
+      if(!paperWidth) throw new Error("Ukuran kertas harus 58 atau 80 mm.");
+      const printerName=typeof value.printerName==="string"?value.printerName:"";
+      const printers=mainWindow?await mainWindow.webContents.getPrintersAsync():[];
+      if(printerName&&!printers.some(p=>p.name===printerName)) throw new Error("Printer yang dipilih tidak ditemukan.");
+      const sale=await getLocalSaleDetail(requireDatabase(),{userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,saleId});
+      if(!sale) throw new Error("Transaksi tidak ditemukan pada cabang aktif.");
+      const esc=(v:unknown)=>String(v??"").replace(/[&<>"]/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]??c));
+      const money=(v:number)=>new Intl.NumberFormat("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}).format(v);
+      const items=sale.items.map(i=>"<p>"+esc(i.productName)+" "+esc(i.variantName)+"<br>"+(i.quantityMilli/1000)+" x "+money(i.unitPrice)+" <b>"+money(i.lineTotal)+"</b></p>").join("");
+      const pays=sale.payments.map(p=>"<p>"+esc(p.methodName)+" <span style='float:right'>"+money(p.amount)+"</span></p>").join("");
+      const html="<!doctype html><meta charset='utf-8'><style>@page{size:"+paperWidth+"mm auto;margin:3mm}body{font:12px Arial;width:"+(paperWidth-6)+"mm;margin:0}.center{text-align:center}.line{border-top:1px dashed;margin:7px 0}.row{display:flex;justify-content:space-between}</style><h3 class='center'>NOTA PENJUALAN</h3><p class='center'>"+esc(sale.branchName)+"</p><div class='line'></div><p>"+esc(sale.invoiceNumber)+"<br>"+esc(new Date(sale.createdAt).toLocaleString("id-ID"))+"<br>Kasir: "+esc(sale.cashierName)+"<br>Pelanggan: "+esc(sale.customerName||"Umum")+"</p><div class='line'></div>"+items+"<div class='line'></div><p>Subtotal: "+money(sale.subtotal)+"<br>Diskon: "+money(sale.itemDiscountTotal+sale.transactionDiscount)+"<br>Pajak: "+money(sale.taxAmount)+"<br>Biaya tambahan: "+money(sale.shippingFee)+"</p><h3>Total: "+money(sale.grandTotal)+"</h3><p>Dibayar: "+money(sale.paidAmount)+(sale.dueAmount>0?"<br>Sisa tagihan: "+money(sale.dueAmount):"")+"</p><div class='line'></div>"+pays+"<div class='line'></div><p class='center'>Terima kasih telah berbelanja</p>";
+      const printWindow=new BrowserWindow({show:false,width:480,height:800,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
+      try {
+        await printWindow.loadURL("data:text/html;charset=utf-8,"+encodeURIComponent(html));
+        await new Promise<void>((resolve,reject)=>printWindow.webContents.print({silent:true,printBackground:true,deviceName:printerName||undefined,pageSize:{width:paperWidth===58?58000:80000,height:2000000},margins:{marginType:"none"}},(ok,reason)=>ok?resolve():reject(new Error(reason||"Printer gagal mencetak nota."))));
+      } finally { printWindow.destroy(); }
+      return {success:true as const};
+    },
+    "customers:list": async (raw) => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk melihat pelanggan.");
       const value = inputObject(raw);
