@@ -69,7 +69,7 @@ function asQuantityMilli(input: Cell): number | null {
 export function previewProductImport(headers: string[], rows: RawRow[]): ProductImportPreview {
   const headerByKey = new Map(headers.map(header => [key(header), header]));
   const find = (field: keyof typeof aliases): string | undefined =>
-    aliases[field].map(alias => headerByKey.get(key(alias))).find((header): header is string => Boolean(header));
+    (aliases[field] ?? []).map(alias => headerByKey.get(key(alias))).find((header): header is string => Boolean(header));
   const mapped = Object.fromEntries(Object.keys(aliases).map(field => [field, find(field as keyof typeof aliases)])) as Record<keyof typeof aliases, string | undefined>;
   const sidRetail = Boolean(mapped.sku && mapped.barcode && mapped.name && headerByKey.has("HARGA_TOKO_1"));
   const records: ProductImportRecord[] = rows.map((row, index) => {
