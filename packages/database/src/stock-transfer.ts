@@ -266,12 +266,12 @@ export async function receiveLocalStockTransfer(
   const requestHash=createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
   return database.transaction(async()=>{
     await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"inventory.manage",branchId:input.branchId});
-    const duplicates=await database.query<{id:string;request_hash:string;transfer_id:string}>(
+    const duplicates=await database.query<{id:string;request_hash:string;transfer_id:string;status:string}>(
       "SELECT id,request_hash FROM stock_transfer_receipts WHERE tenant_id=? AND client_tx_id=? LIMIT 1;",
       [input.tenantId,input.clientTxId]);
     if(duplicates[0]){
       if(duplicates[0].request_hash!==requestHash||duplicates[0].transfer_id!==input.transferId)throw new Error("ID transaksi penerimaan sudah digunakan untuk data yang berbeda.");
-      return {received:true as const,completed:false,movements:0,duplicate:true};
+      return {received:true as const,completed:duplicates[0].status==="completed",movements:0,duplicate:true};
     }
     const heads=await database.query<{status:string;destination_warehouse_id:string}>(
       "SELECT status,destination_warehouse_id FROM stock_transfers WHERE tenant_id=? AND branch_id=? AND id=? LIMIT 1;",
