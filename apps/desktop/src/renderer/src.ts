@@ -1,4 +1,4 @@
-import { computeCart, type PricedVariant } from "../../../../packages/domain/src/pricing";
+import { computeCart, resolveUnitPrice, type PricedVariant } from "../../../../packages/domain/src/pricing";
 export {};
 
 interface BizniAppVersion { version: string; platform: string }
@@ -1051,7 +1051,12 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     const lines = [...cart.values()];
     if (!lines.length) cartElement.innerHTML = '<p class="muted">Belum ada barang.</p>';
     else cartElement.innerHTML = lines.map(({item,quantityMilli}) => {
-      const unitPrice = item.branchPrice ?? item.sellPrice;
+      const unitPrice = resolveUnitPrice({
+        variantId: item.variantId, sellPrice: item.sellPrice, branchPrice: item.branchPrice,
+        memberPrice: item.memberPrice, wholesalePrice: item.wholesalePrice,
+        wholesaleMinQty: item.wholesaleMinQtyMilli == null ? null : item.wholesaleMinQtyMilli / 1000,
+        allowDecimal: item.allowDecimal,
+      }, quantityMilli / 1000, selectedCustomer()?.isMember === true).price;
       const lineTotal = Math.round(unitPrice * quantityMilli / 1000);
       return `<article class="pos-cart-row">
         <div class="pos-cart-info"><strong>${escapeHtml(item.productName)}${item.variantName ? " · " + escapeHtml(item.variantName) : ""}</strong>
