@@ -486,7 +486,7 @@ async function renderTeam(session:Extract<BizniSession,{authenticated:true}>):Pr
  <label>Username<input name="username" required minlength="3" maxlength="60" autocomplete="off"/></label>
  <label>Kata sandi <span class="muted">(wajib untuk staf baru, kosongkan saat tidak diubah)</span><input name="password" type="password" minlength="8" maxlength="256" autocomplete="new-password"/></label>
  <label>Nomor telepon<input name="phone" maxlength="20"/></label>
- <label>Peran<select name="roleId" required>${roles.filter(role=>role.id!=="role-owner").map(role=>`<option value="${escapeHtml(role.id)}">${escapeHtml(role.name)}</option>`).join("")}</select></label>
+ <label>Peran<select name="roleId" required>${roles.filter(role=>!role.isSystem).map(role=>`<option value="${escapeHtml(role.id)}">${escapeHtml(role.name)}</option>`).join("")}</select></label>
  <label>Status<select name="status"><option value="active">Aktif</option><option value="disabled">Nonaktif</option></select></label>
  <fieldset class="team-branches"><legend>Akses cabang</legend><div class="checkbox-grid">${branches.filter(b=>b.status==="active").map(b=>`<label><input type="checkbox" name="branchIds" value="${escapeHtml(b.id)}"/> ${escapeHtml(b.name)}</label>`).join("")}</div><label><input type="checkbox" name="allBranches"/> Akses semua cabang (termasuk cabang baru)</label></fieldset>
  <p id="team-staff-message" class="message" role="status"></p><div class="form-actions"><button type="submit">Simpan staf</button><button id="cancel-staff" class="secondary" type="button">Batal</button></div></form>
