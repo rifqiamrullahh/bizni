@@ -454,7 +454,7 @@ export async function commitLocalSale(
 }
 
 
-export interface LocalSaleHistoryRow {
+export interface LocalSaleHistoryRow extends Record<string, unknown> {
   id: string;
   invoiceNumber: string;
   createdAt: string;
@@ -534,13 +534,13 @@ export async function getLocalSaleDetail(database:SqliteMigrationAdapter,input:{
 }
 
 
-export interface LocalSaleReturnInput {
+export interface LocalSaleReturnRequest {
   id:string; tenantId:string; userId:string; saleId:string; refundMethodId?:string|null;
   reason:string; restock:boolean; createdAt:string;
   items:Array<{saleItemId:string;quantityMilli:number}>;
 }
 export interface LocalSaleReturnResult { id:string; returnNumber:string; refundAmount:number; duplicate:boolean }
-export async function returnLocalSale(database:SqliteMigrationAdapter,input:LocalSaleReturnInput):Promise<LocalSaleReturnResult>{
+export async function processLocalSaleReturn(database:SqliteMigrationAdapter,input:LocalSaleReturnRequest):Promise<LocalSaleReturnResult>{
   const reason=input.reason.trim();
   if(!reason||reason.length>500)throw new Error("Alasan retur wajib diisi (maksimal 500 karakter).");
   if(!input.id||input.id.length>64)throw new Error("ID retur tidak valid.");
