@@ -20,6 +20,7 @@ import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, ch
 import { getLocalCashSession, openLocalCashSession, closeLocalCashSession } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
 import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier, returnLocalPurchase } from "../../../../packages/database/src/purchasing";
+import { listLocalCustomers, saveLocalCustomer, type LocalCustomerInput } from "../../../../packages/database/src/customers";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -301,6 +302,20 @@ async function registerApplicationIpc(): Promise<void> {
         lines, paymentMethodId, cashSessionId: requiredText(value.cashSessionId, "ID sesi kas", 1, 64),
         tendered: Number(value.tendered), note,
       });
+    },
+    "customers:list": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk melihat pelanggan.");
+      const value = inputObject(raw);
+      const search = value.search === undefined ? "" : requiredText(value.search, "Pencarian", 0, 100);
+      return listLocalCustomers(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, search });
+    },
+    "customers:save": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk menyimpan pelanggan.");
+      const value = inputObject(raw);
+      const customer = inputObject(value.customer) as unknown as LocalCustomerInput;
+      return saveLocalCustomer(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, customer });
     },
     "products:list": async (raw) => {
       const session = localSession;
