@@ -4,6 +4,7 @@ import type { LocalCashSessionSummary, CashSessionResult } from "./cash";
 import type { LocalInventoryRow, LocalInventoryMovement } from "./inventory";
 import type { LocalSupplierRow, LocalPurchaseRow, LocalPurchaseDetail } from "./purchasing";
 import type { LocalCustomerInput, LocalCustomerRow, LocalPosCustomer } from "./customers";
+import type { LocalSaleHistoryRow } from "./sales";
 
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
@@ -32,6 +33,7 @@ export interface DesktopCommandMap {
   "pos:print-receipt": { input: { paperWidth: 58 | 80; printerName?: string | null }; output: { success: true } };
   "pos:checkout": { input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null }; output: LocalPosCheckoutResult };
   "pos:list-customers": { input: { search?: string }; output: LocalPosCustomer[] };
+  "sales:list": { input: { search?: string }; output: LocalSaleHistoryRow[] };
   "customers:list": { input: { search?: string }; output: LocalCustomerRow[] };
   "customers:save": { input: { customer: LocalCustomerInput }; output: { id: string; created: boolean } };
   "products:list": { input: { search?: string; status?: "active" | "inactive" | "all" }; output: LocalProductListRow[] };
