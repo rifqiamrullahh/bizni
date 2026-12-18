@@ -248,7 +248,7 @@ async function registerApplicationIpc(): Promise<void> {
       const value = inputObject(raw);
       const search = value.search === undefined ? "" : requiredText(value.search, "Pencarian", 0, 100);
       return listLocalPosCustomers(requireDatabase(), {
-        userId: session.user.id, tenantId: session.tenantId, search,
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, search,
       });
     },
     "pos:get-tax-config": async () => {
