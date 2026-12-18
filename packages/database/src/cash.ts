@@ -242,6 +242,11 @@ export interface LocalCashSessionHistoryRow {
   countedCash: number | null;
   difference: number | null;
   note: string | null;
+  reviewId: string | null;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  reviewerName: string | null;
+  reviewNote: string | null;
 }
 
 export interface LocalCashMovementRow {
@@ -252,6 +257,35 @@ export interface LocalCashMovementRow {
   createdBy: string;
   createdByName: string;
   createdAt: string;
+}
+
+export interface CashReconciliationReviewResult { id: string; duplicate: boolean }
+
+export async function reviewLocalCashReconciliation(
+  database: SqliteMigrationAdapter,
+  input: { id: string; tenantId: string; userId: string; branchId: string; cashSessionId: string; reviewedAt: string; note: string },
+): Promise<CashReconciliationReviewResult> {
+  const note = input.note.trim();
+  if (note.length < 5 || note.length > 1000) throw new Error("Catatan pemeriksaan wajib diisi (5–1.000 karakter).");
+  return database.transaction(async () => {
+    const sessions = await database.query<{ id: string; closed_at: string | null }>(
+      "SELECT id, closed_at FROM cash_sessions WHERE tenant_id=? AND branch_id=? AND id=?;",
+      [input.tenantId, input.branchId, input.cashSessionId],
+    );
+    if (!sessions[0]) throw new Error("Sesi kas tidak ditemukan pada cabang aktif.");
+    await assertLocalAuthorization(database, { userId: input.userId, tenantId: input.tenantId, permission: "cash.manage", branchId: input.branchId });
+    if (!sessions[0].closed_at) throw new Error("Pemeriksaan hanya dapat dicatat setelah sesi kas ditutup.");
+    const existing = await database.query<{ id: string; reviewed_by: string; note: string }>(
+      "SELECT id, reviewed_by, note FROM cash_reconciliation_reviews WHERE tenant_id=? AND cash_session_id=?;",
+      [input.tenantId, input.cashSessionId],
+    );
+    if (existing[0]) {
+      if (existing[0].reviewed_by === input.userId && existing[0].note === note) return { id: existing[0].id, duplicate: true };
+      throw new Error("Sesi kas sudah memiliki catatan pemeriksaan final dan tidak dapat diubah.");
+    }
+    await database.query("INSERT INTO cash_reconciliation_reviews (id, tenant_id, cash_session_id, reviewed_by, reviewed_at, note) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;", [input.id, input.tenantId, input.cashSessionId, input.userId, input.reviewedAt, note]);
+    return { id: input.id, duplicate: false };
+  });
 }
 
 export async function listLocalCashSessionMovements(
@@ -309,6 +343,8 @@ export async function listLocalCashSessionHistory(
     opened_at: string; closed_at: string | null; opening_cash: number; cash_sales: number;
     cash_in: number; cash_out: number; expenses: number; expected_cash: number | null;
     counted_cash: number | null; note: string | null;
+    review_id: string | null; reviewed_at: string | null; reviewed_by: string | null;
+    reviewer_name: string | null; review_note: string | null;
   }>(
     `SELECT cs.id, cs.branch_id, b.name AS branch_name, cs.cashier_id,
        p.full_name AS cashier_name, cs.opened_at, cs.closed_at, cs.opening_cash,
@@ -321,10 +357,14 @@ export async function listLocalCashSessionHistory(
          WHERE cm.tenant_id=cs.tenant_id AND cm.cash_session_id=cs.id AND cm.type='cash_out'),0) AS cash_out,
        COALESCE((SELECT SUM(cm.amount) FROM cash_movements cm
          WHERE cm.tenant_id=cs.tenant_id AND cm.cash_session_id=cs.id AND cm.type='expense'),0) AS expenses,
-       cs.expected_cash, cs.counted_cash, cs.note
+       cs.expected_cash, cs.counted_cash, cs.note,
+       cr.id AS review_id, cr.reviewed_at, cr.reviewed_by,
+       rp.full_name AS reviewer_name, cr.note AS review_note
      FROM cash_sessions cs
      JOIN branches b ON b.tenant_id=cs.tenant_id AND b.id=cs.branch_id
      JOIN profiles p ON p.id=cs.cashier_id
+     LEFT JOIN cash_reconciliation_reviews cr ON cr.tenant_id=cs.tenant_id AND cr.cash_session_id=cs.id
+     LEFT JOIN profiles rp ON rp.id=cr.reviewed_by
      WHERE cs.tenant_id=? AND cs.branch_id=?
        AND (? IS NULL OR date(cs.opened_at) >= date(?))
        AND (? IS NULL OR date(cs.opened_at) <= date(?))
@@ -342,7 +382,8 @@ export async function listLocalCashSessionHistory(
       closedAt:row.closed_at, openingCash, cashSales, cashIn, cashOut, expenses,
       expectedCash:expected, countedCash:counted,
       difference:expected == null || counted == null ? null : counted-expected,
-      note:row.note,
+      note:row.note, reviewId:row.review_id, reviewedAt:row.reviewed_at,
+      reviewedBy:row.reviewed_by, reviewerName:row.reviewer_name, reviewNote:row.review_note,
     };
   });
 }
