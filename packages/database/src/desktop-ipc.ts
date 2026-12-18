@@ -74,7 +74,12 @@ export interface DesktopCommandMap {
   "inventory:stocktake-get": { input: { stocktakeId: string }; output: LocalStocktake | null };
   "inventory:stocktake-save": { input: { stocktakeId: string; counts: Array<{ itemId: string; countedQuantityMilli: number }> }; output: { saved: number } };
   "inventory:stocktake-finalize": { input: { stocktakeId: string }; output: { completed: true; movements: number; duplicate: boolean } };
-  "team:roles-list": { input: undefined; output: LocalTeamRole[] };\n  "team:staff-list": { input: undefined; output: LocalTeamStaff[] };\n  "team:branches-list": { input: undefined; output: LocalTeamBranch[] };\n  "team:role-save": { input: { id?: string | null; name: string; description?: string | null; permissions: Permission[] }; output: { id: string; created: boolean } };\n  "team:staff-save": { input: { id?: string | null; username: string; fullName: string; phone?: string | null; password?: string | null; roleId: string; branchIds: string[]; allBranches?: boolean; status?: "active" | "disabled" }; output: { id: string; created: boolean } };\n  "suppliers:list": { input: undefined; output: LocalSupplierRow[] };
+  "team:roles-list": { input: undefined; output: LocalTeamRole[] };
+  "team:staff-list": { input: undefined; output: LocalTeamStaff[] };
+  "team:branches-list": { input: undefined; output: LocalTeamBranch[] };
+  "team:role-save": { input: { id?: string | null; name: string; description?: string | null; permissions: Permission[] }; output: { id: string; created: boolean } };
+  "team:staff-save": { input: { id?: string | null; username: string; fullName: string; phone?: string | null; password?: string | null; roleId: string; branchIds: string[]; allBranches?: boolean; status?: "active" | "disabled" }; output: { id: string; created: boolean } };
+  "suppliers:list": { input: undefined; output: LocalSupplierRow[] };
   "suppliers:save": { input: { id?: string | null; name: string; contactName?: string | null; phone?: string | null; email?: string | null; address?: string | null; paymentTermDays: number; note?: string | null }; output: { id: string; created: boolean } };
   "suppliers:archive": { input: { supplierId: string }; output: { success: true } };
   "purchases:list": { input: undefined; output: LocalPurchaseRow[] };
