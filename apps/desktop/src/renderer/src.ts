@@ -330,7 +330,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
     <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
+    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
@@ -345,7 +345,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   document.querySelector<HTMLButtonElement>("#purchases-button")?.addEventListener("click", () => void renderPurchasing(session));
   document.querySelector<HTMLButtonElement>("#customers-button")?.addEventListener("click", () => void renderCustomers(session));
   document.querySelector<HTMLButtonElement>("#sales-button")?.addEventListener("click", () => void renderSales(session));
-  document.querySelector<HTMLButtonElement>("#settings-button")?.addEventListener("click", () => void renderSettings(session));
+  document.querySelector<HTMLButtonElement>("#team-button")?.addEventListener("click", () => void renderTeam(session));\n  document.querySelector<HTMLButtonElement>("#settings-button")?.addEventListener("click", () => void renderSettings(session));
   document.querySelector<HTMLButtonElement>("#logout-button")?.addEventListener("click", async () => { await window.bizni.logout(); renderLogin(); });
   try {
     const summary = await window.bizni.getDashboardSummary(); const number = new Intl.NumberFormat("id-ID");
@@ -451,6 +451,105 @@ async function renderSaleDetail(session: Extract<BizniSession, { authenticated: 
     host.innerHTML += '<div class="form-actions"><button id="reprint-sale" type="button">Cetak ulang nota</button></div>';
     document.querySelector<HTMLButtonElement>("#reprint-sale")?.addEventListener("click",async()=>{const settings=readPrintSettings();try{await window.bizni.printSale({saleId:sale.id,paperWidth:settings.paperWidth,printerName:settings.printerName||null});window.alert("Nota dikirim ke printer.");}catch(error){window.alert(error instanceof Error?error.message:"Gagal mencetak nota.");}});
   }catch(error){if(host)host.textContent=error instanceof Error?error.message:"Detail transaksi gagal dimuat.";}
+}
+const PERMISSION_LABELS:Record<Permission,string>={
+ "dashboard.view":"Melihat dashboard","pos.access":"Mengakses kasir","sales.create":"Membuat penjualan",
+ "sales.view":"Melihat penjualan","sales.discount":"Memberikan diskon","sales.void":"Membatalkan penjualan",
+ "sales.return":"Memproses retur","sales.credit":"Penjualan kredit","products.view":"Melihat produk",
+ "products.manage":"Mengelola produk","inventory.view":"Melihat persediaan","inventory.manage":"Mengelola persediaan",
+ "purchases.view":"Melihat pembelian","purchases.manage":"Mengelola pembelian","customers.view":"Melihat pelanggan",
+ "customers.create":"Menambah pelanggan","customers.manage":"Mengelola pelanggan","loyalty.manage":"Mengelola loyalitas",
+ "receivables.view":"Melihat piutang","receivables.manage":"Mengelola piutang","cash.manage":"Mengelola kas",
+ "reports.view":"Melihat laporan","branches.manage":"Mengelola cabang","users.manage":"Mengelola staf",
+ "roles.manage":"Mengelola peran","settings.manage":"Mengelola pengaturan","audit.view":"Melihat audit log"
+};
+async function renderTeam(session:Extract<BizniSession,{authenticated:true}>):Promise<void>{
+ if(!appRoot)return;
+ let roles:TeamRole[]=[],staff:TeamStaff[]=[],branches:TeamBranch[]=[];
+ try{[roles,staff,branches]=await Promise.all([window.bizni.listTeamRoles(),window.bizni.listTeamStaff(),window.bizni.listTeamBranches()]);}
+ catch(error){appRoot.innerHTML=`<div class="page-heading"><div><p class="eyebrow">PENGELOLAAN TIM</p><h1>Staf & hak akses</h1><p class="description">${escapeHtml(error instanceof Error?error.message:"Data tim tidak dapat dimuat.")}</p></div><button id="team-back" class="secondary" type="button">Dashboard</button></div>`;document.querySelector("#team-back")?.addEventListener("click",()=>void renderHome(session));return;}
+ const groups=[
+  {name:"Dashboard & kasir",codes:["dashboard.view","pos.access"]},
+  {name:"Penjualan",codes:["sales.create","sales.view","sales.discount","sales.void","sales.return","sales.credit"]},
+  {name:"Produk & persediaan",codes:["products.view","products.manage","inventory.view","inventory.manage"]},
+  {name:"Pembelian & pelanggan",codes:["purchases.view","purchases.manage","customers.view","customers.create","customers.manage","loyalty.manage"]},
+  {name:"Keuangan & laporan",codes:["receivables.view","receivables.manage","cash.manage","reports.view"]},
+  {name:"Administrasi",codes:["branches.manage","users.manage","roles.manage","settings.manage","audit.view"]}
+ ] as const;
+ appRoot.innerHTML=`
+ <div class="page-heading"><div><p class="eyebrow">PENGELOLAAN TIM</p><h1>Staf & hak akses</h1><p class="description">Buat akun staf lokal, atur peran, dan batasi akses berdasarkan cabang. Akun disimpan di perangkat ini.</p></div><div class="heading-actions"><button id="team-back" class="secondary" type="button">Dashboard</button></div></div>
+ <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">AKUN PENGGUNA</p><h2>Daftar staf</h2></div><button id="new-staff" type="button">+ Tambah staf</button></div>
+ <div id="team-staff-list">${staff.length?staff.map(person=>`<div class="sale-row"><div><strong>${escapeHtml(person.fullName)}</strong><span>@${escapeHtml(person.username)} · ${escapeHtml(person.roleName)} · ${person.allBranches?"Semua cabang":person.branchIds.length+" cabang"}</span><span>${person.status==="active"?"Aktif":"Dinonaktifkan"}</span></div><button class="secondary team-edit-staff" data-id="${escapeHtml(person.id)}" type="button">Ubah</button></div>`).join(""):'<p class="muted">Belum ada akun staf.</p>'}</div>
+ <form id="team-staff-form" class="panel form-grid" hidden><input type="hidden" name="id"/>
+ <h2 id="staff-form-title">Tambah staf</h2>
+ <label>Nama lengkap<input name="fullName" required minlength="2" maxlength="120"/></label>
+ <label>Username<input name="username" required minlength="3" maxlength="60" autocomplete="off"/></label>
+ <label>Kata sandi <span class="muted">(wajib untuk staf baru, kosongkan saat tidak diubah)</span><input name="password" type="password" minlength="8" maxlength="256" autocomplete="new-password"/></label>
+ <label>Nomor telepon<input name="phone" maxlength="20"/></label>
+ <label>Peran<select name="roleId" required>${roles.filter(role=>role.id!=="role-owner").map(role=>`<option value="${escapeHtml(role.id)}">${escapeHtml(role.name)}</option>`).join("")}</select></label>
+ <label>Status<select name="status"><option value="active">Aktif</option><option value="disabled">Nonaktif</option></select></label>
+ <fieldset class="team-branches"><legend>Akses cabang</legend><div class="checkbox-grid">${branches.filter(b=>b.status==="active").map(b=>`<label><input type="checkbox" name="branchIds" value="${escapeHtml(b.id)}"/> ${escapeHtml(b.name)}</label>`).join("")}</div><label><input type="checkbox" name="allBranches"/> Akses semua cabang (termasuk cabang baru)</label></fieldset>
+ <p id="team-staff-message" class="message" role="status"></p><div class="form-actions"><button type="submit">Simpan staf</button><button id="cancel-staff" class="secondary" type="button">Batal</button></div></form>
+ </section>
+ <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">HAK AKSES</p><h2>Peran pengguna</h2></div><button id="new-role" type="button">+ Buat peran</button></div>
+ <div id="team-role-list">${roles.map(role=>`<div class="sale-row"><div><strong>${escapeHtml(role.name)} ${role.isSystem?'<span class="muted">(Bawaan)</span>':""}</strong><span>${escapeHtml(role.description??"Tanpa deskripsi")} · ${role.memberCount} staf · ${role.permissions.length} izin</span></div>${role.isSystem?"":`<button class="secondary team-edit-role" data-id="${escapeHtml(role.id)}" type="button">Ubah izin</button>`}</div>`).join("")}</div>
+ <form id="team-role-form" class="panel form-grid" hidden><input type="hidden" name="id"/><h2 id="role-form-title">Buat peran</h2>
+ <label>Nama peran<input name="name" required minlength="2" maxlength="80"/></label><label>Deskripsi<input name="description" maxlength="240"/></label>
+ <div class="team-permissions">${groups.map(group=>`<fieldset><legend>${group.name}</legend><div class="checkbox-grid">${group.codes.map(code=>`<label><input type="checkbox" name="permissions" value="${code}"/> ${PERMISSION_LABELS[code as Permission]}</label>`).join("")}</div></fieldset>`).join("")}</div>
+ <p id="team-role-message" class="message" role="status"></p><div class="form-actions"><button type="submit">Simpan peran</button><button id="cancel-role" class="secondary" type="button">Batal</button></div></form>
+ </section>`;
+ document.querySelector<HTMLButtonElement>("#team-back")?.addEventListener("click",()=>void renderHome(session));
+ const staffForm=document.querySelector<HTMLFormElement>("#team-staff-form")!;
+ const roleForm=document.querySelector<HTMLFormElement>("#team-role-form")!;
+ const resetStaff=()=>{staffForm.reset();staffForm.hidden=true;staffForm.querySelector<HTMLInputElement>('input[name="id"]')!.value="";};
+ const resetRole=()=>{roleForm.reset();roleForm.hidden=true;roleForm.querySelector<HTMLInputElement>('input[name="id"]')!.value="";};
+ document.querySelector("#new-staff")?.addEventListener("click",()=>{resetStaff();staffForm.hidden=false;staffForm.scrollIntoView({behavior:"smooth",block:"center"});});
+ document.querySelector("#new-role")?.addEventListener("click",()=>{resetRole();roleForm.hidden=false;roleForm.scrollIntoView({behavior:"smooth",block:"center"});});
+ document.querySelector("#cancel-staff")?.addEventListener("click",resetStaff);
+ document.querySelector("#cancel-role")?.addEventListener("click",resetRole);
+ document.querySelectorAll<HTMLButtonElement>(".team-edit-staff").forEach(button=>button.addEventListener("click",()=>{
+  const person=staff.find(item=>item.id===button.dataset.id);if(!person)return;staffForm.reset();staffForm.hidden=false;
+  staffForm.querySelector<HTMLInputElement>('input[name="id"]')!.value=person.id;
+  (staffForm.elements.namedItem("fullName") as HTMLInputElement).value=person.fullName;
+  (staffForm.elements.namedItem("username") as HTMLInputElement).value=person.username;
+  (staffForm.elements.namedItem("phone") as HTMLInputElement).value=person.phone??"";
+  (staffForm.elements.namedItem("roleId") as HTMLSelectElement).value=person.roleId;
+  (staffForm.elements.namedItem("status") as HTMLSelectElement).value=person.status;
+  staffForm.querySelectorAll<HTMLInputElement>('input[name="branchIds"]').forEach(input=>input.checked=person.branchIds.includes(input.value));
+  (staffForm.elements.namedItem("allBranches") as HTMLInputElement).checked=person.allBranches;
+  staffForm.querySelector<HTMLInputElement>('input[name="password"]')!.value="";
+  document.getElementById("staff-form-title")!.textContent="Ubah staf";
+  staffForm.scrollIntoView({behavior:"smooth",block:"center"});
+ }));
+ document.querySelectorAll<HTMLButtonElement>(".team-edit-role").forEach(button=>button.addEventListener("click",()=>{
+  const role=roles.find(item=>item.id===button.dataset.id);if(!role)return;roleForm.reset();roleForm.hidden=false;
+  roleForm.querySelector<HTMLInputElement>('input[name="id"]')!.value=role.id;
+  (roleForm.elements.namedItem("name") as HTMLInputElement).value=role.name;
+  (roleForm.elements.namedItem("description") as HTMLInputElement).value=role.description??"";
+  roleForm.querySelectorAll<HTMLInputElement>('input[name="permissions"]').forEach(input=>input.checked=role.permissions.includes(input.value as Permission));
+  document.getElementById("role-form-title")!.textContent="Ubah peran";
+  roleForm.scrollIntoView({behavior:"smooth",block:"center"});
+ }));
+ staffForm.addEventListener("submit",async event=>{
+  event.preventDefault();const data=new FormData(staffForm);const button=staffForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  button.disabled=true;const message=document.getElementById("team-staff-message")!;
+  try{
+   const branchIds=Array.from(staffForm.querySelectorAll<HTMLInputElement>('input[name="branchIds"]:checked')).map(input=>input.value);
+   await window.bizni.saveTeamStaff({id:String(data.get("id")||"")||null,username:String(data.get("username")),fullName:String(data.get("fullName")),
+    phone:String(data.get("phone")||"")||null,password:String(data.get("password")||"")||null,roleId:String(data.get("roleId")),
+    branchIds,allBranches:staffForm.querySelector<HTMLInputElement>('input[name="allBranches"]')!.checked,status:String(data.get("status"))==="disabled"?"disabled":"active"});
+   await renderTeam(session);
+  }catch(error){message.className="message error";message.textContent=error instanceof Error?error.message:"Staf gagal disimpan.";button.disabled=false;}
+ });
+ roleForm.addEventListener("submit",async event=>{
+  event.preventDefault();const data=new FormData(roleForm);const button=roleForm.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  button.disabled=true;const message=document.getElementById("team-role-message")!;
+  try{
+   const permissions=Array.from(roleForm.querySelectorAll<HTMLInputElement>('input[name="permissions"]:checked')).map(input=>input.value as Permission);
+   await window.bizni.saveTeamRole({id:String(data.get("id")||"")||null,name:String(data.get("name")),description:String(data.get("description")||"")||null,permissions});
+   await renderTeam(session);
+  }catch(error){message.className="message error";message.textContent=error instanceof Error?error.message:"Peran gagal disimpan.";button.disabled=false;}
+ });
 }
 async function renderSettings(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
   if (!appRoot) return;
