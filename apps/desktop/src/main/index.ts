@@ -26,6 +26,7 @@ import { listLocalWarehouses, listLocalWarehouseInventory, createLocalWarehouse,
 import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier, returnLocalPurchase } from "../../../../packages/database/src/purchasing";
 import { listLocalCustomers, listLocalPosCustomers, saveLocalCustomer, type LocalCustomerInput } from "../../../../packages/database/src/customers";
 import { listLocalSales, getLocalSaleDetail, processLocalSaleReturn } from "../../../../packages/database/src/sales";
+import { listLocalTeamRoles, listLocalTeamStaff, listLocalTeamBranches, saveLocalTeamRole, saveLocalTeamStaff } from "../../../../packages/database/src/team";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -1008,6 +1009,53 @@ function registerApplicationIpc(): void {
         receivedBy: session.user.id,
         note: value.note == null ? null : requiredText(value.note, "Catatan", 0, 500),
         items,
+      });
+    },
+    "team:roles-list": async () => {
+      const session=localSession;
+      if(!session)throw new Error("Silakan login untuk mengelola peran.");
+      return listLocalTeamRoles(requireDatabase(),{userId:session.user.id,tenantId:session.tenantId});
+    },
+    "team:staff-list": async () => {
+      const session=localSession;
+      if(!session)throw new Error("Silakan login untuk mengelola staf.");
+      return listLocalTeamStaff(requireDatabase(),{userId:session.user.id,tenantId:session.tenantId});
+    },
+    "team:branches-list": async () => {
+      const session=localSession;
+      if(!session)throw new Error("Silakan login untuk mengelola staf.");
+      return listLocalTeamBranches(requireDatabase(),{userId:session.user.id,tenantId:session.tenantId});
+    },
+    "team:role-save": async (raw) => {
+      const session=localSession;
+      if(!session)throw new Error("Silakan login untuk mengelola peran.");
+      const value=inputObject(raw);
+      if(!Array.isArray(value.permissions))throw new Error("Daftar hak akses tidak valid.");
+      return saveLocalTeamRole(requireDatabase(),{
+        userId:session.user.id,tenantId:session.tenantId,
+        id:value.id==null?null:requiredText(value.id,"ID peran",1,64),
+        name:requiredText(value.name,"Nama peran",2,80),
+        description:value.description==null?null:requiredText(value.description,"Deskripsi",0,240),
+        permissions:value.permissions.map(entry=>requiredText(entry,"Kode hak akses",3,80)) as import("../../../../packages/domain/src/permissions").Permission[],
+      });
+    },
+    "team:staff-save": async (raw) => {
+      const session=localSession;
+      if(!session)throw new Error("Silakan login untuk mengelola staf.");
+      const value=inputObject(raw);
+      if(!Array.isArray(value.branchIds))throw new Error("Daftar cabang tidak valid.");
+      const password=value.password==null||value.password===""?null:requiredText(value.password,"Kata sandi",8,256);
+      return saveLocalTeamStaff(requireDatabase(),{
+        userId:session.user.id,tenantId:session.tenantId,
+        id:value.id==null?null:requiredText(value.id,"ID staf",1,64),
+        username:requiredText(value.username,"Username",3,60),
+        fullName:requiredText(value.fullName,"Nama staf",2,120),
+        phone:value.phone==null?null:requiredText(value.phone,"Nomor telepon",6,20),
+        passwordHash:password?await hashLocalPassword(password):null,
+        roleId:requiredText(value.roleId,"Peran",1,64),
+        branchIds:value.branchIds.map(entry=>requiredText(entry,"ID cabang",1,64)),
+        allBranches:value.allBranches===true,
+        status:value.status==="disabled"?"disabled":"active",
       });
     },
     "setup:create": async (raw) => {
