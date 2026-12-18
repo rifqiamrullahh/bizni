@@ -73,7 +73,7 @@ export async function getLocalReportData(
       (SELECT COUNT(*) FROM sales s WHERE s.tenant_id=? AND s.branch_id=? AND s.status<>'voided' AND date(s.created_at,'+7 hours')=days.day) AS transactions,
       (SELECT COALESCE(SUM(s.grand_total),0) FROM sales s WHERE s.tenant_id=? AND s.branch_id=? AND s.status<>'voided' AND date(s.created_at,'+7 hours')=days.day) AS gross_sales,
       (SELECT COALESCE(SUM(r.refund_amount),0) FROM sale_returns r WHERE r.tenant_id=? AND r.branch_id=? AND date(r.created_at,'+7 hours')=days.day) AS refunds,
-      (SELECT COALESCE(SUM(s.paid_amount),0) FROM sales s WHERE s.tenant_id=? AND s.branch_id=? AND s.status<>'voided' AND date(s.created_at,'+7 hours')=days.day) AS paid
+      (SELECT COALESCE(SUM(sp.amount),0) FROM sale_payments sp JOIN sales s ON s.tenant_id=sp.tenant_id AND s.id=sp.sale_id WHERE s.tenant_id=? AND s.branch_id=? AND date(sp.created_at,'+7 hours')=days.day) AS paid
     FROM days ORDER BY days.day;`,
    [input.tenantId,input.branchId,start,end,input.tenantId,input.branchId,start,end,
     input.tenantId,input.branchId,input.tenantId,input.branchId,input.tenantId,input.branchId,input.tenantId,input.branchId]),
@@ -114,7 +114,7 @@ export async function getLocalReportData(
  return{
   summary:{startDate:input.startDate,endDate:input.endDate,transactions:Number(sale.transactions),grossSales:Number(sale.gross_sales),
    refunds:refund,netSales:Number(sale.gross_sales)-refund,discounts:Number(sale.discounts),tax:Number(sale.tax),
-   paidAtSale:Number(sale.paid),outstandingAtSale:Number(sale.outstanding),
+   paidAtSale:salePaymentRows.reduce((total,row)=>total+Number(row.amount),0),outstandingAtSale:Number(receivables[0]?.amount??0),
    receivablesCreated:Number(receivables[0]?.amount??0),receivablesCollected:Number(collections[0]?.amount??0),
    cashIn:Number(cash[0]?.cash_in??0),cashOut:Number(cash[0]?.cash_out??0),expenses:Number(cash[0]?.expenses??0)},
   daily:daily.map(row=>({date:row.date,transactions:Number(row.transactions),grossSales:Number(row.gross_sales),
