@@ -30,6 +30,21 @@ describe("product import preview", () => {
     expect(result.duplicateBarcodes).toEqual(["00999"]);
     expect(result.invalidRows).toBe(2);
   });
+  it("combines size and color into the imported variant label", () => {
+    const result = previewProductImport(
+      ["KODE_BARANG", "KODE_BARCODE", "NAMA", "HARGA_TOKO_1", "UKURAN", "WARNA"],
+      [{ KODE_BARANG: "A-1", KODE_BARCODE: "00123", NAMA: "Kemeja", HARGA_TOKO_1: 50000, UKURAN: "XL", WARNA: "Biru" }],
+    );
+    expect(result.records[0]?.variantName).toBe("XL / Biru");
+  });
+  it("detects SKU duplicates without case sensitivity", () => {
+    const result = previewProductImport(["SKU", "BARCODE", "NAMA", "HARGA"], [
+      { SKU: "abc-1", BARCODE: "00123", NAMA: "A", HARGA: 100 },
+      { SKU: "ABC-1", BARCODE: "00456", NAMA: "B", HARGA: 200 },
+    ]);
+    expect(result.duplicateSkus).toEqual(["abc-1"]);
+    expect(result.invalidRows).toBe(2);
+  });
   it("accepts generic headers and warns on negative opening stock", () => {
     const result = previewProductImport(["Product Name", "SKU", "Price", "Stock"], [
       { "Product Name": "Item", SKU: "IT-1", Price: 12000, Stock: -2 },
