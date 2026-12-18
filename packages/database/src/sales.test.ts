@@ -243,4 +243,5 @@ describe("atomic local sale workflow", () => {
       .toEqual([{ quantity_milli: -6000, balance_after_milli: -1000 }]);
     expect(await database!.query("SELECT COUNT(*) AS count FROM sales;"))
       .toEqual([{ count: 1 }]);
-  });});
+  });
+});
