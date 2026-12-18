@@ -512,3 +512,38 @@ export async function listLocalSales(
     [input.tenantId, input.branchId, search, pattern, pattern],
   );
 }
+
+
+export interface LocalSaleDetail extends LocalSaleHistoryRow {
+  branchName:string; note:string|null; subtotal:number; itemDiscountTotal:number;
+  transactionDiscount:number; taxAmount:number; shippingFee:number;
+  payments:Array<{id:string;methodName:string;type:string;amount:number;reference:string|null;createdAt:string}>;
+  items:Array<{id:string;productName:string;variantName:string;sku:string;quantityMilli:number;unitPrice:number;discountAmount:number;lineTotal:number;returnedQuantityMilli:number}>;
+}
+export async function getLocalSaleDetail(database:SqliteMigrationAdapter,input:{userId:string;tenantId:string;branchId:string;saleId:string}):Promise<LocalSaleDetail|null>{
+  await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"sales.view",branchId:input.branchId});
+  const rows=await database.query<LocalSaleDetail>(
+    `SELECT s.id,s.invoice_number AS invoiceNumber,s.created_at AS createdAt,c.name AS customerName,
+      p.full_name AS cashierName,s.status,s.payment_status AS paymentStatus,s.grand_total AS grandTotal,
+      s.paid_amount AS paidAmount,s.due_amount AS dueAmount,
+      (SELECT COUNT(*) FROM sale_items si WHERE si.tenant_id=s.tenant_id AND si.sale_id=s.id) AS itemCount,
+      b.name AS branchName,s.note,s.subtotal,s.item_discount_total AS itemDiscountTotal,
+      s.transaction_discount AS transactionDiscount,s.tax_amount AS taxAmount,s.shipping_fee AS shippingFee
+     FROM sales s LEFT JOIN customers c ON c.tenant_id=s.tenant_id AND c.id=s.customer_id
+     JOIN profiles p ON p.id=s.cashier_id JOIN branches b ON b.tenant_id=s.tenant_id AND b.id=s.branch_id
+     WHERE s.tenant_id=? AND s.branch_id=? AND s.id=? LIMIT 1;`,
+    [input.tenantId,input.branchId,input.saleId]);
+  if(!rows[0])return null;
+  const [items,payments]=await Promise.all([
+    database.query<LocalSaleDetail["items"][number]>(
+      `SELECT id,product_name AS productName,variant_name AS variantName,sku,
+        quantity_milli AS quantityMilli,unit_price AS unitPrice,discount_amount AS discountAmount,
+        line_total AS lineTotal,returned_quantity_milli AS returnedQuantityMilli
+       FROM sale_items WHERE tenant_id=? AND sale_id=? ORDER BY rowid;`,[input.tenantId,input.saleId]),
+    database.query<LocalSaleDetail["payments"][number]>(
+      `SELECT sp.id,pm.name AS methodName,sp.type,sp.amount,sp.reference,sp.created_at AS createdAt
+       FROM sale_payments sp JOIN payment_methods pm ON pm.tenant_id=sp.tenant_id AND pm.id=sp.payment_method_id
+       WHERE sp.tenant_id=? AND sp.sale_id=? ORDER BY sp.created_at,sp.id;`,[input.tenantId,input.saleId])
+  ]);
+  return {...rows[0],items,payments};
+}
