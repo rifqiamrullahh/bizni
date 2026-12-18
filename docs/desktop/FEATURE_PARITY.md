@@ -14,7 +14,7 @@ This register tracks parity by business workflow, not just by the presence of da
 | Area | SaaS reference | Desktop status | Remaining work |
 |---|---|---|---|
 | First-run business setup | auth / tenants | Local setup exists | Verify full onboarding and recovery on installed Windows build |
-| Local login and account recovery | auth | Local username/password, PIN and recovery-file flow exists | Add staff account lifecycle and session management UI |
+| Local login and account recovery | auth | Local username/password, PIN and recovery-file flow exists | Add staff PIN recovery and session revocation |
 | Dashboard | dashboard | Basic sales/product/low-stock summary | Add complete date/branch filters, cash, receivables, profit and trends |
 | POS checkout | pos / sales | Local SQLite checkout and receipt printing exist | Customer/member selection, discounts, split payments, credit, held carts, tax/shipping controls, receipt accuracy and end-to-end testing |
 | Product catalogue | products | Local product/variant CRUD exists | Category/brand/unit management screens, full filters, bulk actions |
@@ -31,7 +31,7 @@ This register tracks parity by business workflow, not just by the presence of da
 | Purchase return | purchasing | Local service/schema exists | Verify UI and ledger/credit behavior |
 | Receivables | sales / receivables | Local schema/settlement service exists | Customer debt list, payments, due dates, reminders and reports |
 | Cash management | POS / settings | Open/close session exists | Cash-in/out, expense, session history, cash reconciliation and reports |
-| Team, users and roles | team | Local permission/role foundation exists; no management UI | Create/edit/disable staff, role CRUD, permission matrix and branch scope |
+| Team, users and roles | team | Owner-only local staff create/edit/disable, role create/edit, 27-permission matrix and branch assignments; password reset by owner | Add staff recovery workflow, owner-controlled account audit history and multi-device session revocation |
 | Reports | laporan | Not implemented locally; SaaS route was a placeholder in audit | Sales, products, profit, payments, returns, stock, purchases, receivables, cash and XLSX export |
 | Business settings | settings | Branding/logo and printer settings exist | Business identity, branches, warehouses, payment methods, tax, invoice and receipt settings |
 | User profile | profile | Basic local user identity exists | Profile edit and password/PIN change screen |
