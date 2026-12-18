@@ -104,10 +104,12 @@ export function previewProductImport(headers: string[], rows: RawRow[]): Product
     return [...counts].filter(([, count]) => count > 1).map(([item]) => item);
   };
   const duplicateBarcodes = countDuplicates(record => [record.barcode, record.alternateBarcode].filter((item): item is string => Boolean(item)));
-  const duplicateSkus = countDuplicates(record => record.sku ? [record.sku.toLocaleLowerCase("id-ID")] : []);
+  const duplicateSkuKeys = countDuplicates(record => record.sku ? [record.sku.toLocaleLowerCase("id-ID")] : []);
+  const duplicateSkus = duplicateSkuKeys.map(duplicate => records.find(record => record.sku.toLocaleLowerCase("id-ID") === duplicate)?.sku ?? duplicate);
+  const duplicateSkuKeySet = new Set(duplicateSkuKeys);
   for (const record of records) {
     if ([record.barcode, record.alternateBarcode].some(barcode => barcode && duplicateBarcodes.includes(barcode))) record.errors.push("Barcode utama/alternatif duplikat di dalam file.");
-    if (record.sku && duplicateSkus.includes(record.sku.toLocaleLowerCase("id-ID"))) record.errors.push("SKU duplikat di dalam file.");
+    if (record.sku && duplicateSkuKeySet.has(record.sku.toLocaleLowerCase("id-ID"))) record.errors.push("SKU duplikat di dalam file.");
   }
   return {
     source: sidRetail ? "sid-retail" : "generic",
