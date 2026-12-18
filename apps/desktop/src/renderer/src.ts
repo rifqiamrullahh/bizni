@@ -391,14 +391,58 @@ async function renderCashHistory(session: Extract<BizniSession, { authenticated:
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">KEUANGAN</p><h1>Riwayat kas</h1>
       <p class="description">Rekap sesi kas pada cabang aktif, termasuk uang yang seharusnya tersedia dan hasil hitung fisik.</p></div>
-      <div class="heading-actions"><button id="cash-history-back" class="secondary" type="button">Dashboard</button></div></div>
+      <div class="heading-actions"><button id="cash-history-export" class="secondary" type="button">Ekspor CSV</button><button id="cash-history-back" class="secondary" type="button">Dashboard</button></div></div>
     <section class="panel recent-panel"><div id="cash-history-content"><p class="muted">Memuat riwayat kas…</p></div></section>`;
   document.querySelector<HTMLButtonElement>("#cash-history-back")?.addEventListener("click", () => void renderHome(session));
   const host = document.getElementById("cash-history-content");
   try {
     const rows = await window.bizni.listCashSessionHistory();
     if (!host) return;
-    host.innerHTML = rows.length ? `
+    const exportButton = document.getElementById("cash-history-export") as HTMLButtonElement | null;
+    if (exportButton) {
+      exportButton.disabled = rows.length === 0;
+      exportButton.addEventListener("click", () => {
+        const columns: Array<[string, (row: CashSessionHistoryRow) => string | number | null]> = [
+          ["ID Sesi", row => row.id], ["Cabang", row => row.branchName],
+          ["Kasir", row => row.cashierName], ["Dibuka", row => row.openedAt],
+          ["Ditutup", row => row.closedAt], ["Modal Awal", row => row.openingCash],
+          ["Penjualan Tunai", row => row.cashSales], ["Kas Masuk", row => row.cashIn],
+          ["Kas Keluar", row => row.cashOut], ["Pengeluaran", row => row.expenses],
+          ["Kas Seharusnya", row => row.expectedCash], ["Kas Fisik", row => row.countedCash],
+          ["Selisih", row => row.difference], ["Catatan", row => row.note],
+        ];
+        const quote = (value: string | number | null) => {
+          const raw = value == null ? "" : String(value);
+          return '"' + raw.replaceAll('"', '""') + '"';
+        };
+        const csv = "\\uFEFF" + [
+          columns.map(([label]) => quote(label)).join(","),
+          ...rows.map(row => columns.map(([, get]) => quote(get(row))).join(",")),
+        ].join("\\r\\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "riwayat-kas-" + new Date().toISOString().slice(0, 10) + ".csv";
+        document.body.append(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+      });
+    }
+    const closedRows = rows.filter(row => row.difference !== null);
+    const mismatchRows = closedRows.filter(row => row.difference !== 0);
+    const shortage = mismatchRows.filter(row => (row.difference ?? 0) < 0)
+      .reduce((sum, row) => sum + Math.abs(row.difference ?? 0), 0);
+    const overage = mismatchRows.filter(row => (row.difference ?? 0) > 0)
+      .reduce((sum, row) => sum + (row.difference ?? 0), 0);
+    const reconciliationSummary = rows.length ? `<div class="stats-grid">
+      <article class="stat-card"><span>Sesi ditutup</span><strong>${closedRows.length}</strong></article>
+      <article class="stat-card"><span>Sesi berselisih</span><strong>${mismatchRows.length}</strong></article>
+      <article class="stat-card"><span>Total kekurangan</span><strong>${moneyFormat(shortage)}</strong></article>
+      <article class="stat-card"><span>Total kelebihan</span><strong>${moneyFormat(overage)}</strong></article>
+    </div><p class="muted">Ringkasan berdasarkan maksimal 200 sesi terbaru. Selisih ditampilkan untuk pemeriksaan; Bizni tidak mengubah saldo kas otomatis.</p>` : "";
+    host.innerHTML = rows.length ? reconciliationSummary + `
       <div class="table-wrap"><table><thead><tr>
         <th>Kasir / waktu</th><th>Modal awal</th><th>Penjualan tunai</th><th>Kas masuk</th>
         <th>Kas keluar</th><th>Pengeluaran</th><th>Kas seharusnya</th><th>Kas fisik</th><th>Selisih</th><th>Status</th><th>Rincian</th>
