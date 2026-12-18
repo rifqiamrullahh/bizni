@@ -272,7 +272,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
     <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
+    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
@@ -285,6 +285,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   document.querySelector<HTMLButtonElement>("#products-button")?.addEventListener("click", () => void renderProducts(session));
   document.querySelector<HTMLButtonElement>("#inventory-button")?.addEventListener("click", () => void renderInventory(session));
   document.querySelector<HTMLButtonElement>("#purchases-button")?.addEventListener("click", () => void renderPurchasing(session));
+  document.querySelector<HTMLButtonElement>("#customers-button")?.addEventListener("click", () => void renderCustomers(session));
   document.querySelector<HTMLButtonElement>("#settings-button")?.addEventListener("click", () => void renderSettings(session));
   document.querySelector<HTMLButtonElement>("#logout-button")?.addEventListener("click", async () => { await window.bizni.logout(); renderLogin(); });
   try {
@@ -702,6 +703,78 @@ async function renderInventory(session: Extract<BizniSession, { authenticated: t
     if (list) list.textContent = error instanceof Error ? error.message : "Persediaan tidak dapat dimuat.";
   }
 }
+async function renderCustomers(session: Extract<BizniSession, { authenticated: true }>, search = ""): Promise<void> {
+  if (!appRoot) return;
+  let customers: CustomerRow[] = [];
+  try { customers = await window.bizni.listCustomers({ search }); }
+  catch (error) {
+    appRoot.innerHTML = '<div class="page-heading"><h1>Pelanggan</h1><button id="customers-back" class="secondary" type="button">Dashboard</button></div><p class="message error">' + escapeHtml(error instanceof Error ? error.message : "Gagal memuat pelanggan.") + '</p>';
+    document.querySelector<HTMLButtonElement>("#customers-back")?.addEventListener("click", () => void renderHome(session));
+    return;
+  }
+  appRoot.innerHTML = '<div class="page-heading"><div><p class="eyebrow">DATA PELANGGAN</p><h1>Pelanggan & Member</h1><p class="description">Data pelanggan tersimpan secara lokal di perangkat ini.</p></div><div class="heading-actions"><button id="customer-add" type="button">Tambah pelanggan</button><button id="customers-back" class="secondary" type="button">Dashboard</button></div></div>' +
+    '<form id="customer-search" class="panel search-panel"><label>Cari nama, WhatsApp, atau nomor member<input name="search" value="' + escapeHtml(search) + '" placeholder="Ketik nama atau nomor…" /></label><button type="submit">Cari</button></form>' +
+    '<section class="panel"><div class="section-heading"><h2>Daftar pelanggan (' + customers.length + ')</h2></div>' +
+    (customers.length ? '<div class="sales-list">' + customers.map(customer =>
+      '<div class="sale-row customer-row"><div><strong>' + escapeHtml(customer.name) + '</strong><span>' + escapeHtml(customer.whatsapp || "Tanpa WhatsApp") +
+      (customer.memberNumber ? ' · Member ' + escapeHtml(customer.memberNumber) : '') + '</span><span>' +
+      (customer.isMember ? 'Member' : 'Pelanggan') + ' · ' + customer.pointsBalance + ' poin · Belanja ' + moneyFormat(customer.totalSpent) +
+      '</span></div><button class="secondary small" type="button" data-customer-edit="' + escapeHtml(customer.id) + '">Ubah</button></div>'
+    ).join("") + '</div>' : '<p class="muted">Belum ada pelanggan. Tambahkan pelanggan pertama.</p>') + '</section>' +
+    '<section id="customer-editor" class="panel" hidden></section>';
+  document.querySelector<HTMLButtonElement>("#customers-back")?.addEventListener("click", () => void renderHome(session));
+  document.querySelector<HTMLFormElement>("#customer-search")?.addEventListener("submit", event => {
+    event.preventDefault(); const data = new FormData(event.currentTarget as HTMLFormElement);
+    void renderCustomers(session, String(data.get("search") ?? ""));
+  });
+  const editor = document.getElementById("customer-editor");
+  const openEditor = (customer?: CustomerRow) => {
+    if (!editor) return;
+    editor.hidden = false;
+    editor.innerHTML = '<div class="section-heading"><h2>' + (customer ? 'Ubah pelanggan' : 'Tambah pelanggan') + '</h2><button id="customer-cancel" class="secondary small" type="button">Tutup</button></div>' +
+      '<form id="customer-form" class="form-grid">' +
+      '<label>Nama pelanggan *<input name="name" required maxlength="120" value="' + escapeHtml(customer?.name ?? '') + '" /></label>' +
+      '<label>Nomor WhatsApp<input name="whatsapp" maxlength="20" inputmode="tel" value="' + escapeHtml(customer?.whatsapp ?? '') + '" /></label>' +
+      '<label>Email<input name="email" type="email" maxlength="254" value="' + escapeHtml(customer?.email ?? '') + '" /></label>' +
+      '<label>Nomor member<input name="memberNumber" maxlength="40" value="' + escapeHtml(customer?.memberNumber ?? '') + '" /></label>' +
+      '<label class="checkbox-label"><input name="isMember" type="checkbox" ' + (customer?.isMember ? 'checked' : '') + ' /> Terdaftar sebagai member</label>' +
+      '<label>Batas kredit (Rp)<input name="creditLimit" type="number" min="0" step="1" value="' + (customer?.creditLimit ?? '') + '" /></label>' +
+      '<label class="full-width">Alamat<textarea name="address" rows="2" maxlength="1000">' + escapeHtml(customer?.address ?? '') + '</textarea></label>' +
+      '<label class="full-width">Catatan<textarea name="note" rows="2" maxlength="1000">' + escapeHtml(customer?.note ?? '') + '</textarea></label>' +
+      '<p id="customer-form-message" class="message full-width" role="alert"></p><div class="full-width"><button type="submit">Simpan pelanggan</button></div></form>';
+    document.querySelector<HTMLButtonElement>("#customer-cancel")?.addEventListener("click", () => { editor.hidden = true; });
+    document.querySelector<HTMLFormElement>("#customer-form")?.addEventListener("submit", async event => {
+      event.preventDefault(); const form = event.currentTarget as HTMLFormElement; const data = new FormData(form);
+      const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (submit) { submit.disabled = true; submit.textContent = "Menyimpan…"; }
+      const msg = document.getElementById("customer-form-message");
+      try {
+        const rawLimit = String(data.get("creditLimit") ?? "").trim();
+        const creditLimit = rawLimit === "" ? null : Number(rawLimit);
+        if (creditLimit !== null && !Number.isSafeInteger(creditLimit)) throw new Error("Batas kredit harus berupa Rupiah bulat.");
+        await window.bizni.saveCustomer({ customer: {
+          id: customer?.id ?? null, name: String(data.get("name") ?? ""),
+          whatsapp: String(data.get("whatsapp") ?? "").trim() || null,
+          email: String(data.get("email") ?? "").trim() || null,
+          memberNumber: String(data.get("memberNumber") ?? "").trim() || null,
+          isMember: data.get("isMember") === "on", creditLimit,
+          address: String(data.get("address") ?? "").trim() || null,
+          note: String(data.get("note") ?? "").trim() || null,
+        }});
+        await renderCustomers(session, search);
+      } catch (error) {
+        if (msg) { msg.className = "message error"; msg.textContent = error instanceof Error ? error.message : "Gagal menyimpan pelanggan."; }
+        if (submit) { submit.disabled = false; submit.textContent = "Simpan pelanggan"; }
+      }
+    });
+  };
+  document.querySelector<HTMLButtonElement>("#customer-add")?.addEventListener("click", () => openEditor());
+  editor?.querySelectorAll<HTMLButtonElement>("[data-customer-edit]").forEach(button => button.addEventListener("click", () => {
+    const customer = customers.find(item => item.id === button.dataset.customerEdit);
+    if (customer) openEditor(customer);
+  }));
+}
+
 async function renderProducts(session: Extract<BizniSession, { authenticated: true }>, search = ""): Promise<void> {
   if (!appRoot) return;
   appRoot.innerHTML = `
