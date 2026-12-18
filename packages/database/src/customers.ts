@@ -53,7 +53,7 @@ export async function listLocalCustomers(
   database: SqliteMigrationAdapter,
   input: { userId: string; tenantId: string; search?: string },
 ): Promise<LocalCustomerRow[]> {
-  await assertLocalAuthorization(database, { userId: input.userId, tenantId: input.tenantId, permission: "customers.manage" });
+  await assertLocalAuthorization(database, { userId: input.userId, tenantId: input.tenantId, permission: "customers.view" });
   const term = (input.search ?? "").trim().slice(0, 100);
   const rows = await database.query<{
     id:string; name:string; whatsapp:string|null; email:string|null; address:string|null;
