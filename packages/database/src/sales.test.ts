@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applyMigrations } from "./migrations";
 import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
-import { commitLocalSale, getLocalSaleDetail, listLocalSales, returnLocalSale, type LocalSaleCommitInput } from "./sales";
+import { commitLocalSale, getLocalSaleDetail, listLocalSales, processLocalSaleReturn, type LocalSaleCommitInput } from "./sales";
 
 describe("atomic local sale workflow", () => {
   let database: NodeSqliteAdapter | undefined;
@@ -147,7 +147,7 @@ describe("atomic local sale workflow", () => {
       createdAt: "2026-12-18T10:00:00.000Z",
       items: [{ saleItemId: "sale-item-1", quantityMilli: 1000 }],
     };
-    const result = await returnLocalSale(database!, input);
+    const result = await processLocalSaleReturn(database!, input);
     expect(result).toMatchObject({ id: "return-1", refundAmount: 10000, duplicate: false });
     expect(await database!.query("SELECT returned_quantity_milli FROM sale_items WHERE id='sale-item-1';"))
       .toEqual([{ returned_quantity_milli: 1000 }]);
@@ -155,19 +155,19 @@ describe("atomic local sale workflow", () => {
       .toEqual([{ quantity_milli: 4000 }]);
     expect(await database!.query("SELECT status FROM sales WHERE id='sale-1';"))
       .toEqual([{ status: "partially_returned" }]);
-    await expect(returnLocalSale(database!, input)).resolves.toMatchObject({ duplicate: true, refundAmount: 10000 });
+    await expect(processLocalSaleReturn(database!, input)).resolves.toMatchObject({ duplicate: true, refundAmount: 10000 });
   });
 
   it("rejects sales returns beyond the remaining sold quantity", async () => {
     const { ts } = await setup();
     await commitLocalSale(database!, sale(ts));
-    await returnLocalSale(database!, {
+    await processLocalSaleReturn(database!, {
       id: "return-full", tenantId: "tenant-1", userId: "user-1", saleId: "sale-1",
       refundMethodId: "cash-1", reason: "Retur", restock: false,
       createdAt: "2026-12-18T10:00:00.000Z",
       items: [{ saleItemId: "sale-item-1", quantityMilli: 2000 }],
     });
-    await expect(returnLocalSale(database!, {
+    await expect(processLocalSaleReturn(database!, {
       id: "return-extra", tenantId: "tenant-1", userId: "user-1", saleId: "sale-1",
       refundMethodId: "cash-1", reason: "Retur tambahan", restock: false,
       createdAt: "2026-12-18T10:01:00.000Z",
