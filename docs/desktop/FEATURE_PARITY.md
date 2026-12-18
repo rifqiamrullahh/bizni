@@ -18,7 +18,7 @@ This register tracks parity by business workflow, not just by the presence of da
 | Dashboard | dashboard | Basic sales/product/low-stock summary | Add complete date/branch filters, cash, receivables, profit and trends |
 | POS checkout | pos / sales | Local SQLite checkout and receipt printing exist | Customer/member selection, discounts, split payments, credit, held carts, tax/shipping controls, receipt accuracy and end-to-end testing |
 | Product catalogue | products | Local product/variant CRUD exists | Category/brand/unit management screens, full filters, bulk actions |
-| Product Excel import/export | products/excel.ts | Not implemented in desktop UI | XLSX import/export, template, validation preview, duplicate handling and rollback |
+| Product Excel import/export | products/excel.ts | Import UI and local importer in progress: XLSX/CSV, SID Retail header recognition, barcode/SKU checks, preview and safe skip of existing items | Finish CI/tests, manual column mapping for unfamiliar exports, legacy XLS support decision, import rollback/recovery and product export |
 | Barcode | barcode | Product barcode field exists | Camera/scanner workflow, barcode generation and label printing |
 | Inventory adjustment | inventory | Local adjustment service and UI action exist | Replace prompt-based flow with validated form; test permissions and stock reconciliation |
 | Stock opname | inventory/opname | Not implemented locally | Draft/count/review/commit workflow with snapshot and ledger rebasing |
