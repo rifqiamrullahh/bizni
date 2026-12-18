@@ -77,7 +77,11 @@ export interface DesktopCommandMap {
   "inventory:stocktake-save": { input: { stocktakeId: string; counts: Array<{ itemId: string; countedQuantityMilli: number }> }; output: { saved: number } };
   "inventory:stocktake-finalize": { input: { stocktakeId: string }; output: { completed: true; movements: number; duplicate: boolean } };
   "reports:get": { input: { startDate: string; endDate: string }; output: LocalReportData };
-  "receivables:list": { input: { search?: string; status?: "open" | "partial" | "paid" | "all" }; output: LocalReceivableRow[] };\n  "receivables:get": { input: { receivableId: string }; output: LocalReceivableDetail | null };\n  "receivables:payment-methods": { input: undefined; output: LocalReceivablePaymentMethod[] };\n  "receivables:collect": { input: { receivableId: string; paymentMethodId: string; clientTxId: string; amount: number; reference?: string | null }; output: { id: string; duplicate: boolean } };\n
+  "receivables:list": { input: { search?: string; status?: "open" | "partial" | "paid" | "all" }; output: LocalReceivableRow[] };
+  "receivables:get": { input: { receivableId: string }; output: LocalReceivableDetail | null };
+  "receivables:payment-methods": { input: undefined; output: LocalReceivablePaymentMethod[] };
+  "receivables:collect": { input: { receivableId: string; paymentMethodId: string; clientTxId: string; amount: number; reference?: string | null }; output: { id: string; duplicate: boolean } };
+
   "team:roles-list": { input: undefined; output: LocalTeamRole[] };
   "team:staff-list": { input: undefined; output: LocalTeamStaff[] };
   "team:branches-list": { input: undefined; output: LocalTeamBranch[] };
