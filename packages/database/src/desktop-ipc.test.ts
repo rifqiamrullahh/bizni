@@ -76,7 +76,7 @@ describe("registerDesktopIpc", () => {
       "pos:get-payment-methods": handler,
       "pos:get-tax-config": handler,
     } as never, () => true);
-    for (const channel of ["cash:get-session", "suppliers:list", "purchases:list", "pos:get-payment-methods", "pos:get-tax-config"] as const) {
+    for (const channel of ["cash:get-session", "suppliers:list", "purchases:list", "pos:get-payment-methods", "pos:get-tax-config", "inventory:stocktake-list", "inventory:warehouses-list", "inventory:transfers-list"] as const) {
       await expect(listeners.get(channel)!({sender:"bizni-window"}, {sql:"SELECT 1"}))
         .rejects.toThrow(/payload tidak diizinkan/);
     }
