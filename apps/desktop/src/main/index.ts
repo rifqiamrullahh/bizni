@@ -21,7 +21,7 @@ import { previewProductImport, type ProductImportMapping, type ProductImportReco
 import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
 import { getLocalCashSession, openLocalCashSession, closeLocalCashSession, recordLocalCashMovement } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
-import { createLocalStocktake, getLocalStocktake, saveLocalStocktakeCounts, finalizeLocalStocktake } from "../../../../packages/database/src/stocktake";
+import { createLocalStocktake, getLocalStocktake, saveLocalStocktakeCounts, finalizeLocalStocktake, listLocalStocktakes, cancelLocalStocktake } from "../../../../packages/database/src/stocktake";
 import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier, returnLocalPurchase } from "../../../../packages/database/src/purchasing";
 import { listLocalCustomers, listLocalPosCustomers, saveLocalCustomer, type LocalCustomerInput } from "../../../../packages/database/src/customers";
 import { listLocalSales, getLocalSaleDetail, processLocalSaleReturn } from "../../../../packages/database/src/sales";
@@ -676,6 +676,22 @@ function registerApplicationIpc(): void {
         deltaMilli: Number(value.deltaMilli), unitCost: Number(value.unitCost),
         reason: requiredText(value.reason, "Alasan", 3, 500),
         clientTxId: requiredText(value.clientTxId, "ID transaksi", 1, 64),
+      });
+    },
+    "inventory:stocktake-list": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk melihat riwayat stok opname.");
+      return listLocalStocktakes(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+      });
+    },
+    "inventory:stocktake-cancel": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membatalkan stok opname.");
+      const value = inputObject(raw);
+      return cancelLocalStocktake(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        stocktakeId: requiredText(value.stocktakeId, "ID opname", 1, 64),
       });
     },
     "inventory:stocktake-create": async (raw) => {
