@@ -545,7 +545,7 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
       <div class="section-heading"><div><p class="eyebrow">RIWAYAT</p><h2>Daftar pembelian</h2></div></div>
       <div id="purchase-list"><p class="muted">Memuat pembelian…</p></div>
     </section>`;
-  document.querySelector<HTMLButtonElement>("#back-dashboard")?.addEventListener("click", () => void renderHome(session));\n  document.querySelector<HTMLButtonElement>("#open-stock-transfers")?.addEventListener("click", () => void renderStockTransfers(session));
+  document.querySelector<HTMLButtonElement>("#back-dashboard")?.addEventListener("click", () => void renderHome(session));
   const supplierForm = document.querySelector<HTMLFormElement>("#supplier-form")!;
   const setSupplierForm = (supplier?: SupplierRow) => {
     supplierForm.hidden = !supplier && !supplierForm.hidden;
@@ -930,6 +930,7 @@ async function renderInventory(session: Extract<BizniSession, { authenticated: t
     <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">SESI OPNAME</p><h2>Stok opname tersimpan</h2></div></div><div id="stocktake-sessions"><p class="muted">Memuat sesi opname…</p></div></section>\n    <div id="inventory-list" class="product-list"><p class="muted">Memuat stok…</p></div>
     <section class="panel recent-panel inventory-history"><div class="section-heading"><div><p class="eyebrow">BUKU STOK</p><h2>Pergerakan terbaru</h2></div></div><div id="inventory-movements"><p class="muted">Memuat riwayat…</p></div></section>`;
   document.querySelector<HTMLButtonElement>("#back-dashboard")?.addEventListener("click", () => void renderHome(session));
+  document.querySelector<HTMLButtonElement>("#open-stock-transfers")?.addEventListener("click", () => void renderStockTransfers(session));
   document.querySelector<HTMLButtonElement>("#inventory-products")?.addEventListener("click", () => void renderProducts(session));
   document.querySelector<HTMLButtonElement>("#start-stocktake")?.addEventListener("click", async buttonEvent => {
     const button = buttonEvent.currentTarget as HTMLButtonElement;
