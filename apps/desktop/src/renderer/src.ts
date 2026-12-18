@@ -139,6 +139,15 @@ declare global {
       dispatchStockTransfer(input:{transferId:string}):Promise<{dispatched:true;movements:number;duplicate:boolean}>;
       receiveStockTransfer(input:{transferId:string;clientTxId:string;items:Array<{transferItemId:string;quantityMilli:number}>}):Promise<{received:true;completed:boolean;movements:number;duplicate:boolean}>;
       cancelStockTransfer(input:{transferId:string}):Promise<{cancelled:true;duplicate:boolean}>;
+\n      listWarehouses(): Promise<WarehouseRow[]>;
+      createWarehouse(input:{code:string;name:string}):Promise<{id:string;created:true}>;
+      getWarehouseInventory(input:{warehouseId:string;search?:string}):Promise<WarehouseInventoryRow[]>;
+      listStockTransfers():Promise<StockTransferSummary[]>;
+      createStockTransfer(input:{sourceWarehouseId:string;destinationWarehouseId:string;note?:string|null;items:Array<{variantId:string;quantityMilli:number}>}):Promise<StockTransfer>;
+      getStockTransfer(input:{transferId:string}):Promise<StockTransfer|null>;
+      dispatchStockTransfer(input:{transferId:string}):Promise<{dispatched:true;movements:number;duplicate:boolean}>;
+      receiveStockTransfer(input:{transferId:string;clientTxId:string;items:Array<{transferItemId:string;quantityMilli:number}>}):Promise<{received:true;completed:boolean;movements:number;duplicate:boolean}>;
+      cancelStockTransfer(input:{transferId:string}):Promise<{cancelled:true;duplicate:boolean}>;
 
       listStocktakes(): Promise<Array<{ id: string; status: "draft" | "completed" | "cancelled"; createdAt: string; itemCount: number; countedItems: number }>>;
       cancelStocktake(input: { stocktakeId: string }): Promise<{ cancelled: true; duplicate: boolean }>;
