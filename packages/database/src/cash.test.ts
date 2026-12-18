@@ -76,6 +76,36 @@ describe("local cash-session workflows", () => {
     })).rejects.toThrow(/sudah ditutup/);
   });
 
+  it("filters cash history by inclusive opening dates and rejects invalid ranges", async () => {
+    const ts = await setup();
+    await openLocalCashSession(database!, {
+      id:"cs-old",tenantId:"t1",branchId:"b1",cashierId:"u1",
+      openedAt:"2026-12-15T09:00:00.000Z",openingCash:10000,
+    });
+    await openLocalCashSession(database!, {
+      id:"cs-middle",tenantId:"t1",branchId:"b1",cashierId:"u1",
+      openedAt:"2026-12-17T09:00:00.000Z",openingCash:20000,
+    });
+    await openLocalCashSession(database!, {
+      id:"cs-new",tenantId:"t1",branchId:"b1",cashierId:"u1",
+      openedAt:"2026-12-19T09:00:00.000Z",openingCash:30000,
+    });
+    const filtered = await listLocalCashSessionHistory(database!, {
+      userId:"u1",tenantId:"t1",branchId:"b1",
+      startDate:"2026-12-16",endDate:"2026-12-18",
+    });
+    expect(filtered.map(row => row.id)).toEqual(["cs-middle"]);
+    await expect(listLocalCashSessionHistory(database!, {
+      userId:"u1",tenantId:"t1",branchId:"b1",startDate:"2026-12-20",endDate:"2026-12-18",
+    })).rejects.toThrow(/Tanggal awal tidak boleh melewati tanggal akhir/);
+    await expect(listLocalCashSessionHistory(database!, {
+      userId:"u1",tenantId:"t1",branchId:"b1",startDate:"2026-02-30",
+    })).rejects.toThrow(/Filter tanggal kas tidak valid/);
+    await expect(listLocalCashSessionHistory(database!, {
+      userId:"u1",tenantId:"t1",branchId:"wrong-branch",startDate:"2026-12-16",
+    })).rejects.toThrow();
+  });
+
   it("rejects fractional and negative Rupiah values before opening or recording cash", async () => {
     const ts = await setup();
     await expect(openLocalCashSession(database!, {
