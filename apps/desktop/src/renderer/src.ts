@@ -20,6 +20,7 @@ interface PosCatalogRow {
 interface PosTaxConfig { enabled: boolean; rateBp: number; inclusive: boolean }
 interface PosCashSession { id: string; openingCash: number; openedAt: string }
 interface PosPaymentMethod { id: string; name: string; type: "cash" | "transfer" | "qris" | "ewallet" | "card" }
+interface PosCustomer { id: string; name: string; whatsapp: string | null; isMember: boolean }
 interface PosCheckoutResult { saleId: string; invoiceNumber: string; grandTotal: number; paidAmount: number; changeAmount: number; duplicate: boolean }
 interface InventoryRow {
   variantId: string; productId: string; productName: string; variantName: string; sku: string;
@@ -84,10 +85,11 @@ declare global {
       closeCashSession(input: { cashSessionId: string; countedCash: number; note?: string | null }): Promise<{ id: string; expectedCash?: number; duplicate: boolean }>;
       getPosCatalog(input: { search?: string }): Promise<PosCatalogRow[]>;
       getPosPaymentMethods(): Promise<PosPaymentMethod[]>;
+      listPosCustomers(input: { search?: string }): Promise<PosCustomer[]>;
       getPosTaxConfig(): Promise<PosTaxConfig>;
       listPrinters(): Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
       printReceipt(input: { paperWidth: 58 | 80; printerName?: string | null }): Promise<{ success: true }>;
-      checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null }): Promise<PosCheckoutResult>;
+      checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null }): Promise<PosCheckoutResult>;
       listCustomers(input: { search?: string }): Promise<CustomerRow[]>;
       saveCustomer(input: { customer: { id?: string|null; name:string; whatsapp?:string|null; email?:string|null; address?:string|null; memberNumber?:string|null; membershipId?:string|null; isMember?:boolean; creditLimit?:number|null; note?:string|null } }): Promise<{id:string;created:boolean}>;
       listProducts(input: { search?: string; status?: "active" | "inactive" | "all" }): Promise<ProductRow[]>;
@@ -981,6 +983,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
             <div class="section-heading"><div><p class="eyebrow">PEMBAYARAN</p><h2 id="pos-payment-title">Selesaikan pembayaran</h2></div>
               <button id="pos-payment-close" class="secondary small" type="button">Tutup</button></div>
             <div class="payment-total"><span>Total belanja</span><strong id="pos-payment-total">Rp0</strong></div>
+            <label>Pelanggan (opsional)<select id="pos-customer"><option value="">Pelanggan umum</option></select></label>
             <label>Metode pembayaran<select id="pos-payment"></select></label>
             <label>Jumlah dibayarkan (Rp)<input id="pos-tendered" type="number" min="0" step="1" value="0" /></label>
             <div class="pos-change"><span>Kembalian</span><strong id="pos-change">Rp0</strong></div>
@@ -994,11 +997,14 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   document.querySelector<HTMLButtonElement>("#pos-back")?.addEventListener("click", () => void renderHome(session));
   let catalog: PosCatalogRow[] = [];
   let paymentMethods: PosPaymentMethod[] = [];
+  let posCustomers: PosCustomer[] = [];
   let taxConfig: PosTaxConfig = {enabled:false,rateBp:0,inclusive:false};
   const cart = new Map<string, { item: PosCatalogRow; quantityMilli: number }>();
   const itemsElement = document.getElementById("pos-items");
   const cartElement = document.getElementById("pos-cart");
   const paymentSelect = document.querySelector<HTMLSelectElement>("#pos-payment");
+  const customerSelect = document.querySelector<HTMLSelectElement>("#pos-customer");
+  const selectedCustomer = () => posCustomers.find(customer => customer.id === customerSelect?.value) ?? null;
   const tenderedInput = document.querySelector<HTMLInputElement>("#pos-tendered");
   const checkoutButton = document.querySelector<HTMLButtonElement>("#pos-checkout");
   const openPaymentButton = document.querySelector<HTMLButtonElement>("#pos-open-payment");
@@ -1019,7 +1025,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         allowDecimal: item.allowDecimal,
       }]));
       const totals = computeCart({lines: lines.map(line => ({variantId: line.item.variantId, quantity: line.quantityMilli / 1000}))},
-        priced, {isMember:false, tax:taxConfig});
+        priced, {isMember:selectedCustomer()?.isMember === true, tax:taxConfig});
       quoteSubtotal = totals.subtotal; quoteTotal = totals.grandTotal;
     }
     const subtotalEl = document.getElementById("pos-subtotal");
@@ -1126,6 +1132,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     }
   });
   paymentSelect?.addEventListener("change", renderTotals);
+  customerSelect?.addEventListener("change", renderTotals);
   const closePayment = () => { if (paymentModal) paymentModal.hidden = true; };
   openPaymentButton?.addEventListener("click", () => {
     if (!cart.size || !paymentModal) return;
@@ -1156,15 +1163,26 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (checkoutButton) { checkoutButton.disabled = true; checkoutButton.textContent = "Menyimpan transaksi…"; }
     if (message) { message.className = "message"; message.textContent = ""; }
     if (paymentMessage) { paymentMessage.className = "message"; paymentMessage.textContent = ""; }
-    const receiptLines = [...cart.values()].map(line => ({
-      name: line.item.productName + (line.item.variantName ? " · " + line.item.variantName : ""),
-      sku: line.item.sku, quantity: line.quantityMilli, price: line.item.branchPrice ?? line.item.sellPrice,
-    }));
+    const customer = selectedCustomer();
+    const receiptPriced = new Map<string, PricedVariant>([...cart.values()].map(({item}) => [item.variantId, {
+      variantId: item.variantId, sellPrice: item.sellPrice, branchPrice: item.branchPrice,
+      memberPrice: item.memberPrice, wholesalePrice: item.wholesalePrice,
+      wholesaleMinQty: item.wholesaleMinQtyMilli == null ? null : item.wholesaleMinQtyMilli / 1000,
+      allowDecimal: item.allowDecimal,
+    }]));
+    const receiptTotals = computeCart({lines:[...cart.values()].map(line => ({variantId:line.item.variantId,quantity:line.quantityMilli/1000}))},
+      receiptPriced, {isMember:customer?.isMember === true, tax:taxConfig});
+    const receiptLines = receiptTotals.lines.map(line => {
+      const item = cart.get(line.variantId)!.item;
+      return {name:item.productName + (item.variantName ? " · " + item.variantName : ""),
+        sku:item.sku, quantity:Math.round(line.quantity * 1000), price:line.unitPrice, lineTotal:line.lineTotal};
+    });
     const note = document.querySelector<HTMLInputElement>("#pos-note")?.value || null;
     try {
       const result = await window.bizni.checkoutPos({
         lines: [...cart.values()].map(line => ({variantId:line.item.variantId,quantityMilli:line.quantityMilli})),
         paymentMethodId: method.id, tendered, cashSessionId: cashSession.id, note,
+        customerId: customer?.id ?? null,
       });
       const receiptTime = new Date().toLocaleString("id-ID");
       document.documentElement.style.setProperty("--receipt-width", readPrintSettings().paperWidth + "mm");
@@ -1172,8 +1190,8 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         <section class="receipt-print">
           <div class="receipt-brand">${readBranding().logo ? `<img src="${readBranding().logo}" alt="Logo" />` : "<strong>BIZNI</strong>"}</div>
           <h2>${escapeHtml(session.businessName)}</h2><p>${escapeHtml(session.branchName)}</p>
-          <hr /><p>No. ${escapeHtml(result.invoiceNumber)}</p><p>${receiptTime}</p><hr />
-          ${receiptLines.map(line => `<div class="receipt-line"><span>${escapeHtml(line.name)}<br />${quantityFormat(line.quantity)} × ${moneyFormat(line.price)}</span><strong>${moneyFormat(Math.round(line.price * line.quantity / 1000))}</strong></div>`).join("")}
+          <hr /><p>No. ${escapeHtml(result.invoiceNumber)}</p><p>${receiptTime}</p>${customer ? `<p>Pelanggan: ${escapeHtml(customer.name)}${customer.isMember ? " · Member" : ""}</p>` : ""}<hr />
+          ${receiptLines.map(line => `<div class="receipt-line"><span>${escapeHtml(line.name)}<br />${quantityFormat(line.quantity)} × ${moneyFormat(line.price)}</span><strong>${moneyFormat(line.lineTotal)}</strong></div>`).join("")}
           <hr /><div class="receipt-line"><strong>Total</strong><strong>${moneyFormat(result.grandTotal)}</strong></div>
           <div class="receipt-line"><span>${escapeHtml(method.name)}</span><span>${moneyFormat(result.paidAmount)}</span></div>
           <div class="receipt-line"><span>Kembalian</span><strong>${moneyFormat(result.changeAmount)}</strong></div>
@@ -1239,9 +1257,10 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     }
   };
   try {
-    const [items, methods, tax] = await Promise.all([window.bizni.getPosCatalog({}), window.bizni.getPosPaymentMethods(), window.bizni.getPosTaxConfig()]);
-    catalog = items; paymentMethods = methods; taxConfig = tax;
+    const [items, methods, tax, customers] = await Promise.all([window.bizni.getPosCatalog({}), window.bizni.getPosPaymentMethods(), window.bizni.getPosTaxConfig(), window.bizni.listPosCustomers({})]);
+    catalog = items; paymentMethods = methods; taxConfig = tax; posCustomers = customers;
     if (paymentSelect) paymentSelect.innerHTML = methods.map(method => `<option value="${method.id}">${escapeHtml(method.name)}</option>`).join("");
+    if (customerSelect) customerSelect.innerHTML = `<option value="">Pelanggan umum</option>` + customers.map(customer => `<option value="${customer.id}">${escapeHtml(customer.name)}${customer.isMember ? " · Member" : ""}${customer.whatsapp ? " · " + escapeHtml(customer.whatsapp) : ""}</option>`).join("");
     if (!methods.length && message) message.textContent = "Belum ada metode pembayaran aktif.";
     renderCatalog(); renderCart(); renderTotals();
     const searchInput = document.querySelector<HTMLInputElement>('#pos-search input[name="search"]'); searchInput?.focus();
