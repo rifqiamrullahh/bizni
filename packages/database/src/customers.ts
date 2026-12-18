@@ -120,3 +120,34 @@ export async function saveLocalCustomer(
     return {id,created:true};
   });
 }
+
+
+export interface LocalPosCustomer {
+  id: string;
+  name: string;
+  whatsapp: string | null;
+  isMember: boolean;
+}
+
+/** Cashier-safe customer lookup: POS access is sufficient; management permissions are not required. */
+export async function listLocalPosCustomers(
+  database: SqliteMigrationAdapter,
+  input: { userId: string; tenantId: string; search?: string },
+): Promise<LocalPosCustomer[]> {
+  await assertLocalAuthorization(database, {
+    userId: input.userId, tenantId: input.tenantId, permission: "pos.access",
+  });
+  const term = (input.search ?? "").trim().slice(0, 100);
+  const rows = await database.query<{
+    id: string; name: string; whatsapp: string | null; is_member: number;
+  }>(
+    `SELECT id, name, whatsapp, is_member FROM customers
+     WHERE tenant_id = ? AND deleted_at IS NULL
+       AND (? = '' OR name LIKE '%' || ? || '%' OR whatsapp LIKE '%' || ? || '%' OR member_number LIKE '%' || ? || '%')
+     ORDER BY name COLLATE NOCASE LIMIT 500;`,
+    [input.tenantId, term, term, term, term],
+  );
+  return rows.map(row => ({
+    id: row.id, name: row.name, whatsapp: row.whatsapp, isMember: row.is_member === 1,
+  }));
+}
