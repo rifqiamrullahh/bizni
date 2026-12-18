@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld("bizni", {
   saveProduct: (input: DesktopCommandMap["products:save"]["input"]) => invoke("products:save", input),
   archiveProduct: (input: DesktopCommandMap["products:archive"]["input"]) => invoke("products:archive", input),
   previewProductImport: () => invoke("products:import-preview"),
+  exportProducts: () => invoke("products:export"),
   importProducts: (input: DesktopCommandMap["products:import"]["input"]) => invoke("products:import", input),
   listInventory: (input: DesktopCommandMap["inventory:list"]["input"]) => invoke("inventory:list", input),
   getInventoryMovements: () => invoke("inventory:movements"),
