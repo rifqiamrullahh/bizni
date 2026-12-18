@@ -42,7 +42,7 @@ contextBridge.exposeInMainWorld("bizni", {
   listInventory: (input: DesktopCommandMap["inventory:list"]["input"]) => invoke("inventory:list", input),
   getInventoryMovements: () => invoke("inventory:movements"),
   listWarehouses: () => invoke("inventory:warehouses-list"),
-  createWarehouse: (input: DesktopCommandMap["inventory:warehouse-create"]["input"]) => invoke("inventory:warehouse-create", input),
+  createWarehouse: (input: DesktopCommandMap["inventory:warehouse-create"]["input"]) => invoke("inventory:warehouse-create", input),\n  getWarehouseInventory: (input: DesktopCommandMap["inventory:warehouse-inventory"]["input"]) => invoke("inventory:warehouse-inventory", input),
   listStockTransfers: () => invoke("inventory:transfers-list"),
   createStockTransfer: (input: DesktopCommandMap["inventory:transfer-create"]["input"]) => invoke("inventory:transfer-create", input),
   getStockTransfer: (input: DesktopCommandMap["inventory:transfer-get"]["input"]) => invoke("inventory:transfer-get", input),
