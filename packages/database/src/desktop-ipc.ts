@@ -46,6 +46,7 @@ export interface DesktopCommandMap {
   "products:save": { input: { product: LocalProductInput }; output: { id: string; created: boolean; variantsSaved: number } };
   "products:archive": { input: { productId: string }; output: { success: true } };
   "products:import-preview": { input: undefined; output: ProductImportPreview | null };
+  "products:export": { input: undefined; output: { saved: boolean } };
   "products:import": { input: { records: ProductImportRecord[] }; output: { imported: number; skipped: number; failed: Array<{ row: number; name: string; reason: string }> } };
   "inventory:list": { input: { search?: string }; output: LocalInventoryRow[] };
   "inventory:movements": { input: undefined; output: LocalInventoryMovement[] };
@@ -103,7 +104,7 @@ export function registerDesktopIpc(
       if (!isTrustedSender(event.sender)) throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
       if ((channel === "app:get-version" || channel === "database:get-status" ||
            channel === "setup:get-status" || channel === "dashboard:get-summary" ||
-           channel === "products:get-options" || channel === "products:import-preview" || channel === "cash:get-session" ||
+           channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" ||
            channel === "inventory:movements" || channel === "suppliers:list" ||
            channel === "purchases:list" || channel === "pos:get-payment-methods" ||
            channel === "pos:get-tax-config" || channel === "pos:list-printers" || channel === "auth:logout" ||
