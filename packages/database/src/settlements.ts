@@ -405,11 +405,23 @@ export async function collectLocalReceivable(
       userId: input.createdBy, tenantId: input.tenantId,
       permission: "receivables.manage", branchId: receivable[0].branch_id,
     });
-    const existing = await database.query<{ id: string }>(
-      "SELECT id FROM receivable_payments WHERE tenant_id = ? AND client_tx_id = ?;",
+    const existing = await database.query<{
+      id: string; receivable_id: string; payment_method_id: string; amount: number;
+      reference: string | null; created_by: string;
+    }>(
+      `SELECT id, receivable_id, payment_method_id, amount, reference, created_by
+       FROM receivable_payments WHERE tenant_id = ? AND client_tx_id = ?;`,
       [input.tenantId, input.clientTxId],
     );
-    if (existing[0]) return { id: existing[0].id, duplicate: true };
+    if (existing[0]) {
+      const row = existing[0];
+      if (row.receivable_id !== input.receivableId || row.payment_method_id !== input.paymentMethodId ||
+          Number(row.amount) !== input.amount || row.reference !== (input.reference ?? null) ||
+          row.created_by !== input.createdBy) {
+        throw new Error("ID transaksi pembayaran piutang sudah digunakan untuk data yang berbeda.");
+      }
+      return { id: row.id, duplicate: true };
+    }
 
     await database.query(
       `INSERT INTO receivable_payments (
