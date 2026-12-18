@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld("bizni", {
   getDatabaseStatus: () => invoke("database:get-status"),
   getSetupStatus: () => invoke("setup:get-status"),
   getDashboardSummary: () => invoke("dashboard:get-summary"),
-  getCashSession: () => invoke("cash:get-session"),
+  getCashSession: () => invoke("cash:get-session"),\n  listCashSessionHistory: () => invoke("cash:list-history"),
   openCashSession: (input: DesktopCommandMap["cash:open-session"]["input"]) => invoke("cash:open-session", input),
   closeCashSession: (input: DesktopCommandMap["cash:close-session"]["input"]) => invoke("cash:close-session", input),
   recordCashMovement: (input: DesktopCommandMap["cash:record-movement"]["input"]) => invoke("cash:record-movement", input),

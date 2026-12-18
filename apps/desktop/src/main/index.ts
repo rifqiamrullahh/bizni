@@ -19,7 +19,7 @@ import { assertLocalAuthorization } from "../../../../packages/database/src/auth
 import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalProduct, archiveLocalProduct, type LocalProductInput } from "../../../../packages/database/src/products";
 import { previewProductImport, type ProductImportMapping, type ProductImportRecord } from "../../../../packages/database/src/product-import";
 import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
-import { getLocalCashSession, openLocalCashSession, closeLocalCashSession, recordLocalCashMovement } from "../../../../packages/database/src/cash";
+import { getLocalCashSession, listLocalCashSessionHistory, openLocalCashSession, closeLocalCashSession, recordLocalCashMovement } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
 import { createLocalStocktake, getLocalStocktake, saveLocalStocktakeCounts, finalizeLocalStocktake, listLocalStocktakes, cancelLocalStocktake } from "../../../../packages/database/src/stocktake";
 import { listLocalWarehouses, listLocalWarehouseInventory, createLocalWarehouse, listLocalStockTransfers, createLocalStockTransfer, getLocalStockTransfer, dispatchLocalStockTransfer, receiveLocalStockTransfer, cancelLocalStockTransfer } from "../../../../packages/database/src/stock-transfer";
@@ -271,7 +271,7 @@ function registerApplicationIpc(): void {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
       });
     },
-    "cash:open-session": async (raw) => {
+    "cash:list-history": async () => {\n      const session = localSession;\n      if (!session) throw new Error("Silakan login untuk melihat riwayat kas.");\n      return listLocalCashSessionHistory(requireDatabase(), {\n        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,\n      });\n    },\n    "cash:open-session": async (raw) => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk membuka sesi kas.");
       const value = inputObject(raw);

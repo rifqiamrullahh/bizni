@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applyMigrations } from "./migrations";
 import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
-import { closeLocalCashSession, getLocalCashSession, openLocalCashSession, recordLocalCashMovement } from "./cash";
+import { closeLocalCashSession, getLocalCashSession, listLocalCashSessionHistory, openLocalCashSession, recordLocalCashMovement } from "./cash";
 
 describe("local cash-session workflows", () => {
   let database: NodeSqliteAdapter | undefined;

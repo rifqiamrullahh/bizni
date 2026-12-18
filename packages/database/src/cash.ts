@@ -223,3 +223,72 @@ export async function getLocalCashSession(
   const row = rows[0];
   return row ? { id: row.id, openingCash: Number(row.opening_cash), openedAt: row.opened_at } : null;
 }
+
+
+export interface LocalCashSessionHistoryRow {
+  id: string;
+  branchId: string;
+  branchName: string;
+  cashierId: string;
+  cashierName: string;
+  openedAt: string;
+  closedAt: string | null;
+  openingCash: number;
+  cashSales: number;
+  cashIn: number;
+  cashOut: number;
+  expenses: number;
+  expectedCash: number | null;
+  countedCash: number | null;
+  difference: number | null;
+  note: string | null;
+}
+
+export async function listLocalCashSessionHistory(
+  database: SqliteMigrationAdapter,
+  input: { userId: string; tenantId: string; branchId: string },
+): Promise<LocalCashSessionHistoryRow[]> {
+  await assertLocalAuthorization(database, {
+    userId: input.userId, tenantId: input.tenantId,
+    permission: "cash.manage", branchId: input.branchId,
+  });
+  const rows = await database.query<{
+    id: string; branch_id: string; branch_name: string; cashier_id: string; cashier_name: string;
+    opened_at: string; closed_at: string | null; opening_cash: number; cash_sales: number;
+    cash_in: number; cash_out: number; expenses: number; expected_cash: number | null;
+    counted_cash: number | null; note: string | null;
+  }>(
+    `SELECT cs.id, cs.branch_id, b.name AS branch_name, cs.cashier_id,
+       p.full_name AS cashier_name, cs.opened_at, cs.closed_at, cs.opening_cash,
+       COALESCE((SELECT SUM(sp.amount) FROM sale_payments sp
+         JOIN sales s ON s.tenant_id=sp.tenant_id AND s.id=sp.sale_id
+         WHERE s.tenant_id=cs.tenant_id AND s.cash_session_id=cs.id AND sp.type='cash'),0) AS cash_sales,
+       COALESCE((SELECT SUM(cm.amount) FROM cash_movements cm
+         WHERE cm.tenant_id=cs.tenant_id AND cm.cash_session_id=cs.id AND cm.type='cash_in'),0) AS cash_in,
+       COALESCE((SELECT SUM(cm.amount) FROM cash_movements cm
+         WHERE cm.tenant_id=cs.tenant_id AND cm.cash_session_id=cs.id AND cm.type='cash_out'),0) AS cash_out,
+       COALESCE((SELECT SUM(cm.amount) FROM cash_movements cm
+         WHERE cm.tenant_id=cs.tenant_id AND cm.cash_session_id=cs.id AND cm.type='expense'),0) AS expenses,
+       cs.expected_cash, cs.counted_cash, cs.note
+     FROM cash_sessions cs
+     JOIN branches b ON b.tenant_id=cs.tenant_id AND b.id=cs.branch_id
+     JOIN profiles p ON p.id=cs.cashier_id
+     WHERE cs.tenant_id=? AND cs.branch_id=?
+     ORDER BY cs.opened_at DESC LIMIT 200;`,
+    [input.tenantId, input.branchId],
+  );
+  return rows.map(row => {
+    const openingCash=Number(row.opening_cash), cashSales=Number(row.cash_sales);
+    const cashIn=Number(row.cash_in), cashOut=Number(row.cash_out), expenses=Number(row.expenses);
+    const expected = row.expected_cash == null ? null : Number(row.expected_cash);
+    const counted = row.counted_cash == null ? null : Number(row.counted_cash);
+    return {
+      id:row.id, branchId:row.branch_id, branchName:row.branch_name,
+      cashierId:row.cashier_id, cashierName:row.cashier_name, openedAt:row.opened_at,
+      closedAt:row.closed_at, openingCash, cashSales, cashIn, cashOut, expenses,
+      expectedCash:expected, countedCash:counted,
+      difference:expected == null || counted == null ? null : counted-expected,
+      note:row.note,
+    };
+  });
+}
