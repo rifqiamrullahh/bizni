@@ -114,6 +114,7 @@ declare global {
       saveProduct(input: { product: ProductSaveInput }): Promise<{ id: string; created: boolean; variantsSaved: number }>;
       archiveProduct(input: { productId: string }): Promise<{ success: true }>;
       previewProductImport(): Promise<ProductImportPreview | null>;
+      exportProducts(): Promise<{ saved: boolean }>;
       importProducts(input: { records: ProductImportRecord[] }): Promise<{ imported: number; skipped: number; failed: Array<{ row: number; name: string; reason: string }> }>;
       listInventory(input: { search?: string }): Promise<InventoryRow[]>;
       getInventoryMovements(): Promise<InventoryMovement[]>;
@@ -895,12 +896,24 @@ async function renderProducts(session: Extract<BizniSession, { authenticated: tr
   if (!appRoot) return;
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">KATALOG</p><h1>Produk</h1><p class="description">Kelola produk, varian, harga, barcode, dan stok awal.</p></div>
-    <div class="heading-actions"><button id="import-products" class="secondary" type="button">Import Excel/CSV</button><button id="new-product" type="button">+ Tambah produk</button><button id="back-dashboard" class="secondary" type="button">Dashboard</button></div></div>
+    <div class="heading-actions"><button id="export-products" class="secondary" type="button">Export Excel</button><button id="import-products" class="secondary" type="button">Import Excel/CSV</button><button id="new-product" type="button">+ Tambah produk</button><button id="back-dashboard" class="secondary" type="button">Dashboard</button></div></div>
     <form id="product-search" class="search-bar"><input name="search" value="${escapeHtml(search)}" placeholder="Cari nama produk atau SKU…" /><button type="submit">Cari</button></form>
     <div id="product-list" class="product-list"><p class="muted">Memuat produk…</p></div>`;
   document.querySelector<HTMLButtonElement>("#back-dashboard")?.addEventListener("click", () => void renderHome(session));
   document.querySelector<HTMLButtonElement>("#new-product")?.addEventListener("click", () => void renderProductForm(session));
   document.querySelector<HTMLButtonElement>("#import-products")?.addEventListener("click", () => void openProductImport(session, search));
+  document.querySelector<HTMLButtonElement>("#export-products")?.addEventListener("click", async () => {
+    const button = document.querySelector<HTMLButtonElement>("#export-products");
+    if (button) { button.disabled = true; button.textContent = "Menyiapkan…"; }
+    try {
+      const result = await window.bizni.exportProducts();
+      if (result.saved) showMessage("Data produk berhasil diekspor ke Excel.", "success");
+    } catch (error) {
+      showMessage(error instanceof Error ? error.message : "Ekspor produk gagal.");
+    } finally {
+      if (button) { button.disabled = false; button.textContent = "Export Excel"; }
+    }
+  });
   document.querySelector<HTMLFormElement>("#product-search")?.addEventListener("submit", (event) => {
     event.preventDefault(); const data = new FormData(event.currentTarget as HTMLFormElement);
     void renderProducts(session, String(data.get("search") ?? ""));
