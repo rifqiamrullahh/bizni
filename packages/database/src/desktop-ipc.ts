@@ -1,7 +1,6 @@
 import type { LocalProductInput, LocalProductListRow, LocalProductOptions } from "./products";
 import type { LocalPosCatalogRow, LocalPosPaymentMethod, LocalPosCheckoutResult } from "./pos";
 import type { LocalCashSessionSummary, CashSessionResult } from "./cash";
-import type { CashMovementInput } from "./cash";
 import type { LocalInventoryRow, LocalInventoryMovement } from "./inventory";
 import type { LocalSupplierRow, LocalPurchaseRow, LocalPurchaseDetail } from "./purchasing";
 import type { LocalCustomerInput, LocalCustomerRow, LocalPosCustomer } from "./customers";
