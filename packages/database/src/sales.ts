@@ -85,6 +85,8 @@ interface SequenceRow extends Record<string, unknown> {
 
 interface VariantRow extends Record<string, unknown> {
   id: string;
+  product_name: string;
+  sku: string;
   track_stock: number;
   is_available: number | null;
   status: string;
@@ -257,7 +259,7 @@ export async function commitLocalSale(
 
     const variantIds = [...new Set(input.items.map((item) => item.variantId))];
     const variants = await database.query<VariantRow>(
-      `SELECT pv.id, p.track_stock, p.status, p.deleted_at,
+      `SELECT pv.id, p.name AS product_name, pv.sku, p.track_stock, p.status, p.deleted_at,
         bp.is_available
        FROM product_variants pv
        JOIN products p ON p.tenant_id = pv.tenant_id AND p.id = pv.product_id
@@ -285,8 +287,14 @@ export async function commitLocalSale(
         "SELECT quantity_milli FROM stock_balances WHERE tenant_id = ? AND warehouse_id = ? AND variant_id = ?;",
         [input.tenantId, input.warehouseId, variantId],
       );
-      if (Number(stock[0]?.quantity_milli ?? 0) < quantityMilli) {
-        throw new Error("Stok tidak mencukupi untuk menyelesaikan penjualan.");
+      const availableMilli = Number(stock[0]?.quantity_milli ?? 0);
+      if (availableMilli < quantityMilli) {
+        const available = (availableMilli / 1000).toLocaleString("id-ID", { maximumFractionDigits: 3 });
+        const requested = (quantityMilli / 1000).toLocaleString("id-ID", { maximumFractionDigits: 3 });
+        const variant = variantMap.get(variantId)!;
+        throw new Error(
+          `Stok ${variant.product_name} (${variant.sku}) tidak mencukupi. Tersedia ${available}, diminta ${requested}. Buka menu Persediaan lalu pilih Sesuaikan stok untuk mencatat stok fisik.`,
+        );
       }
     }
 
