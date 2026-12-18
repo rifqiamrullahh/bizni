@@ -5,6 +5,7 @@ import type { LocalInventoryRow, LocalInventoryMovement } from "./inventory";
 import type { LocalSupplierRow, LocalPurchaseRow, LocalPurchaseDetail } from "./purchasing";
 import type { LocalCustomerInput, LocalCustomerRow, LocalPosCustomer } from "./customers";
 import type { LocalSaleHistoryRow, LocalSaleDetail, LocalSaleReturnRequest, LocalSaleReturnResult } from "./sales";
+import type { ProductImportPreview, ProductImportRecord } from "./product-import";
 
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
@@ -44,6 +45,8 @@ export interface DesktopCommandMap {
   "products:get-options": { input: undefined; output: LocalProductOptions };
   "products:save": { input: { product: LocalProductInput }; output: { id: string; created: boolean; variantsSaved: number } };
   "products:archive": { input: { productId: string }; output: { success: true } };
+  "products:import-preview": { input: undefined; output: ProductImportPreview | null };
+  "products:import": { input: { records: ProductImportRecord[] }; output: { imported: number; skipped: number; failed: Array<{ row: number; name: string; reason: string }> } };
   "inventory:list": { input: { search?: string }; output: LocalInventoryRow[] };
   "inventory:movements": { input: undefined; output: LocalInventoryMovement[] };
   "inventory:adjust": {
@@ -100,7 +103,7 @@ export function registerDesktopIpc(
       if (!isTrustedSender(event.sender)) throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
       if ((channel === "app:get-version" || channel === "database:get-status" ||
            channel === "setup:get-status" || channel === "dashboard:get-summary" ||
-           channel === "products:get-options" || channel === "cash:get-session" ||
+           channel === "products:get-options" || channel === "products:import-preview" || channel === "cash:get-session" ||
            channel === "inventory:movements" || channel === "suppliers:list" ||
            channel === "purchases:list" || channel === "pos:get-payment-methods" ||
            channel === "pos:get-tax-config" || channel === "pos:list-printers" || channel === "auth:logout" ||
