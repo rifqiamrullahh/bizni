@@ -46,6 +46,9 @@ interface StockTransferSummary {
   id:string; status:"draft"|"in_transit"|"completed"|"cancelled"; sourceWarehouseName:string;
   destinationWarehouseName:string; createdAt:string; itemCount:number; receivedItems:number;
 }
+interface ReceivableRow {id:string;invoiceNumber:string;customerName:string;branchName:string;originalAmount:number;paidAmount:number;balance:number;status:"open"|"partial"|"paid";dueDate:string|null;createdAt:string;paymentCount:number}
+interface ReceivablePaymentMethod {id:string;name:string;type:string}
+interface ReceivableDetail extends ReceivableRow {customerWhatsapp:string|null;payments:Array<{id:string;amount:number;reference:string|null;paidAt:string;methodName:string;createdByName:string}>}
 interface ReportData {
  summary:{startDate:string;endDate:string;transactions:number;grossSales:number;refunds:number;netSales:number;discounts:number;tax:number;paidAtSale:number;outstandingAtSale:number;receivablesCreated:number;receivablesCollected:number;cashIn:number;cashOut:number;expenses:number};
  daily:Array<{date:string;transactions:number;grossSales:number;refunds:number;netSales:number;paid:number}>;
@@ -158,6 +161,11 @@ declare global {
       finalizeStocktake(input: { stocktakeId: string }): Promise<{ completed: true; movements: number; duplicate: boolean }>;
       adjustInventory(input: { variantId: string; deltaMilli: number; unitCost: number; reason: string; clientTxId: string }): Promise<{ id: string; duplicate: boolean; quantityMilli: number }>;
       getReports(input:{startDate:string;endDate:string}):Promise<ReportData>;
+      listReceivables(input:{search?:string;status?:"open"|"partial"|"paid"|"all"}):Promise<ReceivableRow[]>;
+      getReceivable(input:{receivableId:string}):Promise<ReceivableDetail|null>;
+      listReceivablePaymentMethods():Promise<ReceivablePaymentMethod[]>;
+      collectReceivable(input:{receivableId:string;paymentMethodId:string;clientTxId:string;amount:number;reference?:string|null}):Promise<{id:string;duplicate:boolean}>;
+
       listTeamRoles():Promise<TeamRole[]>;
       listTeamStaff():Promise<TeamStaff[]>;
       listTeamBranches():Promise<TeamBranch[]>;
@@ -337,7 +345,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
     <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="reports-button" class="secondary" type="button">Laporan</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
+    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="receivables-button" class="secondary" type="button">Piutang</button><button id="reports-button" class="secondary" type="button">Laporan</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
@@ -352,6 +360,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   document.querySelector<HTMLButtonElement>("#purchases-button")?.addEventListener("click", () => void renderPurchasing(session));
   document.querySelector<HTMLButtonElement>("#customers-button")?.addEventListener("click", () => void renderCustomers(session));
   document.querySelector<HTMLButtonElement>("#sales-button")?.addEventListener("click", () => void renderSales(session));
+  document.querySelector<HTMLButtonElement>("#receivables-button")?.addEventListener("click", () => void renderReceivables(session));
   document.querySelector<HTMLButtonElement>("#reports-button")?.addEventListener("click", () => void renderReports(session));
   document.querySelector<HTMLButtonElement>("#team-button")?.addEventListener("click", () => void renderTeam(session));
   document.querySelector<HTMLButtonElement>("#settings-button")?.addEventListener("click", () => void renderSettings(session));
@@ -460,6 +469,54 @@ async function renderSaleDetail(session: Extract<BizniSession, { authenticated: 
     host.innerHTML += '<div class="form-actions"><button id="reprint-sale" type="button">Cetak ulang nota</button></div>';
     document.querySelector<HTMLButtonElement>("#reprint-sale")?.addEventListener("click",async()=>{const settings=readPrintSettings();try{await window.bizni.printSale({saleId:sale.id,paperWidth:settings.paperWidth,printerName:settings.printerName||null});window.alert("Nota dikirim ke printer.");}catch(error){window.alert(error instanceof Error?error.message:"Gagal mencetak nota.");}});
   }catch(error){if(host)host.textContent=error instanceof Error?error.message:"Detail transaksi gagal dimuat.";}
+}
+async function renderReceivables(session:Extract<BizniSession,{authenticated:true}>,search="",status:"open"|"partial"|"paid"|"all"="open"):Promise<void>{
+ if(!appRoot)return;
+ appRoot.innerHTML=`
+ <div class="page-heading"><div><p class="eyebrow">KEUANGAN</p><h1>Piutang pelanggan</h1><p class="description">Pantau tagihan penjualan kredit, jatuh tempo, pembayaran sebagian, dan pelunasan.</p></div><div class="heading-actions"><button id="receivables-back" class="secondary" type="button">Dashboard</button></div></div>
+ <section class="panel recent-panel"><form id="receivables-filter" class="search-bar"><input name="search" value="${escapeHtml(search)}" placeholder="Cari nomor nota atau pelanggan…"/><select name="status"><option value="open" ${status==="open"?"selected":""}>Belum lunas</option><option value="partial" ${status==="partial"?"selected":""}>Dibayar sebagian</option><option value="paid" ${status==="paid"?"selected":""}>Lunas</option><option value="all" ${status==="all"?"selected":""}>Semua status</option></select><button type="submit">Cari</button></form><div id="receivables-list"><p class="muted">Memuat piutang…</p></div></section>`;
+ document.querySelector("#receivables-back")?.addEventListener("click",()=>void renderHome(session));
+ document.querySelector<HTMLFormElement>("#receivables-filter")?.addEventListener("submit",event=>{
+  event.preventDefault();const data=new FormData(event.currentTarget as HTMLFormElement);
+  const nextStatus=String(data.get("status")) as "open"|"partial"|"paid"|"all";
+  void renderReceivables(session,String(data.get("search")??"").trim(),nextStatus);
+ });
+ const host=document.getElementById("receivables-list");
+ try{
+  const rows=await window.bizni.listReceivables({search,status});if(!host)return;
+  const labels={open:"Belum lunas",partial:"Dibayar sebagian",paid:"Lunas"};
+  host.innerHTML=rows.length?`<div class="sales-list">${rows.map(row=>`<article class="sale-row"><div><strong>${escapeHtml(row.invoiceNumber)} · ${escapeHtml(row.customerName)}</strong><span>Jatuh tempo: ${row.dueDate?escapeHtml(new Date(row.dueDate+"T00:00:00+07:00").toLocaleDateString("id-ID")):"Tidak ditentukan"} · ${labels[row.status]}</span><span>Tagihan ${moneyFormat(row.originalAmount)} · Terbayar ${moneyFormat(row.paidAmount)} · Sisa ${moneyFormat(row.balance)}</span><span>${row.paymentCount} pembayaran</span></div><button type="button" class="secondary small" data-receivable-id="${escapeHtml(row.id)}">Detail & bayar</button></article>`).join("")}</div>`:'<p class="muted">Tidak ada piutang pada filter ini.</p>';
+  host.querySelectorAll<HTMLButtonElement>("[data-receivable-id]").forEach(button=>button.addEventListener("click",()=>void renderReceivableDetail(session,button.dataset.receivableId||"",search,status)));
+ }catch(error){if(host)host.textContent=error instanceof Error?error.message:"Daftar piutang gagal dimuat.";}
+}
+async function renderReceivableDetail(session:Extract<BizniSession,{authenticated:true}>,receivableId:string,search:string,status:"open"|"partial"|"paid"|"all"):Promise<void>{
+ if(!appRoot)return;
+ appRoot.innerHTML='<div class="page-heading"><div><p class="eyebrow">KEUANGAN</p><h1>Detail piutang</h1></div><div class="heading-actions"><button id="receivable-back" class="secondary" type="button">Kembali</button></div></div><section id="receivable-detail" class="panel"><p class="muted">Memuat detail…</p></section>';
+ document.querySelector("#receivable-back")?.addEventListener("click",()=>void renderReceivables(session,search,status));
+ const host=document.getElementById("receivable-detail");if(!host)return;
+ try{
+  const detail=await window.bizni.getReceivable({receivableId});if(!detail){host.textContent="Piutang tidak ditemukan.";return;}
+  let methods:ReceivablePaymentMethod[]=[];
+  try{methods=await window.bizni.listReceivablePaymentMethods();}catch{/* View-only users can still inspect payment history. */}
+  const statusLabel={open:"Belum lunas",partial:"Dibayar sebagian",paid:"Lunas"};
+  host.innerHTML=`
+   <div class="section-heading"><div><p class="eyebrow">${escapeHtml(detail.invoiceNumber)}</p><h2>${escapeHtml(detail.customerName)}</h2><p class="muted">${escapeHtml(detail.branchName)} · ${detail.customerWhatsapp?escapeHtml(detail.customerWhatsapp):"Tanpa nomor WhatsApp"}</p></div><strong>${statusLabel[detail.status]}</strong></div>
+   <div class="stats-grid"><article class="stat-card"><span>Tagihan awal</span><strong>${moneyFormat(detail.originalAmount)}</strong></article><article class="stat-card"><span>Sudah dibayar</span><strong>${moneyFormat(detail.paidAmount)}</strong></article><article class="stat-card"><span>Sisa tagihan</span><strong>${moneyFormat(detail.balance)}</strong></article></div>
+   <p class="muted">Jatuh tempo: ${detail.dueDate?escapeHtml(new Date(detail.dueDate+"T00:00:00+07:00").toLocaleDateString("id-ID")):"Tidak ditentukan"} · Dibuat ${escapeHtml(new Date(detail.createdAt).toLocaleString("id-ID"))}</p>
+   <div class="section-heading"><div><p class="eyebrow">RIWAYAT</p><h2>Pembayaran</h2></div></div>
+   ${detail.payments.length?`<div class="sales-list">${detail.payments.map(payment=>`<div class="sale-row"><div><strong>${moneyFormat(payment.amount)} · ${escapeHtml(payment.methodName)}</strong><span>${escapeHtml(new Date(payment.paidAt).toLocaleString("id-ID"))} · ${escapeHtml(payment.createdByName)}</span><span>Referensi: ${escapeHtml(payment.reference||"—")}</span></div></div>`).join("")}</div>`:'<p class="muted">Belum ada pembayaran.</p>'}
+   ${detail.balance>0&&methods.length?`<form id="receivable-payment-form" class="form-grid"><h2>Catat pembayaran</h2><label>Metode pembayaran<select name="paymentMethodId" required>${methods.map(method=>`<option value="${escapeHtml(method.id)}">${escapeHtml(method.name)}</option>`).join("")}</select></label><label>Nominal pembayaran<input name="amount" type="number" min="1" max="${detail.balance}" step="1" value="${detail.balance}" required/></label><label>Referensi (opsional)<input name="reference" maxlength="120" placeholder="Nomor transfer atau catatan"/></label><p id="receivable-payment-message" class="message" role="status"></p><div class="form-actions"><button type="submit">Simpan pembayaran</button></div></form>`:detail.balance>0?'<p class="muted">Akun ini hanya memiliki izin melihat piutang. Minta pemilik atau petugas berwenang mencatat pembayaran.</p>':'<p class="message success">Piutang sudah lunas.</p>'}`;
+  document.querySelector<HTMLFormElement>("#receivable-payment-form")?.addEventListener("submit",async event=>{
+   event.preventDefault();const form=event.currentTarget as HTMLFormElement,data=new FormData(form);
+   const button=form.querySelector<HTMLButtonElement>('button[type="submit"]')!,message=document.getElementById("receivable-payment-message")!;
+   const amount=Number(data.get("amount"));
+   if(!Number.isSafeInteger(amount)||amount<=0||amount>detail.balance){message.className="message error";message.textContent="Nominal harus bilangan Rupiah positif dan tidak melebihi sisa tagihan.";return;}
+   button.disabled=true;
+   try{await window.bizni.collectReceivable({receivableId,paymentMethodId:String(data.get("paymentMethodId")),clientTxId:crypto.randomUUID(),amount,reference:String(data.get("reference")||"")||null});
+    await renderReceivableDetail(session,receivableId,search,status);
+   }catch(error){message.className="message error";message.textContent=error instanceof Error?error.message:"Pembayaran piutang gagal dicatat.";button.disabled=false;}
+  });
+ }catch(error){host.textContent=error instanceof Error?error.message:"Detail piutang gagal dimuat.";}
 }
 async function renderReports(session:Extract<BizniSession,{authenticated:true}>,startDate?:string,endDate?:string):Promise<void>{
  if(!appRoot)return;
