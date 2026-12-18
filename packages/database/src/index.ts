@@ -22,3 +22,4 @@ export * from "./stocktake";
 export * from "./stock-transfer";
 export * from "./team";
 export * from "./reports";
+export * from "./receivables";
