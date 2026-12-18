@@ -132,10 +132,10 @@ export interface LocalPosCustomer {
 /** Cashier-safe customer lookup: POS access is sufficient; management permissions are not required. */
 export async function listLocalPosCustomers(
   database: SqliteMigrationAdapter,
-  input: { userId: string; tenantId: string; search?: string },
+  input: { userId: string; tenantId: string; branchId: string; search?: string },
 ): Promise<LocalPosCustomer[]> {
   await assertLocalAuthorization(database, {
-    userId: input.userId, tenantId: input.tenantId, permission: "pos.access",
+    userId: input.userId, tenantId: input.tenantId, permission: "pos.access", branchId: input.branchId,
   });
   const term = (input.search ?? "").trim().slice(0, 100);
   const rows = await database.query<{
