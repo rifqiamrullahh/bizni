@@ -92,7 +92,7 @@ export function previewProductImport(headers: string[], rows: RawRow[]): Product
       sourceRow: index + 2, sku, barcode, alternateBarcode, name, costPrice,
       sellPrice: sellPrice ?? 0, stockMilli, unit: asText(value(row, mapped.unit)) || null,
       category: asText(value(row, mapped.category)) || null,
-      variantName: [asText(value(row, mapped.variantName))].filter(Boolean).join(" / "),
+      variantName: [...new Set(aliases.variantName.map(alias => headerByKey.get(key(alias))).filter((header): header is string => Boolean(header)).map(header => asText(value(row, header))).filter(Boolean))].join(" / "),
       warnings, errors,
     };
   }).filter(record => record.name || record.sku || record.barcode);
@@ -104,10 +104,10 @@ export function previewProductImport(headers: string[], rows: RawRow[]): Product
     return [...counts].filter(([, count]) => count > 1).map(([item]) => item);
   };
   const duplicateBarcodes = countDuplicates(record => [record.barcode, record.alternateBarcode].filter((item): item is string => Boolean(item)));
-  const duplicateSkus = countDuplicates(record => record.sku ? [record.sku] : []);
+  const duplicateSkus = countDuplicates(record => record.sku ? [record.sku.toLocaleLowerCase("id-ID")] : []);
   for (const record of records) {
     if ([record.barcode, record.alternateBarcode].some(barcode => barcode && duplicateBarcodes.includes(barcode))) record.errors.push("Barcode utama/alternatif duplikat di dalam file.");
-    if (record.sku && duplicateSkus.includes(record.sku)) record.errors.push("SKU duplikat di dalam file.");
+    if (record.sku && duplicateSkus.includes(record.sku.toLocaleLowerCase("id-ID"))) record.errors.push("SKU duplikat di dalam file.");
   }
   return {
     source: sidRetail ? "sid-retail" : "generic",
