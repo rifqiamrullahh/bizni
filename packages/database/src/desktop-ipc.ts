@@ -33,6 +33,7 @@ export interface DesktopCommandMap {
   };
   "cash:get-session": { input: undefined; output: LocalCashSessionSummary | null };
   "cash:list-history": { input: undefined; output: import("./cash").LocalCashSessionHistoryRow[] };
+  "cash:list-movements": { input: { cashSessionId: string }; output: import("./cash").LocalCashMovementRow[] };
   "cash:open-session": { input: { openingCash: number; note?: string | null }; output: CashSessionResult };
   "cash:close-session": { input: { cashSessionId: string; countedCash: number; note?: string | null }; output: CashSessionResult };
   "cash:record-movement": { input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }; output: CashSessionResult };
@@ -140,7 +141,7 @@ export function registerDesktopIpc(
       if (!isTrustedSender(event.sender)) throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
       if ((channel === "app:get-version" || channel === "database:get-status" || channel === "database:backup" || channel === "database:restore" ||
            channel === "setup:get-status" || channel === "dashboard:get-summary" ||
-           channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" || channel === "cash:list-history" ||
+           channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" || channel === "cash:list-history" || channel === "cash:list-movements" ||
            channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "team:roles-list" || channel === "team:staff-list" || channel === "team:branches-list" || channel === "suppliers:list" ||
            channel === "purchases:list" || channel === "pos:get-payment-methods" ||
            channel === "pos:get-tax-config" || channel === "pos:list-printers" || channel === "receivables:payment-methods" || channel === "auth:logout" ||
