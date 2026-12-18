@@ -52,7 +52,7 @@ describe("first-run local business setup", () => {
     expect(await database!.query("SELECT code FROM roles WHERE tenant_id = 'tenant-1';"))
       .toEqual([{ code: "owner" }]);
     expect(await database!.query("SELECT COUNT(*) AS count FROM role_permissions WHERE tenant_id = 'tenant-1';"))
-      .toEqual([{ count: 26 }]);
+      .toEqual([{ count: 27 }]);
     expect(await database!.query("SELECT code, is_default FROM warehouses WHERE tenant_id = 'tenant-1';"))
       .toEqual([{ code: "UTAMA", is_default: 1 }]);
     expect(await database!.query("SELECT pin_hash FROM profiles WHERE id = 'owner-1';"))
