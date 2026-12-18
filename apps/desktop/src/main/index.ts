@@ -28,6 +28,8 @@ import { listLocalCustomers, listLocalPosCustomers, saveLocalCustomer, type Loca
 import { listLocalSales, getLocalSaleDetail, processLocalSaleReturn } from "../../../../packages/database/src/sales";
 import { listLocalTeamRoles, listLocalTeamStaff, listLocalTeamBranches, saveLocalTeamRole, saveLocalTeamStaff } from "../../../../packages/database/src/team";
 import { getLocalReportData } from "../../../../packages/database/src/reports";
+import { listLocalReceivables, getLocalReceivableDetail, listLocalReceivablePaymentMethods } from "../../../../packages/database/src/receivables";
+import { collectLocalReceivable } from "../../../../packages/database/src/settlements";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -1010,6 +1012,50 @@ function registerApplicationIpc(): void {
         receivedBy: session.user.id,
         note: value.note == null ? null : requiredText(value.note, "Catatan", 0, 500),
         items,
+      });
+    },
+    "receivables:list": async (raw) => {
+      const session=localSession;
+      if(!session)throw new Error("Silakan login untuk melihat piutang.");
+      const value=inputObject(raw);
+      const status=value.status==="open"||value.status==="partial"||value.status==="paid"?value.status:"all";
+      return listLocalReceivables(requireDatabase(),{
+        userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,
+        search:value.search==null?"":requiredText(value.search,"Pencarian",0,100),status,
+      });
+    },
+    "receivables:get": async (raw) => {
+      const session=localSession;
+      if(!session)throw new Error("Silakan login untuk melihat detail piutang.");
+      const value=inputObject(raw);
+      return getLocalReceivableDetail(requireDatabase(),{
+        userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,
+        receivableId:requiredText(value.receivableId,"ID piutang",1,64),
+      });
+    },
+    "receivables:payment-methods": async () => {
+      const session=localSession;
+      if(!session)throw new Error("Silakan login untuk melihat metode pembayaran.");
+      return listLocalReceivablePaymentMethods(requireDatabase(),{
+        userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,
+      });
+    },
+    "receivables:collect": async (raw) => {
+      const session=localSession;
+      if(!session)throw new Error("Silakan login untuk menerima pembayaran piutang.");
+      const value=inputObject(raw),amount=Number(value.amount);
+      if(!Number.isSafeInteger(amount)||amount<=0)throw new Error("Nominal pembayaran harus berupa bilangan Rupiah positif.");
+      const db=requireDatabase();
+      const sessions=await db.query<{id:string}>(
+        "SELECT id FROM cash_sessions WHERE tenant_id=? AND branch_id=? AND cashier_id=? AND closed_at IS NULL ORDER BY opened_at DESC LIMIT 1;",
+        [session.tenantId,session.branchId,session.user.id],
+      );
+      return collectLocalReceivable(db,{
+        id:randomUUID(),tenantId:session.tenantId,receivableId:requiredText(value.receivableId,"ID piutang",1,64),
+        paymentMethodId:requiredText(value.paymentMethodId,"Metode pembayaran",1,64),
+        clientTxId:randomUUID(),amount,
+        reference:value.reference==null?null:requiredText(value.reference,"Referensi",0,120),
+        paidAt:new Date().toISOString(),createdBy:session.user.id,cashSessionId:sessions[0]?.id??null,
       });
     },
     "reports:get": async (raw) => {
