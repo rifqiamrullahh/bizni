@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld("bizni", {
   importProducts: (input: DesktopCommandMap["products:import"]["input"]) => invoke("products:import", input),
   listInventory: (input: DesktopCommandMap["inventory:list"]["input"]) => invoke("inventory:list", input),
   getInventoryMovements: () => invoke("inventory:movements"),
+  listStocktakes: () => invoke("inventory:stocktake-list"),
+  cancelStocktake: (input: DesktopCommandMap["inventory:stocktake-cancel"]["input"]) => invoke("inventory:stocktake-cancel", input),
   createStocktake: (input: DesktopCommandMap["inventory:stocktake-create"]["input"]) => invoke("inventory:stocktake-create", input),
   getStocktake: (input: DesktopCommandMap["inventory:stocktake-get"]["input"]) => invoke("inventory:stocktake-get", input),
   saveStocktake: (input: DesktopCommandMap["inventory:stocktake-save"]["input"]) => invoke("inventory:stocktake-save", input),
