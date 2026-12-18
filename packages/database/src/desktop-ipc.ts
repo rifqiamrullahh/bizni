@@ -9,6 +9,7 @@ import type { ProductImportMapping, ProductImportPreview, ProductImportRecord } 
 import type { LocalStocktake, LocalStocktakeSummary } from "./stocktake";
 import type { LocalWarehouse, LocalWarehouseInventoryRow, LocalStockTransfer, LocalStockTransferSummary } from "./stock-transfer";
 import type { LocalTeamRole, LocalTeamStaff, LocalTeamBranch } from "./team";
+import type { LocalReportData } from "./reports";
 import type { Permission } from "../../domain/src/permissions";
 
 /**
@@ -74,7 +75,7 @@ export interface DesktopCommandMap {
   "inventory:stocktake-get": { input: { stocktakeId: string }; output: LocalStocktake | null };
   "inventory:stocktake-save": { input: { stocktakeId: string; counts: Array<{ itemId: string; countedQuantityMilli: number }> }; output: { saved: number } };
   "inventory:stocktake-finalize": { input: { stocktakeId: string }; output: { completed: true; movements: number; duplicate: boolean } };
-  "team:roles-list": { input: undefined; output: LocalTeamRole[] };
+  "reports:get": { input: { startDate: string; endDate: string }; output: LocalReportData };\n  "team:roles-list": { input: undefined; output: LocalTeamRole[] };
   "team:staff-list": { input: undefined; output: LocalTeamStaff[] };
   "team:branches-list": { input: undefined; output: LocalTeamBranch[] };
   "team:role-save": { input: { id?: string | null; name: string; description?: string | null; permissions: Permission[] }; output: { id: string; created: boolean } };
