@@ -287,15 +287,8 @@ export async function commitLocalSale(
         "SELECT quantity_milli FROM stock_balances WHERE tenant_id = ? AND warehouse_id = ? AND variant_id = ?;",
         [input.tenantId, input.warehouseId, variantId],
       );
-      const availableMilli = Number(stock[0]?.quantity_milli ?? 0);
-      if (availableMilli < quantityMilli) {
-        const available = (availableMilli / 1000).toLocaleString("id-ID", { maximumFractionDigits: 3 });
-        const requested = (quantityMilli / 1000).toLocaleString("id-ID", { maximumFractionDigits: 3 });
-        const variant = variantMap.get(variantId)!;
-        throw new Error(
-          `Stok ${variant.product_name} (${variant.sku}) tidak mencukupi. Tersedia ${available}, diminta ${requested}. Buka menu Persediaan lalu pilih Sesuaikan stok untuk mencatat stok fisik.`,
-        );
-      }
+      // Negative balances are permitted: physical stock may lag recorded sales.
+      // The append-only stock ledger records the resulting balance for auditing.
     }
 
     const methods = await database.query<PaymentMethodRow>(
