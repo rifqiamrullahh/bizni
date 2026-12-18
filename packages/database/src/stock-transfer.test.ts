@@ -1,5 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
-import { createLocalStockTransfer, receiveLocalStockTransfer } from "./stock-transfer";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createLocalWarehouse, createLocalStockTransfer, dispatchLocalStockTransfer, receiveLocalStockTransfer } from "./stock-transfer";
+import { applyMigrations } from "./migrations";
+import { readSqliteMigrations } from "./migration-files";
+import { NodeSqliteAdapter } from "./node-sqlite";
+import { setupLocalBusiness } from "./setup";
 import type { SqliteMigrationAdapter } from "./migrations";
 
 function databaseStub():SqliteMigrationAdapter{
@@ -35,5 +40,112 @@ describe("local stock transfer validation",()=>{
     await expect(receiveLocalStockTransfer(db,{...base,transferId:"transfer",clientTxId:"receipt-1",items:[]})).rejects.toThrow(/1–5.000/);
     await expect(receiveLocalStockTransfer(db,{...base,transferId:"transfer",clientTxId:"receipt-2",items:[{transferItemId:"i",quantityMilli:1000},{transferItemId:"i",quantityMilli:1000}]})).rejects.toThrow(/duplikat/);
     expect(db.transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("atomic local warehouse transfer workflow",()=>{
+  let database:NodeSqliteAdapter|undefined;
+  afterEach(()=>database?.close());
+
+  async function setup(){
+    database=new NodeSqliteAdapter(":memory:");
+    const directory=fileURLToPath(new URL("../sqlite/migrations/",import.meta.url));
+    await applyMigrations(database,await readSqliteMigrations(directory));
+    const ts="2026-12-18T08:00:00.000Z";
+    await setupLocalBusiness(database,{
+      tenantId:"tenant-1",tenantName:"Toko Contoh",profileId:"owner-1",username:"pemilik",fullName:"Pemilik",
+      passwordHash:"hash",pinHash:"pin-hash",recoverySecretHash:"a".repeat(64),
+      roleId:"role-owner",tenantUserId:"membership-owner",branchId:"branch-1",branchCode:"PST",branchName:"Cabang Utama",
+      warehouseId:"warehouse-source",warehouseCode:"UTAMA",warehouseName:"Gudang Utama",
+      paymentMethodIds:{cash:"cash",transfer:"transfer",qris:"qris"},createdAt:ts,
+    });
+    await database.query(
+      "INSERT INTO products(id,tenant_id,name,track_stock,status,created_at,updated_at) VALUES('product-1','tenant-1','Beras',1,'active',?,?) RETURNING id;",
+      [ts,ts],
+    );
+    await database.query(
+      "INSERT INTO product_variants(id,tenant_id,product_id,sku,name,cost_price,sell_price,status,created_at,updated_at) VALUES('variant-1','tenant-1','product-1','BR-001','5 kg',10000,15000,'active',?,?) RETURNING id;",
+      [ts,ts],
+    );
+    await database.query(
+      `INSERT INTO stock_movements(id,tenant_id,branch_id,warehouse_id,variant_id,movement_type,quantity_milli,reference_type,reference_id,note,created_by,created_at)
+       VALUES('initial-1','tenant-1','branch-1','warehouse-source','variant-1','initial',5000,'test','initial-1','Stok awal','owner-1',?) RETURNING id;`,
+      [ts],
+    );
+    const warehouse=await createLocalWarehouse(database,{
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",code:"CADANGAN",name:"Gudang Cadangan",
+    });
+    return {ts,destinationWarehouseId:warehouse.id};
+  }
+
+  it("creates idempotent drafts, dispatches once, receives partially, then completes",async()=>{
+    const {destinationWarehouseId}=await setup();
+    const input={
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",clientTxId:"transfer-create-1",
+      sourceWarehouseId:"warehouse-source",destinationWarehouseId,note:"Pindah stok",
+      items:[{variantId:"variant-1",quantityMilli:4000}],
+    };
+    const transfer=await createLocalStockTransfer(database!,input);
+    const retry=await createLocalStockTransfer(database!,input);
+    expect(retry.id).toBe(transfer.id);
+    await expect(createLocalStockTransfer(database!,{...input,items:[{variantId:"variant-1",quantityMilli:3000}]}))
+      .rejects.toThrow(/ID transaksi pembuatan transfer/);
+
+    expect(await dispatchLocalStockTransfer(database!,{
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",transferId:transfer.id,
+    })).toEqual({dispatched:true,movements:1,duplicate:false});
+    expect(await dispatchLocalStockTransfer(database!,{
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",transferId:transfer.id,
+    })).toEqual({dispatched:true,movements:0,duplicate:true});
+    expect(await database!.query("SELECT warehouse_id,quantity_milli FROM stock_balances ORDER BY warehouse_id;"))
+      .toEqual([{warehouse_id:"warehouse-source",quantity_milli:1000}]);
+
+    const itemId=transfer.items[0]!.id;
+    const receiptInput={
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",transferId:transfer.id,
+      clientTxId:"receipt-1",items:[{transferItemId:itemId,quantityMilli:3000}],
+    };
+    expect(await receiveLocalStockTransfer(database!,receiptInput))
+      .toEqual({received:true,completed:false,movements:1,duplicate:false});
+    expect(await receiveLocalStockTransfer(database!,receiptInput))
+      .toEqual({received:true,completed:false,movements:0,duplicate:true});
+    await expect(receiveLocalStockTransfer(database!,{
+      ...receiptInput,items:[{transferItemId:itemId,quantityMilli:2000}],
+    })).rejects.toThrow(/ID transaksi penerimaan/);
+    await expect(receiveLocalStockTransfer(database!,{
+      ...receiptInput,clientTxId:"receipt-over",items:[{transferItemId:itemId,quantityMilli:2000}],
+    })).rejects.toThrow(/melebihi sisa/);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM stock_transfer_receipts;"))
+      .toEqual([{count:1}]);
+    expect(await database!.query("SELECT warehouse_id,quantity_milli FROM stock_balances ORDER BY warehouse_id;"))
+      .toEqual([{warehouse_id:"warehouse-source",quantity_milli:1000},{warehouse_id:destinationWarehouseId,quantity_milli:3000}]);
+
+    expect(await receiveLocalStockTransfer(database!,{
+      ...receiptInput,clientTxId:"receipt-2",items:[{transferItemId:itemId,quantityMilli:1000}],
+    })).toEqual({received:true,completed:true,movements:1,duplicate:false});
+    expect(await database!.query("SELECT status FROM stock_transfers WHERE id=?;",[transfer.id]))
+      .toEqual([{status:"completed"}]);
+    expect(await database!.query("SELECT warehouse_id,quantity_milli FROM stock_balances ORDER BY warehouse_id;"))
+      .toEqual([{warehouse_id:"warehouse-source",quantity_milli:1000},{warehouse_id:destinationWarehouseId,quantity_milli:4000}]);
+    expect(await database!.query("SELECT movement_type,quantity_milli FROM stock_movements WHERE reference_type IN ('stock_transfer','stock_transfer_receipt') ORDER BY movement_type,quantity_milli;"))
+      .toEqual([{movement_type:"transfer_in",quantity_milli:1000},{movement_type:"transfer_in",quantity_milli:3000},{movement_type:"transfer_out",quantity_milli:-4000}]);
+  });
+
+  it("rejects dispatch when source stock is insufficient without changing balances or status",async()=>{
+    const {destinationWarehouseId}=await setup();
+    const transfer=await createLocalStockTransfer(database!,{
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",clientTxId:"transfer-short",
+      sourceWarehouseId:"warehouse-source",destinationWarehouseId,
+      items:[{variantId:"variant-1",quantityMilli:6000}],
+    });
+    await expect(dispatchLocalStockTransfer(database!,{
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",transferId:transfer.id,
+    })).rejects.toThrow(/tidak cukup/);
+    expect(await database!.query("SELECT status FROM stock_transfers WHERE id=?;",[transfer.id]))
+      .toEqual([{status:"draft"}]);
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id='warehouse-source';"))
+      .toEqual([{quantity_milli:5000}]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM stock_movements WHERE movement_type LIKE 'transfer_%';"))
+      .toEqual([{count:0}]);
   });
 });
