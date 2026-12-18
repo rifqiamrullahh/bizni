@@ -94,8 +94,9 @@ export async function listLocalTeamBranches(
  database:SqliteMigrationAdapter,input:{userId:string;tenantId:string},
 ):Promise<LocalTeamBranch[]>{
  await assertLocalAuthorization(database,{...input,permission:"users.manage"});
- return database.query<LocalTeamBranch>(
+ const rows=await database.query<{id:string;code:string;name:string;status:string}>(
   "SELECT id,code,name,status FROM branches WHERE tenant_id=? ORDER BY status DESC,name COLLATE NOCASE;",[input.tenantId]);
+ return rows.map(row=>({...row,status:row.status as "active"|"inactive"}));
 }
 
 export async function saveLocalTeamStaff(
@@ -106,7 +107,7 @@ export async function saveLocalTeamStaff(
  if(!/^[a-z0-9][a-z0-9._-]{2,59}$/.test(username))throw new Error("Username harus 3–60 karakter dan hanya berisi huruf kecil, angka, titik, garis bawah, atau tanda hubung.");
  if(fullName.length<2||fullName.length>120)throw new Error("Nama staf harus 2–120 karakter.");
  if(phone&& (phone.length<6||phone.length>20))throw new Error("Nomor telepon harus 6–20 karakter.");
- if(!input.id&&!input.passwordHash)throw new Error("Kata sandi awal wajib diisi.");
+ const initialPasswordHash=input.passwordHash;\n if(!input.id&&!initialPasswordHash)throw new Error("Kata sandi awal wajib diisi.");
  if(input.passwordHash&&input.passwordHash.length>256)throw new Error("Hash kata sandi tidak valid.");
  const branchIds=[...new Set(input.branchIds)];
  if(branchIds.length===0)throw new Error("Pilih minimal satu cabang untuk staf.");
@@ -124,7 +125,7 @@ export async function saveLocalTeamStaff(
   if(created){
    await database.query(
     "INSERT INTO profiles(id,username,full_name,phone,password_hash,status,created_at,updated_at) VALUES(?,?,?,?,?,'active',?,?) RETURNING id;",
-    [id,username,fullName,phone,input.passwordHash,now,now]);
+    [id,username,fullName,phone,initialPasswordHash!,now,now]);
    const tenantUserId=crypto.randomUUID();
    await database.query(
     "INSERT INTO tenant_users(id,tenant_id,user_id,role_id,status,all_branches,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) RETURNING id;",
