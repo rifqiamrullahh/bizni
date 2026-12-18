@@ -44,6 +44,7 @@ export interface LocalReceivablePaymentInput {
   reference?: string | null;
   paidAt: string;
   createdBy: string;
+  cashSessionId?: string | null;
 }
 
 export interface LocalLoyaltyInput {
