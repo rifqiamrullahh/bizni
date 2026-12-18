@@ -15,7 +15,7 @@ export interface LocalTeamBranch { id:string; code:string; name:string; status:"
 export async function listLocalTeamRoles(
   database:SqliteMigrationAdapter,input:{userId:string;tenantId:string},
 ):Promise<LocalTeamRole[]>{
-  await assertLocalAuthorization(database,{...input,permission:"roles.manage"});
+  const auth=await assertLocalAuthorization(database,{...input,permission:"roles.manage"});\n  if(!auth.isOwner)throw new Error("Pengelolaan staf dan hak akses saat ini hanya dapat dilakukan pemilik usaha.");
   const rows=await database.query<{id:string;code:string;name:string;description:string|null;is_system:number;member_count:number}>(
     `SELECT r.id,r.code,r.name,r.description,r.is_system,
       (SELECT COUNT(*) FROM tenant_users tu WHERE tu.tenant_id=r.tenant_id AND tu.role_id=r.id AND tu.status='active') AS member_count
@@ -39,7 +39,7 @@ export async function saveLocalTeamRole(
   if(input.permissions.length>PERMISSIONS.length||new Set(input.permissions).size!==input.permissions.length||
     input.permissions.some(code=>!isPermission(code)))throw new Error("Daftar hak akses peran tidak valid.");
   return database.transaction(async()=>{
-    await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"roles.manage"});
+    const auth=await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"roles.manage"});\n    if(!auth.isOwner)throw new Error("Pengelolaan staf dan hak akses saat ini hanya dapat dilakukan pemilik usaha.");
     if(input.id){
       const existing=(await database.query<{id:string;is_owner:number;is_system:number}>(
         "SELECT id,is_owner,is_system FROM roles WHERE tenant_id=? AND id=? LIMIT 1;",[input.tenantId,input.id]))[0];
@@ -69,7 +69,7 @@ export async function saveLocalTeamRole(
 export async function listLocalTeamStaff(
   database:SqliteMigrationAdapter,input:{userId:string;tenantId:string},
 ):Promise<LocalTeamStaff[]>{
-  await assertLocalAuthorization(database,{...input,permission:"users.manage"});
+  const auth=await assertLocalAuthorization(database,{...input,permission:"users.manage"});\n  if(!auth.isOwner)throw new Error("Pengelolaan staf dan hak akses saat ini hanya dapat dilakukan pemilik usaha.");
   const rows=await database.query<{id:string;username:string;full_name:string;phone:string|null;profile_status:string;membership_status:string;
     role_id:string;role_name:string;all_branches:number;created_at:string;last_login_at:string|null;tenant_user_id:string}>(
     `SELECT p.id,p.username,p.full_name,p.phone,p.status AS profile_status,tu.status AS membership_status,
@@ -93,7 +93,7 @@ export async function listLocalTeamStaff(
 export async function listLocalTeamBranches(
  database:SqliteMigrationAdapter,input:{userId:string;tenantId:string},
 ):Promise<LocalTeamBranch[]>{
- await assertLocalAuthorization(database,{...input,permission:"users.manage"});
+ const auth=await assertLocalAuthorization(database,{...input,permission:"users.manage"});\n if(!auth.isOwner)throw new Error("Pengelolaan staf dan hak akses saat ini hanya dapat dilakukan pemilik usaha.");
  const rows=await database.query<{id:string;code:string;name:string;status:string}>(
   "SELECT id,code,name,status FROM branches WHERE tenant_id=? ORDER BY status DESC,name COLLATE NOCASE;",[input.tenantId]);
  return rows.map(row=>({...row,status:row.status as "active"|"inactive"}));
@@ -112,7 +112,7 @@ export async function saveLocalTeamStaff(
  const branchIds=[...new Set(input.branchIds)];
  if(branchIds.length===0)throw new Error("Pilih minimal satu cabang untuk staf.");
  return database.transaction(async()=>{
-  await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"users.manage"});
+  const auth=await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"users.manage"});\n  if(!auth.isOwner)throw new Error("Pengelolaan staf dan hak akses saat ini hanya dapat dilakukan pemilik usaha.");
   const role=(await database.query<{id:string;is_owner:number}>(
    "SELECT id,is_owner FROM roles WHERE tenant_id=? AND id=? LIMIT 1;",[input.tenantId,input.roleId]))[0];
   if(!role)throw new Error("Peran tidak ditemukan pada usaha ini.");
