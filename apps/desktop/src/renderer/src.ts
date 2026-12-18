@@ -1066,15 +1066,17 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (changeEl) changeEl.textContent = moneyFormat(Math.max(0, Number(tenderedInput?.value ?? 0) - quoteTotal));
     if (checkoutButton) checkoutButton.disabled = cart.size === 0 || paymentMethods.length === 0;
   });
+  let checkoutInProgress = false;
   const completeCheckout = async () => {
     const method = selectedMethod();
-    if (!method || cart.size === 0) return;
+    if (checkoutInProgress || !method || cart.size === 0) return;
     const tendered = method.type === "cash" ? Number(tenderedInput?.value ?? 0) : quoteTotal;
     if (!Number.isSafeInteger(tendered) || tendered < quoteTotal) {
       const targetMessage = paymentMessage ?? message;
       if (targetMessage) { targetMessage.className = "message error"; targetMessage.textContent = "Jumlah pembayaran belum mencukupi total transaksi."; }
       tenderedInput?.focus(); tenderedInput?.select(); return;
     }
+    checkoutInProgress = true;
     if (checkoutButton) { checkoutButton.disabled = true; checkoutButton.textContent = "Menyimpan transaksi…"; }
     if (message) { message.className = "message"; message.textContent = ""; }
     if (paymentMessage) { paymentMessage.className = "message"; paymentMessage.textContent = ""; }
@@ -1118,6 +1120,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     } catch(error) {
       if (paymentMessage) { paymentMessage.className = "message error"; paymentMessage.textContent = error instanceof Error ? error.message : "Transaksi gagal disimpan."; }
       else if (message) { message.className = "message error"; message.textContent = error instanceof Error ? error.message : "Transaksi gagal disimpan."; }
+      checkoutInProgress = false;
       if (checkoutButton) { checkoutButton.disabled = false; checkoutButton.textContent = "Selesaikan Transaksi & Cetak Nota"; }
     }
   };
