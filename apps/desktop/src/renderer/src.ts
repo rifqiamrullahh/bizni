@@ -1,4 +1,5 @@
 import { computeCart, resolveUnitPrice, type PricedVariant } from "../../../../packages/domain/src/pricing";
+import { PERMISSIONS, type Permission } from "../../../../packages/domain/src/permissions";
 export {};
 
 interface BizniAppVersion { version: string; platform: string }
@@ -45,6 +46,9 @@ interface StockTransferSummary {
   id:string; status:"draft"|"in_transit"|"completed"|"cancelled"; sourceWarehouseName:string;
   destinationWarehouseName:string; createdAt:string; itemCount:number; receivedItems:number;
 }
+interface TeamRole {id:string;code:string;name:string;description:string|null;isSystem:boolean;permissions:Permission[];memberCount:number}
+interface TeamStaff {id:string;username:string;fullName:string;phone:string|null;status:"active"|"disabled";roleId:string;roleName:string;allBranches:boolean;branchIds:string[];createdAt:string;lastLoginAt:string|null}
+interface TeamBranch {id:string;code:string;name:string;status:"active"|"inactive"}
 interface SupplierRow {
   id: string; name: string; contactName: string | null; phone: string | null;
   email: string | null; address: string | null; paymentTermDays: number; note: string | null;
@@ -147,6 +151,11 @@ declare global {
       saveStocktake(input: { stocktakeId: string; counts: Array<{ itemId: string; countedQuantityMilli: number }> }): Promise<{ saved: number }>;
       finalizeStocktake(input: { stocktakeId: string }): Promise<{ completed: true; movements: number; duplicate: boolean }>;
       adjustInventory(input: { variantId: string; deltaMilli: number; unitCost: number; reason: string; clientTxId: string }): Promise<{ id: string; duplicate: boolean; quantityMilli: number }>;
+      listTeamRoles():Promise<TeamRole[]>;
+      listTeamStaff():Promise<TeamStaff[]>;
+      listTeamBranches():Promise<TeamBranch[]>;
+      saveTeamRole(input:{id?:string|null;name:string;description?:string|null;permissions:Permission[]}):Promise<{id:string;created:boolean}>;
+      saveTeamStaff(input:{id?:string|null;username:string;fullName:string;phone?:string|null;password?:string|null;roleId:string;branchIds:string[];allBranches?:boolean;status?:"active"|"disabled"}):Promise<{id:string;created:boolean}>;
       listSuppliers(): Promise<SupplierRow[]>;
       saveSupplier(input: { id?: string | null; name: string; contactName?: string | null; phone?: string | null; email?: string | null; address?: string | null; paymentTermDays: number; note?: string | null }): Promise<{ id: string; created: boolean }>;
       archiveSupplier(input: { supplierId: string }): Promise<{ success: true }>;
