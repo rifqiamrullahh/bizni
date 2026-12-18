@@ -22,7 +22,7 @@ export interface LocalReportData {
 }
 
 function dateRange(startDate:string,endDate:string):{start:string;end:string}{
-  const valid=(value:string)=>/^\\d{4}-\\d{2}-\\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+"T00:00:00Z"))&&new Date(value+"T00:00:00Z").toISOString().slice(0,10)===value;
+  const valid=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value+"T00:00:00Z"))&&new Date(value+"T00:00:00Z").toISOString().slice(0,10)===value;
   if(!valid(startDate)||!valid(endDate))throw new Error("Tanggal laporan harus menggunakan format YYYY-MM-DD.");
   const startDay=Date.parse(startDate+"T00:00:00Z"),endDay=Date.parse(endDate+"T00:00:00Z");
   if(endDay<startDay)throw new Error("Tanggal akhir laporan tidak boleh sebelum tanggal awal.");
@@ -38,7 +38,7 @@ export async function getLocalReportData(
  const range=dateRange(input.startDate,input.endDate),{start,end}=range;
  const [sales,refunds,receivables,collections,cash,daily,productRows,salePaymentRows,receivablePaymentRows]=await Promise.all([
   database.query<{transactions:number;gross_sales:number;discounts:number;tax:number;paid:number;outstanding:number}>(
-   `SELECT COUNT(*) AS transactions,
+   `SELECT COUNT(CASE WHEN status<>'voided' THEN 1 END) AS transactions,
      COALESCE(SUM(CASE WHEN status<>'voided' THEN grand_total ELSE 0 END),0) AS gross_sales,
      COALESCE(SUM(CASE WHEN status<>'voided' THEN item_discount_total+transaction_discount ELSE 0 END),0) AS discounts,
      COALESCE(SUM(CASE WHEN status<>'voided' THEN tax_amount ELSE 0 END),0) AS tax,
@@ -70,7 +70,7 @@ export async function getLocalReportData(
       UNION SELECT date(created_at,'+7 hours') AS day FROM sale_returns WHERE tenant_id=? AND branch_id=? AND created_at>=? AND created_at<?
     )
     SELECT days.day AS date,
-      (SELECT COUNT(*) FROM sales s WHERE s.tenant_id=? AND s.branch_id=? AND date(s.created_at,'+7 hours')=days.day) AS transactions,
+      (SELECT COUNT(*) FROM sales s WHERE s.tenant_id=? AND s.branch_id=? AND s.status<>'voided' AND date(s.created_at,'+7 hours')=days.day) AS transactions,
       (SELECT COALESCE(SUM(s.grand_total),0) FROM sales s WHERE s.tenant_id=? AND s.branch_id=? AND s.status<>'voided' AND date(s.created_at,'+7 hours')=days.day) AS gross_sales,
       (SELECT COALESCE(SUM(r.refund_amount),0) FROM sale_returns r WHERE r.tenant_id=? AND r.branch_id=? AND date(r.created_at,'+7 hours')=days.day) AS refunds,
       (SELECT COALESCE(SUM(s.paid_amount),0) FROM sales s WHERE s.tenant_id=? AND s.branch_id=? AND s.status<>'voided' AND date(s.created_at,'+7 hours')=days.day) AS paid
