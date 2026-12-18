@@ -11,6 +11,8 @@ function invoke<K extends DesktopCommand>(
 contextBridge.exposeInMainWorld("bizni", {
   getVersion: () => invoke("app:get-version"),
   getDatabaseStatus: () => invoke("database:get-status"),
+  backupDatabase: () => invoke("database:backup"),
+  restoreDatabase: () => invoke("database:restore"),
   getSetupStatus: () => invoke("setup:get-status"),
   getDashboardSummary: () => invoke("dashboard:get-summary"),
   getCashSession: () => invoke("cash:get-session"),
