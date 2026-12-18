@@ -1137,7 +1137,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     }
   });
   paymentSelect?.addEventListener("change", renderTotals);
-  customerSelect?.addEventListener("change", renderTotals);
+  customerSelect?.addEventListener("change", () => { renderCart(); renderTotals(); });
   const closePayment = () => { if (paymentModal) paymentModal.hidden = true; };
   openPaymentButton?.addEventListener("click", () => {
     if (!cart.size || !paymentModal) return;
