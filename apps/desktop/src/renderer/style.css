@@ -204,3 +204,55 @@ input:focus,.form-grid input:focus,.form-grid select:focus { border-color:var(--
   .receipt-print hr { border:0; border-top:1px dashed #000; margin:7px 0; }
   .receipt-actions { display:none !important; }
 }
+
+
+/* Centered local account setup, login and recovery */
+.auth-screen { min-height: min(72vh, 760px); display:grid; place-items:center; padding:28px 16px; }
+.auth-content { width:min(100%, 520px); }
+.auth-content h1 { max-width:none; font-size:clamp(28px,4vw,38px); }
+.auth-content .description { margin:12px 0 22px; }
+.auth-content .panel { width:100%; }
+
+/* POS: prioritize the active basket and amount due over product browsing */
+.pos-layout { grid-template-columns:minmax(250px,.72fr) minmax(460px,1.28fr); gap:22px; }
+.pos-catalog { order:1; }
+.pos-checkout { order:2; position:relative; top:auto; padding:26px; }
+.pos-catalog .pos-items { grid-template-columns:1fr; max-height:68vh; }
+.pos-product { min-height:78px; padding:11px 13px; gap:5px; }
+.pos-checkout h2 { font-size:22px; }
+.pos-cart { max-height:52vh; gap:4px; margin:18px 0; }
+.pos-cart-row { grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; padding:14px 4px; }
+.pos-cart-info strong { font-size:14px; }
+.pos-cart-info span { font-size:12px; }
+.pos-quantity { gap:8px; }
+.pos-quantity input { width:82px; min-height:38px; font-size:14px; }
+.pos-quantity button { min-width:36px; min-height:36px; }
+.pos-line-total { grid-column:auto; font-size:14px; white-space:nowrap; }
+.pos-total { padding:12px 2px; font-size:15px; }
+.pos-total.grand { margin-top:6px; padding:18px 2px; font-size:17px; }
+.pos-total.grand strong { font-size:30px; }
+.pos-submit { min-height:54px; font-size:16px; }
+.pos-payment-overlay { position:fixed; inset:0; z-index:1000; display:grid; place-items:center; padding:20px; background:rgba(22,25,32,.48); }
+.pos-payment-overlay[hidden] { display:none !important; }
+.pos-payment-dialog { width:min(100%,520px); max-height:min(90vh,760px); overflow:auto; display:grid; gap:18px; padding:28px; border:1px solid var(--line); border-radius:22px; background:#fff; box-shadow:0 24px 80px rgba(20,25,35,.24); }
+.pos-payment-dialog h2 { margin:0; font-size:23px; }
+.pos-payment-dialog label { display:grid; gap:8px; font-size:14px; }
+.pos-payment-dialog select,.pos-payment-dialog input { width:100%; min-height:48px; padding:10px 13px; border:1px solid #ded7ce; border-radius:10px; background:#fff; color:#302923; font:inherit; font-size:16px; }
+.payment-total { display:grid; gap:6px; padding:18px; border-radius:15px; background:color-mix(in srgb,var(--brand-accent) 18%,white); }
+.payment-total span { color:var(--muted); font-size:13px; }
+.payment-total strong { color:var(--brand-primary); font-size:32px; letter-spacing:-.04em; }
+.pos-payment-dialog .pos-change { padding:16px 18px; }
+.pos-payment-dialog .pos-change strong { font-size:25px; }
+@media (max-width:900px) {
+  .pos-layout { grid-template-columns:minmax(0,1fr); }
+  .pos-checkout { order:1; position:static; }
+  .pos-catalog { order:2; }
+  .pos-catalog .pos-items { grid-template-columns:repeat(2,minmax(0,1fr)); max-height:none; }
+}
+@media (max-width:600px) {
+  .auth-screen { min-height:65vh; padding:12px 0; }
+  .pos-checkout { padding:18px; }
+  .pos-cart-row { grid-template-columns:minmax(0,1fr); }
+  .pos-line-total { grid-column:auto; justify-self:end; }
+  .pos-payment-dialog { padding:20px; }
+}
