@@ -16,6 +16,7 @@ export interface LocalProductVariantInput {
   memberPrice?: number | null;
   minStockMilli?: number;
   barcode?: string | null;
+  alternateBarcodes?: string[];
   barcodeFormat?: BarcodeFormat;
   initialStockMilli?: number | null;
   status?: ProductStatus;
@@ -104,6 +105,9 @@ function validateProduct(input: LocalProductInput): Required<Omit<LocalProductIn
     if ((wholesalePrice === null) !== (wholesaleMinQtyMilli === null)) throw new Error("Harga grosir dan minimal kuantitas harus diisi bersama.");
     const barcode = raw.barcode == null || raw.barcode === "" ? null : text(raw.barcode, "Barcode", 1, 64);
     if (barcode && !/^[A-Za-z0-9 .$/+%-]+$/.test(barcode)) throw new Error("Karakter barcode tidak valid.");
+    const alternateBarcodes = Array.isArray(raw.alternateBarcodes) ? raw.alternateBarcodes.map((item) => text(item, "Barcode alternatif", 1, 64)) : [];
+    if (alternateBarcodes.length > 10 || alternateBarcodes.includes(barcode ?? "")) throw new Error("Barcode alternatif tidak valid.");
+    if (new Set(alternateBarcodes).size !== alternateBarcodes.length) throw new Error("Barcode alternatif tidak boleh duplikat.");
     const initialStockMilli = raw.initialStockMilli == null ? null : quantity(raw.initialStockMilli, "Stok awal");
     return {
       id: optionalId(raw.id, "ID varian"),
@@ -113,7 +117,7 @@ function validateProduct(input: LocalProductInput): Required<Omit<LocalProductIn
       wholesalePrice, wholesaleMinQtyMilli,
       memberPrice: raw.memberPrice == null ? null : money(raw.memberPrice, "Harga member"),
       minStockMilli: quantity(raw.minStockMilli ?? 0, "Batas stok minimum"),
-      barcode, barcodeFormat: barcodeFormat(raw.barcodeFormat),
+      barcode, alternateBarcodes, barcodeFormat: barcodeFormat(raw.barcodeFormat),
       initialStockMilli, status: status(raw.status),
     };
   });
@@ -339,6 +343,12 @@ export async function saveLocalProduct(
         await database.query(
           "INSERT INTO product_barcodes (id, tenant_id, variant_id, barcode, format, is_primary, created_at) VALUES (?, ?, ?, ?, ?, 1, ?) RETURNING id;",
           [randomUUID(), input.tenantId, variantId, variant.barcode, variant.barcodeFormat, now],
+        );
+      }
+      for (const alternateBarcode of variant.alternateBarcodes) {
+        await database.query(
+          "INSERT INTO product_barcodes (id, tenant_id, variant_id, barcode, format, is_primary, created_at) VALUES (?, ?, ?, ?, ?, 0, ?) RETURNING id;",
+          [randomUUID(), input.tenantId, variantId, alternateBarcode, variant.barcodeFormat, now],
         );
       }
       if (product.trackStock && variant.initialStockMilli && variant.initialStockMilli > 0 && (!variant.id || created)) {
