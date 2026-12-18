@@ -45,6 +45,7 @@ interface PurchaseDetail extends PurchaseRow {
     sku: string; unitName: string | null; quantityMilli: number; receivedQuantityMilli: number; returnedQuantityMilli: number;
     unitCost: number; discountAmount: number; lineTotal: number }>;
 }
+interface CustomerRow { id:string; name:string; whatsapp:string|null; email:string|null; address:string|null; memberNumber:string|null; membershipId:string|null; membershipName:string|null; isMember:boolean; pointsBalance:number; totalSpent:number; creditLimit:number|null; note:string|null; }
 interface ProductVariant {
   id?: string | null; sku: string; name: string; costPrice: number; sellPrice: number;
   wholesalePrice: number | null; wholesaleMinQtyMilli: number | null; memberPrice: number | null;
@@ -87,6 +88,8 @@ declare global {
       listPrinters(): Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
       printReceipt(input: { paperWidth: 58 | 80; printerName?: string | null }): Promise<{ success: true }>;
       checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null }): Promise<PosCheckoutResult>;
+      listCustomers(input: { search?: string }): Promise<CustomerRow[]>;
+      saveCustomer(input: { customer: { id?: string|null; name:string; whatsapp?:string|null; email?:string|null; address?:string|null; memberNumber?:string|null; membershipId?:string|null; isMember?:boolean; creditLimit?:number|null; note?:string|null } }): Promise<{id:string;created:boolean}>;
       listProducts(input: { search?: string; status?: "active" | "inactive" | "all" }): Promise<ProductRow[]>;
       getProduct(input: { productId: string }): Promise<ProductRow | null>;
       getProductOptions(): Promise<ProductOptions>;
