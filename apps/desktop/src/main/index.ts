@@ -22,6 +22,7 @@ import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, ch
 import { getLocalCashSession, openLocalCashSession, closeLocalCashSession, recordLocalCashMovement } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
 import { createLocalStocktake, getLocalStocktake, saveLocalStocktakeCounts, finalizeLocalStocktake, listLocalStocktakes, cancelLocalStocktake } from "../../../../packages/database/src/stocktake";
+import { listLocalWarehouses, createLocalWarehouse, listLocalStockTransfers, createLocalStockTransfer, getLocalStockTransfer, dispatchLocalStockTransfer, receiveLocalStockTransfer, cancelLocalStockTransfer } from "../../../../packages/database/src/stock-transfer";
 import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier, returnLocalPurchase } from "../../../../packages/database/src/purchasing";
 import { listLocalCustomers, listLocalPosCustomers, saveLocalCustomer, type LocalCustomerInput } from "../../../../packages/database/src/customers";
 import { listLocalSales, getLocalSaleDetail, processLocalSaleReturn } from "../../../../packages/database/src/sales";
@@ -655,6 +656,76 @@ function registerApplicationIpc(): void {
         userId: session.user.id, tenantId: session.tenantId,
         branchId: session.branchId, search,
       });
+    },
+    "inventory:warehouses-list": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk melihat daftar gudang.");
+      return listLocalWarehouses(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId });
+    },
+    "inventory:warehouse-create": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuat gudang.");
+      const value = inputObject(raw);
+      return createLocalWarehouse(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        code: requiredText(value.code, "Kode gudang", 1, 16), name: requiredText(value.name, "Nama gudang", 2, 100),
+      });
+    },
+    "inventory:transfers-list": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk melihat transfer stok.");
+      return listLocalStockTransfers(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId });
+    },
+    "inventory:transfer-create": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuat transfer stok.");
+      const value = inputObject(raw);
+      if (!Array.isArray(value.items)) throw new Error("Daftar item transfer tidak valid.");
+      return createLocalStockTransfer(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        sourceWarehouseId: requiredText(value.sourceWarehouseId, "Gudang asal", 1, 64),
+        destinationWarehouseId: requiredText(value.destinationWarehouseId, "Gudang tujuan", 1, 64),
+        note: value.note == null ? null : requiredText(value.note, "Catatan", 0, 500),
+        items: value.items.map(entry => {
+          const item = inputObject(entry);
+          if (!Number.isSafeInteger(item.quantityMilli)) throw new Error("Kuantitas transfer harus bilangan milli-unit bulat.");
+          return { variantId: requiredText(item.variantId, "ID varian", 1, 64), quantityMilli: Number(item.quantityMilli) };
+        }),
+      });
+    },
+    "inventory:transfer-get": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka transfer stok.");
+      const value = inputObject(raw);
+      return getLocalStockTransfer(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, transferId: requiredText(value.transferId, "ID transfer", 1, 64) });
+    },
+    "inventory:transfer-dispatch": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk mengirim transfer stok.");
+      const value = inputObject(raw);
+      return dispatchLocalStockTransfer(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, transferId: requiredText(value.transferId, "ID transfer", 1, 64) });
+    },
+    "inventory:transfer-receive": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk menerima transfer stok.");
+      const value = inputObject(raw);
+      if (!Array.isArray(value.items)) throw new Error("Daftar item penerimaan tidak valid.");
+      return receiveLocalStockTransfer(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        transferId: requiredText(value.transferId, "ID transfer", 1, 64),
+        clientTxId: requiredText(value.clientTxId, "ID transaksi", 1, 64),
+        items: value.items.map(entry => {
+          const item = inputObject(entry);
+          if (!Number.isSafeInteger(item.quantityMilli)) throw new Error("Jumlah diterima harus bilangan milli-unit bulat.");
+          return { transferItemId: requiredText(item.transferItemId, "ID item transfer", 1, 64), quantityMilli: Number(item.quantityMilli) };
+        }),
+      });
+    },
+    "inventory:transfer-cancel": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membatalkan transfer stok.");
+      const value = inputObject(raw);
+      return cancelLocalStockTransfer(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, transferId: requiredText(value.transferId, "ID transfer", 1, 64) });
     },
     "inventory:movements": async () => {
       const session = localSession;
