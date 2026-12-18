@@ -281,15 +281,6 @@ export async function commitLocalSale(
       }
     }
 
-    for (const [variantId, quantityMilli] of quantities) {
-      if (variantMap.get(variantId)?.track_stock !== 1) continue;
-      const stock = await database.query<StockRow>(
-        "SELECT quantity_milli FROM stock_balances WHERE tenant_id = ? AND warehouse_id = ? AND variant_id = ?;",
-        [input.tenantId, input.warehouseId, variantId],
-      );
-      // Negative balances are permitted: physical stock may lag recorded sales.
-      // The append-only stock ledger records the resulting balance for auditing.
-    }
 
     const methods = await database.query<PaymentMethodRow>(
       `SELECT id, type, is_active FROM payment_methods
@@ -546,4 +537,97 @@ export async function getLocalSaleDetail(database:SqliteMigrationAdapter,input:{
        WHERE sp.tenant_id=? AND sp.sale_id=? ORDER BY sp.created_at,sp.id;`,[input.tenantId,input.saleId])
   ]);
   return {...rows[0],items,payments};
+}
+
+
+export interface LocalSaleReturnInput {
+  id:string; tenantId:string; userId:string; saleId:string; refundMethodId?:string|null;
+  reason:string; restock:boolean; createdAt:string;
+  items:Array<{saleItemId:string;quantityMilli:number}>;
+}
+export interface LocalSaleReturnResult { id:string; returnNumber:string; refundAmount:number; duplicate:boolean }
+export async function returnLocalSale(database:SqliteMigrationAdapter,input:LocalSaleReturnInput):Promise<LocalSaleReturnResult>{
+  const reason=input.reason.trim();
+  if(!reason||reason.length>500)throw new Error("Alasan retur wajib diisi (maksimal 500 karakter).");
+  if(!input.id||input.id.length>64)throw new Error("ID retur tidak valid.");
+  if(input.items.length===0||input.items.length>200)throw new Error("Pilih minimal satu barang untuk diretur.");
+  const seen=new Set<string>();
+  for(const item of input.items){
+    if(!item.saleItemId||seen.has(item.saleItemId))throw new Error("Item retur duplikat atau tidak valid.");
+    seen.add(item.saleItemId);
+    if(!Number.isSafeInteger(item.quantityMilli)||item.quantityMilli<=0)throw new Error("Jumlah retur harus berupa bilangan positif.");
+  }
+  if(!Number.isFinite(Date.parse(input.createdAt)))throw new Error("Tanggal retur tidak valid.");
+  return database.transaction(async()=>{
+    const existing=await database.query<{id:string;return_number:string;refund_amount:number}>(
+      "SELECT id,return_number,refund_amount FROM sale_returns WHERE tenant_id=? AND id=?;",[input.tenantId,input.id]);
+    if(existing[0])return {id:existing[0].id,returnNumber:existing[0].return_number,refundAmount:Number(existing[0].refund_amount),duplicate:true};
+    const auth=await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"sales.return"});
+    const saleRows=await database.query<{branch_id:string;warehouse_id:string;customer_id:string|null;grand_total:number;paid_amount:number;status:string;invoice_number:string}>(
+      "SELECT branch_id,warehouse_id,customer_id,grand_total,paid_amount,status,invoice_number FROM sales WHERE tenant_id=? AND id=?;",
+      [input.tenantId,input.saleId]);
+    const sale=saleRows[0];
+    if(!sale||!["completed","partially_returned"].includes(sale.status))throw new Error("Penjualan tidak ditemukan, dibatalkan, atau sudah selesai diretur.");
+    if(auth.branchId&&auth.branchId!==sale.branch_id)throw new Error("Penjualan berada di luar cabang yang diizinkan.");
+    await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"sales.return",branchId:sale.branch_id});
+    const items=await database.query<{id:string;variant_id:string;quantity_milli:number;returned_quantity_milli:number;line_total:number}>(
+      `SELECT id,variant_id,quantity_milli,returned_quantity_milli,line_total FROM sale_items
+       WHERE tenant_id=? AND sale_id=? AND id IN (${input.items.map(()=>"?").join(",")});`,
+      [input.tenantId,input.saleId,...input.items.map(i=>i.saleItemId)]);
+    if(items.length!==input.items.length)throw new Error("Satu atau lebih barang bukan bagian dari penjualan ini.");
+    let refundAmount=0;
+    const prepared=input.items.map(request=>{
+      const sold=items.find(i=>i.id===request.saleItemId)!;
+      if(request.quantityMilli>Number(sold.quantity_milli)-Number(sold.returned_quantity_milli))throw new Error("Jumlah retur melebihi sisa barang yang dapat diretur.");
+      const amount=Math.floor(Number(sold.line_total)*request.quantityMilli/Number(sold.quantity_milli));
+      refundAmount+=amount;
+      if(!Number.isSafeInteger(refundAmount))throw new Error("Nilai pengembalian dana tidak valid.");
+      return {...request,variantId:sold.variant_id,refundAmount:amount};
+    });
+    const prior=await database.query<{total:number}>("SELECT COALESCE(SUM(refund_amount),0) AS total FROM sale_returns WHERE tenant_id=? AND sale_id=?;",[input.tenantId,input.saleId]);
+    if(refundAmount+Number(prior[0]?.total??0)>Number(sale.paid_amount))throw new Error("Pengembalian dana melebihi jumlah yang sudah dibayar pelanggan.");
+    if(refundAmount>0){
+      if(!input.refundMethodId)throw new Error("Pilih metode pengembalian dana.");
+      const methods=await database.query<{id:string;is_active:number}>("SELECT id,is_active FROM payment_methods WHERE tenant_id=? AND id=?;",[input.tenantId,input.refundMethodId]);
+      if(!methods[0]||methods[0].is_active!==1)throw new Error("Metode pengembalian dana tidak aktif.");
+    }
+    const date=input.createdAt.slice(0,10);
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Tanggal retur tidak valid.");
+    const seq=await database.query<{last_value:number}>(
+      `INSERT INTO invoice_sequences(tenant_id,branch_id,doc_type,period,last_value)
+       VALUES(?,?,'sale_return',?,1)
+       ON CONFLICT(branch_id,doc_type,period) DO UPDATE SET last_value=last_value+1
+       RETURNING last_value;`,[input.tenantId,sale.branch_id,date]);
+    const returnNumber=`RET-${date.replaceAll("-","")}-${String(seq[0]?.last_value??0).padStart(6,"0")}`;
+    await database.query(
+      `INSERT INTO sale_returns(id,tenant_id,sale_id,return_number,branch_id,warehouse_id,refund_amount,refund_method_id,reason,restock,created_by,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id;`,
+      [input.id,input.tenantId,input.saleId,returnNumber,sale.branch_id,sale.warehouse_id,refundAmount,input.refundMethodId??null,reason,input.restock?1:0,input.userId,input.createdAt]);
+    for(const item of prepared){
+      await database.query(
+        `INSERT INTO sale_return_items(id,tenant_id,sale_return_id,sale_item_id,variant_id,quantity_milli,refund_amount)
+         VALUES(?,?,?,?,?,?,?) RETURNING id;`,
+        [`${input.id}-${item.saleItemId}`,input.tenantId,input.id,item.saleItemId,item.variantId,item.quantityMilli,item.refundAmount]);
+    }
+    if(sale.customer_id){
+      await database.query("UPDATE customers SET total_spent=MAX(0,total_spent-?),updated_at=? WHERE tenant_id=? AND id=?;",[refundAmount,input.createdAt,input.tenantId,sale.customer_id]);
+      const earn=await database.query<{points:number}>(
+        "SELECT COALESCE(SUM(points),0) AS points FROM loyalty_transactions WHERE tenant_id=? AND sale_id=? AND type='earn';",[input.tenantId,input.saleId]);
+      const reversed=await database.query<{points:number}>(
+        "SELECT COALESCE(SUM(-points),0) AS points FROM loyalty_transactions WHERE tenant_id=? AND sale_id=? AND type='reverse';",[input.tenantId,input.saleId]);
+      const earned=Number(earn[0]?.points??0),already=Number(reversed[0]?.points??0);
+      const target=Math.min(earned,Math.floor(earned*(Number(prior[0]?.total??0)+refundAmount)/Math.max(1,Number(sale.grand_total))));
+      const toReverse=Math.max(0,target-already);
+      if(toReverse>0){
+        const customer=await database.query<{points_balance:number}>("SELECT points_balance FROM customers WHERE tenant_id=? AND id=?;",[input.tenantId,sale.customer_id]);
+        const balance=Number(customer[0]?.points_balance??0);
+        if(balance<toReverse)throw new Error("Saldo poin pelanggan tidak mencukupi untuk pembalikan poin retur. Selesaikan penyesuaian poin terlebih dahulu.");
+        await database.query(
+          `INSERT INTO loyalty_transactions(id,tenant_id,customer_id,type,points,balance_after,sale_id,sale_return_id,note,created_by,created_at)
+           VALUES(?,?,?,'reverse',?,?,?,?,?,?,?) RETURNING id;`,
+          [`loyalty-return-${input.id}`,input.tenantId,sale.customer_id,-toReverse,balance-toReverse,input.saleId,input.id,`Pembalikan poin retur ${returnNumber}`,input.userId,input.createdAt]);
+      }
+    }
+    return {id:input.id,returnNumber,refundAmount,duplicate:false};
+  });
 }
