@@ -287,12 +287,23 @@ export async function listLocalCashSessionMovements(
 
 export async function listLocalCashSessionHistory(
   database: SqliteMigrationAdapter,
-  input: { userId: string; tenantId: string; branchId: string },
+  input: { userId: string; tenantId: string; branchId: string; startDate?: string; endDate?: string },
 ): Promise<LocalCashSessionHistoryRow[]> {
   await assertLocalAuthorization(database, {
     userId: input.userId, tenantId: input.tenantId,
     permission: "cash.manage", branchId: input.branchId,
   });
+  const validDate = (value: string | undefined): value is string =>
+    value !== undefined && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) &&
+    !Number.isNaN(Date.parse(value + "T00:00:00.000Z")) &&
+    new Date(value + "T00:00:00.000Z").toISOString().slice(0, 10) === value;
+  if ((input.startDate !== undefined && !validDate(input.startDate)) ||
+      (input.endDate !== undefined && !validDate(input.endDate))) {
+    throw new Error("Filter tanggal kas tidak valid.");
+  }
+  if (input.startDate && input.endDate && input.startDate > input.endDate) {
+    throw new Error("Tanggal awal tidak boleh melewati tanggal akhir.");
+  }
   const rows = await database.query<{
     id: string; branch_id: string; branch_name: string; cashier_id: string; cashier_name: string;
     opened_at: string; closed_at: string | null; opening_cash: number; cash_sales: number;
@@ -315,8 +326,10 @@ export async function listLocalCashSessionHistory(
      JOIN branches b ON b.tenant_id=cs.tenant_id AND b.id=cs.branch_id
      JOIN profiles p ON p.id=cs.cashier_id
      WHERE cs.tenant_id=? AND cs.branch_id=?
+       AND (? IS NULL OR date(cs.opened_at) >= date(?))
+       AND (? IS NULL OR date(cs.opened_at) <= date(?))
      ORDER BY cs.opened_at DESC LIMIT 200;`,
-    [input.tenantId, input.branchId],
+    [input.tenantId, input.branchId, input.startDate ?? null, input.startDate ?? null, input.endDate ?? null, input.endDate ?? null],
   );
   return rows.map(row => {
     const openingCash=Number(row.opening_cash), cashSales=Number(row.cash_sales);
