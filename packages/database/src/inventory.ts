@@ -180,8 +180,8 @@ export async function adjustLocalStock(
     if (!location) throw new Error("Varian atau gudang utama tidak ditemukan.");
     if (location.track_stock !== 1) throw new Error("Produk ini tidak menggunakan pelacakan stok.");
     const nextQuantity = Number(location.current_stock) + input.deltaMilli;
-    if (!Number.isSafeInteger(nextQuantity) || nextQuantity < 0) {
-      throw new Error("Stok tidak mencukupi untuk pengurangan tersebut.");
+    if (!Number.isSafeInteger(nextQuantity)) {
+      throw new Error("Saldo stok melewati batas angka yang aman.");
     }
 
     const id = randomUUID();
