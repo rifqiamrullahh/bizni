@@ -20,7 +20,7 @@ import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, ch
 import { getLocalCashSession, openLocalCashSession, closeLocalCashSession } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
 import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier, returnLocalPurchase } from "../../../../packages/database/src/purchasing";
-import { listLocalCustomers, saveLocalCustomer, type LocalCustomerInput } from "../../../../packages/database/src/customers";
+import { listLocalCustomers, listLocalPosCustomers, saveLocalCustomer, type LocalCustomerInput } from "../../../../packages/database/src/customers";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -242,6 +242,15 @@ async function registerApplicationIpc(): Promise<void> {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, search,
       });
     },
+    "pos:list-customers": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk memilih pelanggan.");
+      const value = inputObject(raw);
+      const search = value.search === undefined ? "" : requiredText(value.search, "Pencarian", 0, 100);
+      return listLocalPosCustomers(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, search,
+      });
+    },
     "pos:get-tax-config": async () => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk membuka kasir.");
@@ -301,6 +310,7 @@ async function registerApplicationIpc(): Promise<void> {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
         lines, paymentMethodId, cashSessionId: requiredText(value.cashSessionId, "ID sesi kas", 1, 64),
         tendered: Number(value.tendered), note,
+        customerId: value.customerId == null || value.customerId === "" ? null : requiredText(value.customerId, "ID pelanggan", 1, 64),
       });
     },
     "customers:list": async (raw) => {
