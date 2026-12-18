@@ -294,7 +294,7 @@ export async function listLocalCashSessionHistory(
     permission: "cash.manage", branchId: input.branchId,
   });
   const validDate = (value: string | undefined): value is string =>
-    value !== undefined && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) &&
+    value !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
     !Number.isNaN(Date.parse(value + "T00:00:00.000Z")) &&
     new Date(value + "T00:00:00.000Z").toISOString().slice(0, 10) === value;
   if ((input.startDate !== undefined && !validDate(input.startDate)) ||
