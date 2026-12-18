@@ -806,7 +806,7 @@ async function renderStockTransfers(session: Extract<BizniSession, { authenticat
   const hint=document.getElementById("transfer-stock-hint");
   const draftNode=document.getElementById("transfer-draft-items");
   const message=document.getElementById("transfer-create-message");
-  let inventory:WarehouseInventoryRow[]=[];let draft:Array<{variantId:string;quantityMilli:number;label:string;sku:string}>=[];
+  let inventory:WarehouseInventoryRow[]=[];const draft:Array<{variantId:string;quantityMilli:number;label:string;sku:string}>=[];
   const renderDraft=()=>{if(draftNode)draftNode.innerHTML=draft.length?'<div class="table-wrap"><table><thead><tr><th>Barang</th><th>Jumlah</th><th></th></tr></thead><tbody>'+draft.map((item,index)=>'<tr><td>'+escapeHtml(item.label)+' · '+escapeHtml(item.sku)+'</td><td>'+quantityFormat(item.quantityMilli)+'</td><td><button type="button" class="danger small" data-remove-transfer-item="'+index+'">Hapus</button></td></tr>').join("")+'</tbody></table></div>':'<p class="muted">Belum ada barang dalam draf.</p>';
     draftNode?.querySelectorAll<HTMLButtonElement>("[data-remove-transfer-item]").forEach(button=>button.addEventListener("click",()=>{draft.splice(Number(button.dataset.removeTransferItem),1);renderDraft();}));};
   const loadWarehouseStock=async()=>{
