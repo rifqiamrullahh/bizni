@@ -7,6 +7,7 @@ import type { LocalCustomerInput, LocalCustomerRow, LocalPosCustomer } from "./c
 import type { LocalSaleHistoryRow, LocalSaleDetail, LocalSaleReturnRequest, LocalSaleReturnResult } from "./sales";
 import type { ProductImportMapping, ProductImportPreview, ProductImportRecord } from "./product-import";
 import type { LocalStocktake, LocalStocktakeSummary } from "./stocktake";
+import type { LocalWarehouse, LocalStockTransfer, LocalStockTransferSummary } from "./stock-transfer";
 
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
@@ -56,6 +57,14 @@ export interface DesktopCommandMap {
     input: { variantId: string; deltaMilli: number; unitCost: number; reason: string; clientTxId: string };
     output: { id: string; duplicate: boolean; quantityMilli: number };
   };
+  "inventory:warehouses-list": { input: undefined; output: LocalWarehouse[] };
+  "inventory:warehouse-create": { input: { code: string; name: string }; output: { id: string; created: true } };
+  "inventory:transfers-list": { input: undefined; output: LocalStockTransferSummary[] };
+  "inventory:transfer-create": { input: { sourceWarehouseId: string; destinationWarehouseId: string; note?: string | null; items: Array<{ variantId: string; quantityMilli: number }> }; output: LocalStockTransfer };
+  "inventory:transfer-get": { input: { transferId: string }; output: LocalStockTransfer | null };
+  "inventory:transfer-dispatch": { input: { transferId: string }; output: { dispatched: true; movements: number; duplicate: boolean } };
+  "inventory:transfer-receive": { input: { transferId: string; clientTxId: string; items: Array<{ transferItemId: string; quantityMilli: number }> }; output: { received: true; completed: boolean; movements: number; duplicate: boolean } };
+  "inventory:transfer-cancel": { input: { transferId: string }; output: { cancelled: true; duplicate: boolean } };
   "inventory:stocktake-list": { input: undefined; output: LocalStocktakeSummary[] };
   "inventory:stocktake-cancel": { input: { stocktakeId: string }; output: { cancelled: true; duplicate: boolean } };
   "inventory:stocktake-create": { input: { note?: string | null }; output: LocalStocktake };
@@ -113,7 +122,7 @@ export function registerDesktopIpc(
       if ((channel === "app:get-version" || channel === "database:get-status" ||
            channel === "setup:get-status" || channel === "dashboard:get-summary" ||
            channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" ||
-           channel === "inventory:movements" || channel === "suppliers:list" ||
+           channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "suppliers:list" ||
            channel === "purchases:list" || channel === "pos:get-payment-methods" ||
            channel === "pos:get-tax-config" || channel === "pos:list-printers" || channel === "auth:logout" ||
            channel === "auth:get-session") && input !== undefined) {
