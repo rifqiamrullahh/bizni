@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld("bizni", {
   finalizeStocktake: (input: DesktopCommandMap["inventory:stocktake-finalize"]["input"]) => invoke("inventory:stocktake-finalize", input),
   adjustInventory: (input: DesktopCommandMap["inventory:adjust"]["input"]) => invoke("inventory:adjust", input),
   getReports: (input: DesktopCommandMap["reports:get"]["input"]) => invoke("reports:get", input),
+  listReceivables: (input: DesktopCommandMap["receivables:list"]["input"]) => invoke("receivables:list", input),\n  getReceivable: (input: DesktopCommandMap["receivables:get"]["input"]) => invoke("receivables:get", input),\n  listReceivablePaymentMethods: () => invoke("receivables:payment-methods"),\n  collectReceivable: (input: DesktopCommandMap["receivables:collect"]["input"]) => invoke("receivables:collect", input),\n
   listTeamRoles: () => invoke("team:roles-list"),
   listTeamStaff: () => invoke("team:staff-list"),
   listTeamBranches: () => invoke("team:branches-list"),
