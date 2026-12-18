@@ -20,6 +20,7 @@ interface PosCatalogRow {
 }
 interface PosTaxConfig { enabled: boolean; rateBp: number; inclusive: boolean }
 interface PosCashSession { id: string; openingCash: number; openedAt: string }
+interface CashMovementHistoryRow { id:string; type:"cash_in"|"cash_out"|"expense"; amount:number; reason:string; createdBy:string; createdByName:string; createdAt:string }
 interface CashSessionHistoryRow { id:string; branchId:string; branchName:string; cashierId:string; cashierName:string; openedAt:string; closedAt:string|null; openingCash:number; cashSales:number; cashIn:number; cashOut:number; expenses:number; expectedCash:number|null; countedCash:number|null; difference:number|null; note:string|null }
 interface PosPaymentMethod { id: string; name: string; type: "cash" | "transfer" | "qris" | "ewallet" | "card" }
 interface PosCustomer { id: string; name: string; whatsapp: string | null; isMember: boolean }
@@ -121,6 +122,7 @@ declare global {
       getDashboardSummary(): Promise<BizniDashboardSummary>;
       getCashSession(): Promise<PosCashSession | null>;
       listCashSessionHistory(): Promise<CashSessionHistoryRow[]>;
+      listCashSessionMovements(input: { cashSessionId: string }): Promise<CashMovementHistoryRow[]>;
       openCashSession(input: { openingCash: number; note?: string | null }): Promise<{ id: string; duplicate: boolean }>;
       closeCashSession(input: { cashSessionId: string; countedCash: number; note?: string | null }): Promise<{ id: string; expectedCash?: number; duplicate: boolean }>;
       recordCashMovement(input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }): Promise<{ id: string; duplicate: boolean }>;
@@ -399,7 +401,7 @@ async function renderCashHistory(session: Extract<BizniSession, { authenticated:
     host.innerHTML = rows.length ? `
       <div class="table-wrap"><table><thead><tr>
         <th>Kasir / waktu</th><th>Modal awal</th><th>Penjualan tunai</th><th>Kas masuk</th>
-        <th>Kas keluar</th><th>Pengeluaran</th><th>Kas seharusnya</th><th>Kas fisik</th><th>Selisih</th><th>Status</th>
+        <th>Kas keluar</th><th>Pengeluaran</th><th>Kas seharusnya</th><th>Kas fisik</th><th>Selisih</th><th>Status</th><th>Rincian</th>
       </tr></thead><tbody>${rows.map(row => {
         const difference = row.difference;
         const differenceLabel = difference === null ? "Belum ditutup" : difference === 0 ? "Sesuai" : (difference > 0 ? "Lebih " : "Kurang ") + moneyFormat(Math.abs(difference));
@@ -409,13 +411,35 @@ async function renderCashHistory(session: Extract<BizniSession, { authenticated:
           <td>${moneyFormat(row.cashOut)}</td><td>${moneyFormat(row.expenses)}</td>
           <td>${row.expectedCash === null ? "—" : moneyFormat(row.expectedCash)}</td><td>${row.countedCash === null ? "—" : moneyFormat(row.countedCash)}</td>
           <td>${escapeHtml(differenceLabel)}</td><td>${row.closedAt ? "Selesai" : "Berjalan"}</td>
+          <td><button type="button" class="secondary small" data-cash-detail="${escapeHtml(row.id)}">Lihat</button></td>
         </tr>`;
       }).join("")}</tbody></table></div>
-      <p class="muted">Menampilkan maksimal 200 sesi kas terbaru. Rekap ini belum menampilkan rincian setiap pergerakan kas.</p>`
+      <p class="muted">Menampilkan maksimal 200 sesi kas terbaru. Pilih Lihat untuk memeriksa pergerakan kas setiap sesi (maksimal 500 catatan).</p>`
       : '<p class="muted">Belum ada riwayat sesi kas pada cabang ini.</p>';
   } catch (error) {
     if (host) host.textContent = error instanceof Error ? error.message : "Riwayat kas gagal dimuat.";
   }
+  host?.querySelectorAll<HTMLButtonElement>("[data-cash-detail]").forEach(button => {
+    button.addEventListener("click", async () => {
+      const sessionId = button.dataset.cashDetail || "";
+      const existing = host.querySelector<HTMLElement>('[data-cash-detail-row="' + sessionId + '"]');
+      if (existing) { existing.remove(); button.textContent = "Lihat"; return; }
+      button.disabled = true;
+      try {
+        const movements = await window.bizni.listCashSessionMovements({ cashSessionId: sessionId });
+        const labels: Record<CashMovementHistoryRow["type"], string> = {
+          cash_in: "Kas masuk", cash_out: "Kas keluar", expense: "Pengeluaran",
+        };
+        const detail = movements.length ? `<div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Jenis</th><th>Keterangan</th><th>Dicatat oleh</th><th>Nominal</th></tr></thead><tbody>${movements.map(item => `<tr><td>${escapeHtml(new Date(item.createdAt).toLocaleString("id-ID"))}</td><td>${labels[item.type]}</td><td>${escapeHtml(item.reason)}</td><td>${escapeHtml(item.createdByName)}</td><td>${moneyFormat(item.amount)}</td></tr>`).join("")}</tbody></table></div>`
+          : '<p class="muted">Belum ada pergerakan kas pada sesi ini.</p>';
+        const row = button.closest("tr");
+        row?.insertAdjacentHTML("afterend", `<tr data-cash-detail-row="${escapeHtml(sessionId)}"><td colspan="11"><strong>Rincian pergerakan kas</strong>${detail}</td></tr>`);
+        button.textContent = "Tutup";
+      } catch (error) {
+        window.alert(error instanceof Error ? error.message : "Rincian kas gagal dimuat.");
+      } finally { button.disabled = false; }
+    });
+  });
 }
 
 async function renderSales(session: Extract<BizniSession, { authenticated: true }>, search = ""): Promise<void> {
