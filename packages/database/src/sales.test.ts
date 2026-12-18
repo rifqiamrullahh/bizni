@@ -234,7 +234,7 @@ describe("atomic local sale workflow", () => {
         amount: 60000, tendered: 60000, createdAt: ts,
       }],
       totalCost: 30000,
-    }))).rejects.toThrow(/Stok tidak mencukupi/);
+    }))).rejects.toThrow(/Stok Beras \(BR-001\) tidak mencukupi.*Tersedia.*diminta/);
 
     expect(await database!.query("SELECT COUNT(*) AS count FROM sales;")).toEqual([{ count: 0 }]);
     expect(await database!.query("SELECT COUNT(*) AS count FROM invoice_sequences;")).toEqual([{ count: 0 }]);
