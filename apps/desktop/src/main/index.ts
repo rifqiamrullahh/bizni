@@ -21,7 +21,7 @@ import { getLocalCashSession, openLocalCashSession, closeLocalCashSession, recor
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
 import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier, returnLocalPurchase } from "../../../../packages/database/src/purchasing";
 import { listLocalCustomers, listLocalPosCustomers, saveLocalCustomer, type LocalCustomerInput } from "../../../../packages/database/src/customers";
-import { listLocalSales, getLocalSaleDetail } from "../../../../packages/database/src/sales";
+import { listLocalSales, getLocalSaleDetail, returnLocalSale } from "../../../../packages/database/src/sales";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -335,6 +335,19 @@ async function registerApplicationIpc(): Promise<void> {
       const search = value.search === undefined ? "" : requiredText(value.search, "Pencarian", 0, 100);
       return listLocalSales(requireDatabase(), {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, search,
+      });
+    },
+    "sales:return": async (raw) => {
+      const session=localSession;if(!session)throw new Error("Silakan login untuk memproses retur.");
+      const value=inputObject(raw);
+      if(!Array.isArray(value.items))throw new Error("Daftar barang retur tidak valid.");
+      return returnLocalSale(requireDatabase(),{
+        id:requiredText(value.id,"ID retur",1,64),tenantId:session.tenantId,userId:session.user.id,
+        saleId:requiredText(value.saleId,"ID penjualan",1,64),
+        refundMethodId:typeof value.refundMethodId==="string"?value.refundMethodId:null,
+        reason:requiredText(value.reason,"Alasan retur",1,500),restock:value.restock!==false,
+        createdAt:typeof value.createdAt==="string"?value.createdAt:new Date().toISOString(),
+        items:value.items.map((rawItem)=>{const item=inputObject(rawItem);return {saleItemId:requiredText(item.saleItemId,"ID item",1,64),quantityMilli:positiveInteger(item.quantityMilli,"Jumlah retur")};}),
       });
     },
     "sales:get": async (raw) => {
