@@ -1,5 +1,5 @@
 import { computeCart, resolveUnitPrice, type PricedVariant } from "../../../../packages/domain/src/pricing";
-import { PERMISSIONS, type Permission } from "../../../../packages/domain/src/permissions";
+import type { Permission } from "../../../../packages/domain/src/permissions";
 export {};
 
 interface BizniAppVersion { version: string; platform: string }
