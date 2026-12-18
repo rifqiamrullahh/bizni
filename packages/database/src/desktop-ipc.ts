@@ -140,7 +140,7 @@ export function registerDesktopIpc(
            channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" ||
            channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "team:roles-list" || channel === "team:staff-list" || channel === "team:branches-list" || channel === "suppliers:list" ||
            channel === "purchases:list" || channel === "pos:get-payment-methods" ||
-           channel === "pos:get-tax-config" || channel === "pos:list-printers" || channel === "auth:logout" ||
+           channel === "pos:get-tax-config" || channel === "pos:list-printers" || channel === "receivables:payment-methods" || channel === "auth:logout" ||
            channel === "auth:get-session") && input !== undefined) {
         throw new Error("Permintaan IPC ditolak: payload tidak diizinkan.");
       }
