@@ -71,6 +71,20 @@ button.danger:hover { background:#f2d9d8; }
 .product-form h2 { margin:0; font-size:18px; }
 .product-form .panel { gap:18px; }
 .form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.team-permissions { display:grid; gap:16px; }
+.team-permissions fieldset,.team-branches { min-width:0; margin:0; padding:14px; border:1px solid #e6dfd5; border-radius:12px; }
+.team-permissions legend,.team-branches legend { padding:0 6px; color:#51473e; font-size:13px; font-weight:750; }
+.checkbox-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; }
+.checkbox-grid label,.team-branches > label { display:flex; align-items:center; gap:8px; font-weight:500; }
+.checkbox-grid input[type="checkbox"],.team-branches input[type="checkbox"] { width:16px; min-height:16px; height:16px; margin:0; accent-color:#b91f27; }
+.team-branches > label { margin-top:12px; }
+#team-staff-form,#team-role-form { margin-top:18px; }
+#team-staff-form h2,#team-role-form h2 { grid-column:1/-1; margin:0; font-size:19px; }
+#team-staff-form .team-branches,#team-staff-form .message,#team-staff-form .form-actions,
+#team-role-form .team-permissions,#team-role-form .message,#team-role-form .form-actions { grid-column:1/-1; }
+#team-staff-list .sale-row,#team-role-list .sale-row { align-items:center; }
+#team-staff-list .sale-row button,#team-role-list .sale-row button { flex:0 0 auto; }
+
 .form-grid label { min-width:0; }
 .form-grid input,.form-grid select,.form-grid textarea,.variant-card select,.variant-card input { width:100%; min-height:42px; padding:9px 11px; border:1px solid #ded7ce; border-radius:9px; color:#211b18; background:#fff; font:inherit; font-size:13px; }
 .form-grid textarea { resize:vertical; }
