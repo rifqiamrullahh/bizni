@@ -20,7 +20,7 @@ contextBridge.exposeInMainWorld("bizni", {
   getPosCatalog: (input: DesktopCommandMap["pos:get-catalog"]["input"]) => invoke("pos:get-catalog", input),
   getPosPaymentMethods: () => invoke("pos:get-payment-methods"),
   listPosCustomers: (input: DesktopCommandMap["pos:list-customers"]["input"]) => invoke("pos:list-customers", input),
-  listSales: (input: DesktopCommandMap["sales:list"]["input"]) => invoke("sales:list", input),
+  listSales: (input: DesktopCommandMap["sales:list"]["input"]) => invoke("sales:list", input),\n  getSale: (input: DesktopCommandMap["sales:get"]["input"]) => invoke("sales:get", input),
   getPosTaxConfig: () => invoke("pos:get-tax-config"),
   checkoutPos: (input: DesktopCommandMap["pos:checkout"]["input"]) => invoke("pos:checkout", input),
   listPrinters: () => invoke("pos:list-printers"),
