@@ -132,6 +132,10 @@ async function validateLocalBackup(path: string): Promise<number> {
   }
 }
 
+function isDatabaseReady(): boolean {
+  return databaseStatus === "ready";
+}
+
 function requireDatabase(): NodeSqliteAdapter {
   if (!database || databaseStatus !== "ready") throw new Error("Database lokal belum siap.");
   return database;
@@ -294,7 +298,7 @@ function registerApplicationIpc(): void {
         await rename(temporary, target);
         installedReplacement = true;
         await initializeLocalDatabase();
-        if (databaseStatus !== "ready") throw new Error("Database hasil pemulihan gagal dibuka.");
+        if (!isDatabaseReady()) throw new Error("Database hasil pemulihan gagal dibuka.");
         await rm(rollback, { force: true });
         return { restored: true as const, schemaVersion };
       } catch (error) {
