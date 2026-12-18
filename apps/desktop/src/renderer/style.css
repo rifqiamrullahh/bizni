@@ -279,3 +279,5 @@ input:focus,.form-grid input:focus,.form-grid select:focus { border-color:var(--
 .stock-negative { background:#fff0f0; border-radius:5px; padding:2px 5px; }
 .stock-zero { color:#b4232d !important; }
 .pos-cart-info .stock-negative,.pos-cart-info .stock-zero { display:inline-block; margin-top:5px; font-size:12px; }
+
+.import-preview { max-height:55vh; overflow:auto; padding:14px; border:1px solid var(--line); border-radius:10px; background:#faf8f4; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace; }
