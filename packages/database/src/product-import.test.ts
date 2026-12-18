@@ -19,6 +19,17 @@ describe("product import preview", () => {
     expect(result.duplicateBarcodes).toEqual(["00123"]);
     expect(result.duplicateSkus).toEqual(["A-1"]);
   });
+  it("detects collisions between primary and alternate barcodes", () => {
+    const result = previewProductImport(
+      ["KODE_BARANG", "KODE_BARCODE", "KODE_BARCODE_2", "NAMA", "HARGA_TOKO_1"],
+      [
+        { KODE_BARANG: "A-1", KODE_BARCODE: "00123", KODE_BARCODE_2: "00999", NAMA: "A", HARGA_TOKO_1: 100 },
+        { KODE_BARANG: "B-1", KODE_BARCODE: "00999", KODE_BARCODE_2: "", NAMA: "B", HARGA_TOKO_1: 200 },
+      ],
+    );
+    expect(result.duplicateBarcodes).toEqual(["00999"]);
+    expect(result.invalidRows).toBe(2);
+  });
   it("accepts generic headers and warns on negative opening stock", () => {
     const result = previewProductImport(["Product Name", "SKU", "Price", "Stock"], [
       { "Product Name": "Item", SKU: "IT-1", Price: 12000, Stock: -2 },
