@@ -14,6 +14,7 @@ export const PERMISSIONS = [
   "inventory.manage",
   "purchases.view",
   "purchases.manage",
+  "customers.view",
   "customers.create",
   "customers.manage",
   "loyalty.manage",
