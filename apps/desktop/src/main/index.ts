@@ -123,7 +123,7 @@ function sessionOutput() {
   };
 }
 
-async function parseCsv(text: string): string[][] {
+function parseCsv(text: string): string[][] {
   const rows: string[][] = []; let row: string[] = [], cell = "", quoted = false;
   const source = text.replace(/^\uFEFF/, "");
   const firstLine = source.split(/\r?\n/, 1)[0] ?? "";
