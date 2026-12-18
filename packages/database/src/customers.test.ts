@@ -32,7 +32,7 @@ describe("offline customer management", () => {
     await saveLocalCustomer(database!,{userId:"user-1",tenantId:"tenant-1",customer:{id:created.id,name:"Rina Amalia",whatsapp:"+628123456789",isMember:true}});
     const updated=await listLocalCustomers(database!,{userId:"user-1",tenantId:"tenant-1",search:"Amalia"});
     expect(updated).toHaveLength(1);
-    expect(updated[0].totalSpent).toBe(0);
+    expect(updated[0]?.totalSpent).toBe(0);
   });
   it("rejects invalid WhatsApp and duplicate active WhatsApp numbers",async()=>{
     await setup();
