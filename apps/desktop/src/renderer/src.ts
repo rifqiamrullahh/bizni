@@ -775,7 +775,7 @@ async function renderInventory(session: Extract<BizniSession, { authenticated: t
     <div class="page-heading"><div><p class="eyebrow">PERSEDIAAN</p><h1>Stok barang</h1><p class="description">Pantau saldo stok dan catat penyesuaian masuk atau keluar. Semua perubahan tersimpan di buku pergerakan stok.</p></div>
     <div class="heading-actions"><button id="start-stocktake" type="button">Mulai stok opname</button><button id="back-dashboard" class="secondary" type="button">Dashboard</button><button id="inventory-products" class="secondary" type="button">Kelola produk</button></div></div>
     <form id="inventory-search" class="search-bar"><input name="search" value="${escapeHtml(search)}" placeholder="Cari produk, SKU, atau barcode…" /><button type="submit">Cari</button></form>
-    <div id="inventory-list" class="product-list"><p class="muted">Memuat stok…</p></div>
+    <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">SESI OPNAME</p><h2>Stok opname tersimpan</h2></div></div><div id="stocktake-sessions"><p class="muted">Memuat sesi opname…</p></div></section>\n    <div id="inventory-list" class="product-list"><p class="muted">Memuat stok…</p></div>
     <section class="panel recent-panel inventory-history"><div class="section-heading"><div><p class="eyebrow">BUKU STOK</p><h2>Pergerakan terbaru</h2></div></div><div id="inventory-movements"><p class="muted">Memuat riwayat…</p></div></section>`;
   document.querySelector<HTMLButtonElement>("#back-dashboard")?.addEventListener("click", () => void renderHome(session));
   document.querySelector<HTMLButtonElement>("#inventory-products")?.addEventListener("click", () => void renderProducts(session));
@@ -879,6 +879,24 @@ async function renderInventory(session: Extract<BizniSession, { authenticated: t
           dialog.querySelector<HTMLInputElement>('input[name="amount"]')?.focus();
         }));
       }
+    }
+    const sessionsNode = document.getElementById("stocktake-sessions");
+    if (sessionsNode) {
+      sessionsNode.innerHTML = stocktakes.length ? `<div class="sales-list">${stocktakes.map(item => {
+        const status = item.status === "draft" ? "Draf" : item.status === "completed" ? "Selesai" : "Dibatalkan";
+        return `<div class="sale-row"><div><strong>${status} · ${item.countedItems}/${item.itemCount} barang dihitung</strong><span>${escapeHtml(new Date(item.createdAt).toLocaleString("id-ID"))}</span></div>
+          <div class="row-actions">${item.status === "draft" ? `<button class="secondary small" data-stocktake-resume="${item.id}" type="button">Lanjutkan</button><button class="danger small" data-stocktake-cancel="${item.id}" type="button">Batalkan</button>` : ""}</div></div>`;
+      }).join("")}</div>` : '<p class="muted">Belum ada sesi stok opname.</p>';
+      sessionsNode.querySelectorAll<HTMLButtonElement>("[data-stocktake-resume]").forEach(button => button.addEventListener("click", () => {
+        const id = button.dataset.stocktakeResume;
+        if (id) void renderStocktake(session, id, search);
+      }));
+      sessionsNode.querySelectorAll<HTMLButtonElement>("[data-stocktake-cancel]").forEach(button => button.addEventListener("click", async () => {
+        const id = button.dataset.stocktakeCancel;
+        if (!id || !confirm("Batalkan sesi opname ini? Hitungan yang tersimpan tidak akan mengubah stok.")) return;
+        try { await window.bizni.cancelStocktake({ stocktakeId: id }); await renderInventory(session, search); }
+        catch (error) { alert(error instanceof Error ? error.message : "Sesi opname gagal dibatalkan."); }
+      }));
     }
     const history = document.getElementById("inventory-movements");
     if (history) history.innerHTML = movements.length
