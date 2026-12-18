@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, rename, rm, writeFile } from "node:fs/promises";
 import {
   registerDesktopIpc,
   type DesktopIpcMainPort,
@@ -93,16 +93,43 @@ async function chooseRecoveryFile(): Promise<RecoveryFile> {
   return file as unknown as RecoveryFile;
 }
 
+function localDatabasePath(): string {
+  return join(app.getPath("userData"), "bizni.sqlite");
+}
+
 function migrationDirectory(): string {
   if (app.isPackaged) return join(process.resourcesPath, "sqlite", "migrations");
   return resolve(currentDirectory, "../../../../packages/database/sqlite/migrations");
 }
 
 async function initializeLocalDatabase(): Promise<void> {
-  database = new NodeSqliteAdapter(join(app.getPath("userData"), "bizni.sqlite"));
+  database = new NodeSqliteAdapter(localDatabasePath());
   const migrations = await readSqliteMigrations(migrationDirectory());
   await applyMigrations(database, migrations);
   databaseStatus = "ready";
+}
+
+async function validateLocalBackup(path: string): Promise<number> {
+  const candidate = new NodeSqliteAdapter(path);
+  try {
+    const integrity = await candidate.query<{ integrity_check: string }>("PRAGMA integrity_check;");
+    if (integrity.length !== 1 || integrity[0]?.integrity_check !== "ok") {
+      throw new Error("File backup rusak: pemeriksaan integritas SQLite gagal.");
+    }
+    const versions = await candidate.query<{ schemaVersion: number | null }>(
+      "SELECT MAX(version) AS schemaVersion FROM schema_migrations;",
+    );
+    const version = Number(versions[0]?.schemaVersion ?? 0);
+    if (!Number.isSafeInteger(version) || version < 1) throw new Error("File bukan backup database Bizni yang valid.");
+    const migrations = await readSqliteMigrations(migrationDirectory());
+    const latestVersion = migrations.at(-1)?.version ?? 0;
+    if (version > latestVersion) throw new Error("Backup dibuat dengan versi Bizni yang lebih baru. Perbarui aplikasi sebelum memulihkan.");
+    const violations = await candidate.query<Record<string, unknown>>("PRAGMA foreign_key_check;");
+    if (violations.length) throw new Error("File backup memiliki relasi data yang tidak konsisten.");
+    return version;
+  } finally {
+    candidate.close();
+  }
 }
 
 function requireDatabase(): NodeSqliteAdapter {
@@ -196,6 +223,92 @@ function registerApplicationIpc(): void {
 
   disposeIpc = registerDesktopIpc(port, {
     "app:get-version": () => ({ version: app.getVersion(), platform: process.platform }),
+    "database:backup": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuat backup.");
+      const db = requireDatabase();
+      await assertLocalAuthorization(db, {
+        userId: session.user.id, tenantId: session.tenantId,
+        permission: "settings.manage", branchId: session.branchId,
+      });
+      if (!mainWindow) throw new Error("Jendela Bizni belum siap.");
+      const result = await dialog.showSaveDialog(mainWindow, {
+        title: "Buat backup database Bizni",
+        defaultPath: "Bizni-backup-" + new Date().toISOString().slice(0, 10) + ".bizni-backup",
+        buttonLabel: "Simpan backup",
+        filters: [{ name: "Backup database Bizni", extensions: ["bizni-backup"] }],
+      });
+      if (result.canceled || !result.filePath) throw new Error("Pembuatan backup dibatalkan.");
+      const destination = resolve(result.filePath);
+      const temporary = destination + "." + randomUUID() + ".tmp";
+      const previous = destination + "." + randomUUID() + ".previous";
+      let movedPrevious = false;
+      try {
+        await db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+        await db.exec("VACUUM INTO '" + temporary.replaceAll("'", "''") + "';");
+        const schemaVersion = await validateLocalBackup(temporary);
+        try { await rename(destination, previous); movedPrevious = true; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+        await rename(temporary, destination);
+        if (movedPrevious) await rm(previous, { force: true });
+        return { saved: true as const, schemaVersion };
+      } catch (error) {
+        await rm(temporary, { force: true }).catch(() => undefined);
+        if (movedPrevious) await rename(previous, destination).catch(() => undefined);
+        throw error;
+      }
+    },
+    "database:restore": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk memulihkan backup.");
+      const db = requireDatabase();
+      await assertLocalAuthorization(db, {
+        userId: session.user.id, tenantId: session.tenantId,
+        permission: "settings.manage", branchId: session.branchId,
+      });
+      if (!mainWindow) throw new Error("Jendela Bizni belum siap.");
+      const selected = await dialog.showOpenDialog(mainWindow, {
+        title: "Pilih backup database Bizni",
+        properties: ["openFile"],
+        filters: [{ name: "Backup database Bizni", extensions: ["bizni-backup"] }],
+      });
+      if (selected.canceled || !selected.filePaths[0]) throw new Error("Pemulihan dibatalkan.");
+      const source = resolve(selected.filePaths[0]);
+      const target = localDatabasePath();
+      if (source === resolve(target)) throw new Error("Pilih file backup, bukan database yang sedang digunakan.");
+      const schemaVersion = await validateLocalBackup(source);
+      const temporary = target + "." + randomUUID() + ".restore";
+      const rollback = target + "." + randomUUID() + ".rollback";
+      let movedOriginal = false;
+      try {
+        await copyFile(source, temporary);
+        await validateLocalBackup(temporary);
+        await db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+        db.close();
+        database = undefined;
+        databaseStatus = "starting";
+        localSession = null;
+        await rename(target, rollback);
+        movedOriginal = true;
+        await rename(temporary, target);
+        await initializeLocalDatabase();
+        if (databaseStatus !== "ready") throw new Error("Database hasil pemulihan gagal dibuka.");
+        await rm(rollback, { force: true });
+        return { restored: true as const, schemaVersion };
+      } catch (error) {
+        await rm(temporary, { force: true }).catch(() => undefined);
+        database?.close();
+        database = undefined;
+        await rm(target, { force: true }).catch(() => undefined);
+        if (movedOriginal) {
+          await rename(rollback, target);
+          await initializeLocalDatabase();
+        } else if (!database) {
+          await initializeLocalDatabase();
+        }
+        throw error;
+      }
+    },
     "database:get-status": async () => {
       if (!database || databaseStatus !== "ready") return { ready: false, schemaVersion: 0 };
       const rows = await database.query<{ schemaVersion: number | null }>(
