@@ -10,6 +10,7 @@ export class NodeSqliteAdapter implements SqliteMigrationAdapter {
   private readonly database: DatabaseSync;
   private readonly transactionContext = new AsyncLocalStorage<symbol>();
   private transactionOwner: symbol | null = null;
+  private savepointSequence = 0;
 
   constructor(path: string) {
     this.database = new DatabaseSync(path);
@@ -39,10 +40,24 @@ export class NodeSqliteAdapter implements SqliteMigrationAdapter {
 
   async transaction<T>(work: () => Promise<T>): Promise<T> {
     if (this.transactionOwner) {
-      const message = this.transactionContext.getStore() === this.transactionOwner
-        ? "Transaksi SQLite bertingkat tidak didukung; gunakan satu transaksi terluar."
-        : "Koneksi SQLite sedang dipakai transaksi lain; transaksi paralel ditolak.";
-      throw new Error(message);
+      if (this.transactionContext.getStore() !== this.transactionOwner) {
+        throw new Error("Koneksi SQLite sedang dipakai transaksi lain; transaksi paralel ditolak.");
+      }
+      const savepoint = "bizni_nested_" + (++this.savepointSequence);
+      this.database.exec("SAVEPOINT " + savepoint + ";");
+      try {
+        const result = await work();
+        this.database.exec("RELEASE SAVEPOINT " + savepoint + ";");
+        return result;
+      } catch (error) {
+        try {
+          this.database.exec("ROLLBACK TO SAVEPOINT " + savepoint + ";");
+          this.database.exec("RELEASE SAVEPOINT " + savepoint + ";");
+        } catch {
+          // Preserve the original nested transaction error.
+        }
+        throw error;
+      }
     }
 
     const owner = Symbol("sqlite-transaction");
