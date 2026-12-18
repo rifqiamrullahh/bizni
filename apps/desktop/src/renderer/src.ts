@@ -119,6 +119,10 @@ declare global {
       importProducts(input: { records: ProductImportRecord[] }): Promise<{ imported: number; skipped: number; failed: Array<{ row: number; name: string; reason: string }> }>;
       listInventory(input: { search?: string }): Promise<InventoryRow[]>;
       getInventoryMovements(): Promise<InventoryMovement[]>;
+      createStocktake(input: { note?: string | null }): Promise<{ id: string; status: "draft" | "completed" | "cancelled"; warehouseId: string; createdAt: string; items: Array<{ id: string; variantId: string; productName: string; variantName: string; sku: string; unitName: string | null; expectedQuantityMilli: number; countedQuantityMilli: number | null }> }>;
+      getStocktake(input: { stocktakeId: string }): Promise<{ id: string; status: "draft" | "completed" | "cancelled"; warehouseId: string; createdAt: string; items: Array<{ id: string; variantId: string; productName: string; variantName: string; sku: string; unitName: string | null; expectedQuantityMilli: number; countedQuantityMilli: number | null }> } | null>;
+      saveStocktake(input: { stocktakeId: string; counts: Array<{ itemId: string; countedQuantityMilli: number }> }): Promise<{ saved: number }>;
+      finalizeStocktake(input: { stocktakeId: string }): Promise<{ completed: true; movements: number; duplicate: boolean }>;
       adjustInventory(input: { variantId: string; deltaMilli: number; unitCost: number; reason: string; clientTxId: string }): Promise<{ id: string; duplicate: boolean; quantityMilli: number }>;
       listSuppliers(): Promise<SupplierRow[]>;
       saveSupplier(input: { id?: string | null; name: string; contactName?: string | null; phone?: string | null; email?: string | null; address?: string | null; paymentTermDays: number; note?: string | null }): Promise<{ id: string; created: boolean }>;
