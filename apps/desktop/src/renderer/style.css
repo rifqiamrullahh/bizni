@@ -272,3 +272,10 @@ input:focus,.form-grid input:focus,.form-grid select:focus { border-color:var(--
   .search-panel { grid-template-columns: 1fr; }
   .form-grid .full-width { grid-column: auto; }
 }
+
+
+/* Stock balance status: negative and zero balances remain visible in POS. */
+.stock-negative,.stock-zero { color:#b4232d !important; font-weight:700; }
+.stock-negative { background:#fff0f0; border-radius:5px; padding:2px 5px; }
+.stock-zero { color:#b4232d !important; }
+.pos-cart-info .stock-negative,.pos-cart-info .stock-zero { display:inline-block; margin-top:5px; font-size:12px; }
