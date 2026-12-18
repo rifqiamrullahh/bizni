@@ -280,7 +280,7 @@ export async function listLocalCashSessionHistory(
   return rows.map(row => {
     const openingCash=Number(row.opening_cash), cashSales=Number(row.cash_sales);
     const cashIn=Number(row.cash_in), cashOut=Number(row.cash_out), expenses=Number(row.expenses);
-    const expected = row.expected_cash == null ? null : Number(row.expected_cash);
+    const expected = row.expected_cash == null ? openingCash + cashSales + cashIn - cashOut - expenses : Number(row.expected_cash);
     const counted = row.counted_cash == null ? null : Number(row.counted_cash);
     return {
       id:row.id, branchId:row.branch_id, branchName:row.branch_name,
