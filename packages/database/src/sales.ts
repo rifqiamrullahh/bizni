@@ -582,8 +582,17 @@ export async function processLocalSaleReturn(database:SqliteMigrationAdapter,inp
     if(refundAmount+Number(prior[0]?.total??0)>Number(sale.paid_amount))throw new Error("Pengembalian dana melebihi jumlah yang sudah dibayar pelanggan.");
     if(refundAmount>0){
       if(!input.refundMethodId)throw new Error("Pilih metode pengembalian dana.");
-      const methods=await database.query<{id:string;is_active:number}>("SELECT id,is_active FROM payment_methods WHERE tenant_id=? AND id=?;",[input.tenantId,input.refundMethodId]);
-      if(!methods[0]||methods[0].is_active!==1)throw new Error("Metode pengembalian dana tidak aktif.");
+      const methods=await database.query<{id:string;is_active:number;type:string}>("SELECT id,is_active,type FROM payment_methods WHERE tenant_id=? AND id=?;",[input.tenantId,input.refundMethodId]);
+      if(!methods[0]||methods[0].is_active!==1||methods[0].type==="credit")throw new Error("Metode pengembalian dana tidak aktif atau tidak dapat digunakan untuk refund.");
+      if(methods[0].type==="cash"){
+        const sessions=await database.query<{id:string}>(
+          "SELECT id FROM cash_sessions WHERE tenant_id=? AND branch_id=? AND cashier_id=? AND closed_at IS NULL ORDER BY opened_at DESC LIMIT 1;",
+          [input.tenantId,sale.branch_id,input.userId]);
+        if(!sessions[0])throw new Error("Refund tunai memerlukan sesi kas aktif milik kasir pada cabang penjualan.");
+        await database.query(
+          "INSERT INTO cash_movements(id,tenant_id,cash_session_id,type,amount,reason,created_by,created_at) VALUES(?,?,?,'cash_out',?,?,?,?) RETURNING id;",
+          [`sale-return-refund-${input.id}`,input.tenantId,sessions[0].id,refundAmount,`Pengembalian tunai retur ${input.id}`,input.userId,input.createdAt]);
+      }
     }
     const date=input.createdAt.slice(0,10);
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw new Error("Tanggal retur tidak valid.");
