@@ -69,6 +69,22 @@ describe("local receivables and collections",()=>{
    .rejects.toThrow(/melebihi saldo/);
  });
 
+ it("records cash receivable collections in the open cash ledger",async()=>{
+  await createDatabase();
+  await database!.query(
+   `INSERT INTO cash_sessions(id,tenant_id,branch_id,cashier_id,opened_at,opening_cash)
+    VALUES('cash-session-1','tenant-1','branch-1','owner-1','2026-12-18T01:00:00.000Z',50000) RETURNING id;`);
+  await expect(collectLocalReceivable(database!,{
+   id:"cash-payment-1",tenantId:"tenant-1",receivableId:"receivable-1",paymentMethodId:"cash",
+   clientTxId:"cash-collect-1",amount:2500,paidAt:"2026-12-18T02:00:00.000Z",createdBy:"owner-1",
+  })).rejects.toThrow(/sesi kas yang terbuka/);
+  expect(await collectLocalReceivable(database!,{
+   id:"cash-payment-1",tenantId:"tenant-1",receivableId:"receivable-1",paymentMethodId:"cash",
+   clientTxId:"cash-collect-1",amount:2500,paidAt:"2026-12-18T02:00:00.000Z",createdBy:"owner-1",cashSessionId:"cash-session-1",
+  })).toEqual({id:"cash-payment-1",duplicate:false});
+  expect(await database!.query("SELECT type,amount,reason FROM cash_movements WHERE id='receivable-cash-cash-payment-1';"))
+   .toEqual([{type:"cash_in",amount:2500,reason:"Penerimaan piutang receivable-1"}]);
+ });
  it("enforces branch and permission checks",async()=>{
   await createDatabase();
   await expect(listLocalReceivables(database!,{...owner,branchId:"unknown"})).rejects.toThrow(/Cabang tidak ditemukan/);
