@@ -5,7 +5,7 @@ import type { SqliteMigrationAdapter } from "./migrations";
 function databaseStub():SqliteMigrationAdapter{
   return {exec:vi.fn(async()=>undefined),query:vi.fn(async()=>[]),transaction:vi.fn(async work=>work())};
 }
-const base={userId:"user",tenantId:"tenant",branchId:"branch",sourceWarehouseId:"source",destinationWarehouseId:"destination"};
+const base={userId:"user",tenantId:"tenant",branchId:"branch",clientTxId:"create-1",sourceWarehouseId:"source",destinationWarehouseId:"destination"};
 
 describe("local stock transfer validation",()=>{
   it("rejects transfers between the same warehouse before opening a transaction",async()=>{
