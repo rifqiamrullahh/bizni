@@ -130,25 +130,16 @@ declare global {
       exportProducts(): Promise<{ saved: boolean }>;
       importProducts(input: { records: ProductImportRecord[] }): Promise<{ imported: number; skipped: number; failed: Array<{ row: number; name: string; reason: string }> }>;
       listInventory(input: { search?: string }): Promise<InventoryRow[]>;
-      getInventoryMovements(): Promise<InventoryMovement[]>;\n      listWarehouses(): Promise<WarehouseRow[]>;
+      getInventoryMovements(): Promise<InventoryMovement[]>;
+      listWarehouses(): Promise<WarehouseRow[]>;
       createWarehouse(input:{code:string;name:string}):Promise<{id:string;created:true}>;
       getWarehouseInventory(input:{warehouseId:string;search?:string}):Promise<WarehouseInventoryRow[]>;
       listStockTransfers():Promise<StockTransferSummary[]>;
-      createStockTransfer(input:{sourceWarehouseId:string;destinationWarehouseId:string;note?:string|null;items:Array<{variantId:string;quantityMilli:number}>}):Promise<StockTransfer>;
+      createStockTransfer(input:{clientTxId:string;sourceWarehouseId:string;destinationWarehouseId:string;note?:string|null;items:Array<{variantId:string;quantityMilli:number}>}):Promise<StockTransfer>;
       getStockTransfer(input:{transferId:string}):Promise<StockTransfer|null>;
       dispatchStockTransfer(input:{transferId:string}):Promise<{dispatched:true;movements:number;duplicate:boolean}>;
       receiveStockTransfer(input:{transferId:string;clientTxId:string;items:Array<{transferItemId:string;quantityMilli:number}>}):Promise<{received:true;completed:boolean;movements:number;duplicate:boolean}>;
       cancelStockTransfer(input:{transferId:string}):Promise<{cancelled:true;duplicate:boolean}>;
-\n      listWarehouses(): Promise<WarehouseRow[]>;
-      createWarehouse(input:{code:string;name:string}):Promise<{id:string;created:true}>;
-      getWarehouseInventory(input:{warehouseId:string;search?:string}):Promise<WarehouseInventoryRow[]>;
-      listStockTransfers():Promise<StockTransferSummary[]>;
-      createStockTransfer(input:{sourceWarehouseId:string;destinationWarehouseId:string;note?:string|null;items:Array<{variantId:string;quantityMilli:number}>}):Promise<StockTransfer>;
-      getStockTransfer(input:{transferId:string}):Promise<StockTransfer|null>;
-      dispatchStockTransfer(input:{transferId:string}):Promise<{dispatched:true;movements:number;duplicate:boolean}>;
-      receiveStockTransfer(input:{transferId:string;clientTxId:string;items:Array<{transferItemId:string;quantityMilli:number}>}):Promise<{received:true;completed:boolean;movements:number;duplicate:boolean}>;
-      cancelStockTransfer(input:{transferId:string}):Promise<{cancelled:true;duplicate:boolean}>;
-
       listStocktakes(): Promise<Array<{ id: string; status: "draft" | "completed" | "cancelled"; createdAt: string; itemCount: number; countedItems: number }>>;
       cancelStocktake(input: { stocktakeId: string }): Promise<{ cancelled: true; duplicate: boolean }>;
       createStocktake(input: { note?: string | null }): Promise<{ id: string; status: "draft" | "completed" | "cancelled"; warehouseId: string; createdAt: string; items: Array<{ id: string; variantId: string; productName: string; variantName: string; sku: string; unitName: string | null; expectedQuantityMilli: number; countedQuantityMilli: number | null }> }>;
