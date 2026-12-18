@@ -96,18 +96,17 @@ export function previewProductImport(headers: string[], rows: RawRow[]): Product
       warnings, errors,
     };
   }).filter(record => record.name || record.sku || record.barcode);
-  const countDuplicates = (selector: (record: ProductImportRecord) => string | null) => {
+  const countDuplicates = (selector: (record: ProductImportRecord) => string[]) => {
     const counts = new Map<string, number>();
     for (const record of records) {
-      const item = selector(record);
-      if (item) counts.set(item, (counts.get(item) ?? 0) + 1);
+      for (const item of selector(record)) if (item) counts.set(item, (counts.get(item) ?? 0) + 1);
     }
     return [...counts].filter(([, count]) => count > 1).map(([item]) => item);
   };
-  const duplicateBarcodes = countDuplicates(record => record.barcode);
-  const duplicateSkus = countDuplicates(record => record.sku);
+  const duplicateBarcodes = countDuplicates(record => [record.barcode, record.alternateBarcode].filter((item): item is string => Boolean(item)));
+  const duplicateSkus = countDuplicates(record => record.sku ? [record.sku] : []);
   for (const record of records) {
-    if (record.barcode && duplicateBarcodes.includes(record.barcode)) record.errors.push("Barcode duplikat di dalam file.");
+    if ([record.barcode, record.alternateBarcode].some(barcode => barcode && duplicateBarcodes.includes(barcode))) record.errors.push("Barcode utama/alternatif duplikat di dalam file.");
     if (record.sku && duplicateSkus.includes(record.sku)) record.errors.push("SKU duplikat di dalam file.");
   }
   return {
