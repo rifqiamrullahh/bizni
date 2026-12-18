@@ -1053,7 +1053,7 @@ function registerApplicationIpc(): void {
       return collectLocalReceivable(db,{
         id:randomUUID(),tenantId:session.tenantId,receivableId:requiredText(value.receivableId,"ID piutang",1,64),
         paymentMethodId:requiredText(value.paymentMethodId,"Metode pembayaran",1,64),
-        clientTxId:randomUUID(),amount,
+        clientTxId:requiredText(value.clientTxId,"ID transaksi",1,80),amount,
         reference:value.reference==null?null:requiredText(value.reference,"Referensi",0,120),
         paidAt:new Date().toISOString(),createdBy:session.user.id,cashSessionId:sessions[0]?.id??null,
       });
