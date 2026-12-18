@@ -557,11 +557,11 @@ function registerApplicationIpc(): void {
     },
     "products:import": async (raw) => {
       const session = localSession; if (!session) throw new Error("Silakan login untuk mengimpor produk.");
-      const value = inputObject(raw); if (!Array.isArray(value.records) || value.records.length > 20000) throw new Error("Daftar impor tidak valid atau melebihi 20.000 baris.");
+      const value = inputObject(raw); const records = value.records; if (!Array.isArray(records) || records.length > 20000) throw new Error("Daftar impor tidak valid atau melebihi 20.000 baris.");
       const db = requireDatabase(); await assertLocalAuthorization(db, { userId: session.user.id, tenantId: session.tenantId, permission: "products.manage", branchId: session.branchId });
       return db.transaction(async () => {
         let imported = 0, skipped = 0; const failed: Array<{ row: number; name: string; reason: string }> = [];
-        for (const rawRecord of value.records) {
+        for (const rawRecord of records) {
         try {
           const record = inputObject(rawRecord) as unknown as ProductImportRecord;
           if (typeof record.name !== "string" || !record.name.trim() || !Number.isSafeInteger(record.sellPrice) || record.sellPrice < 0 || !Number.isSafeInteger(record.costPrice) || record.costPrice < 0) throw new Error("Data produk tidak valid.");
