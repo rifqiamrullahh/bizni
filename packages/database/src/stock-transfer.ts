@@ -149,8 +149,9 @@ export async function listLocalWarehouseInventory(
 
 export async function createLocalStockTransfer(
   database:SqliteMigrationAdapter,
-  input:{userId:string;tenantId:string;branchId:string;sourceWarehouseId:string;destinationWarehouseId:string;note?:string|null;items:Array<{variantId:string;quantityMilli:number}>},
+  input:{userId:string;tenantId:string;branchId:string;clientTxId:string;sourceWarehouseId:string;destinationWarehouseId:string;note?:string|null;items:Array<{variantId:string;quantityMilli:number}>},
 ):Promise<LocalStockTransfer>{
+  if(!input.clientTxId||input.clientTxId.length>64)throw new Error("ID transaksi pembuatan transfer tidak valid.");
   if(input.sourceWarehouseId===input.destinationWarehouseId)throw new Error("Gudang asal dan tujuan harus berbeda.");
   if(!Array.isArray(input.items)||input.items.length<1||input.items.length>5000)throw new Error("Transfer harus memiliki 1–5.000 item.");
   const seen=new Set<string>();
@@ -159,8 +160,19 @@ export async function createLocalStockTransfer(
     seen.add(item.variantId);validateQuantity(item.quantityMilli);
   }
   const note=(input.note??"").trim();if(note.length>500)throw new Error("Catatan transfer maksimal 500 karakter.");
+  const normalizedItems=input.items.map(item=>({variantId:item.variantId,quantityMilli:item.quantityMilli})).sort((a,b)=>a.variantId.localeCompare(b.variantId));
+  const requestHash=createHash("sha256").update(JSON.stringify({sourceWarehouseId:input.sourceWarehouseId,destinationWarehouseId:input.destinationWarehouseId,note,items:normalizedItems})).digest("hex");
   return database.transaction(async()=>{
     await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"inventory.manage",branchId:input.branchId});
+    const duplicates=await database.query<{id:string;request_hash:string}>(
+      "SELECT id,request_hash FROM stock_transfers WHERE tenant_id=? AND client_tx_id=? LIMIT 1;",
+      [input.tenantId,input.clientTxId]);
+    if(duplicates[0]){
+      if(duplicates[0].request_hash!==requestHash)throw new Error("ID transaksi pembuatan transfer sudah digunakan untuk data yang berbeda.");
+      const existing=await loadTransfer(database,input.tenantId,duplicates[0].id);
+      if(!existing)throw new Error("Transfer duplikat tidak dapat dimuat.");
+      return existing;
+    }
     const warehouses=await database.query<{id:string}>(
       "SELECT id FROM warehouses WHERE tenant_id=? AND branch_id=? AND status='active' AND id IN (?,?) ORDER BY id;",
       [input.tenantId,input.branchId,input.sourceWarehouseId,input.destinationWarehouseId],
@@ -168,8 +180,8 @@ export async function createLocalStockTransfer(
     if(warehouses.length!==2)throw new Error("Gudang asal atau tujuan tidak ditemukan, tidak aktif, atau bukan milik cabang ini.");
     const id=randomUUID(),now=new Date().toISOString();
     await database.query(
-      "INSERT INTO stock_transfers (id,tenant_id,branch_id,source_warehouse_id,destination_warehouse_id,status,note,created_by,created_at) VALUES (?,?,?,?,?,'draft',?,?,?) RETURNING id;",
-      [id,input.tenantId,input.branchId,input.sourceWarehouseId,input.destinationWarehouseId,note||null,input.userId,now],
+      "INSERT INTO stock_transfers (id,tenant_id,branch_id,source_warehouse_id,destination_warehouse_id,status,note,client_tx_id,request_hash,created_by,created_at) VALUES (?,?,?,?,?,'draft',?,?,?,?,?) RETURNING id;",
+      [id,input.tenantId,input.branchId,input.sourceWarehouseId,input.destinationWarehouseId,note||null,input.clientTxId,requestHash,input.userId,now],
     );
     for(const item of input.items){
       const variants=await database.query<{id:string}>(
