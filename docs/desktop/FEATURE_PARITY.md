@@ -32,7 +32,7 @@ This register tracks parity by business workflow, not just by the presence of da
 | Receivables | sales / receivables | Local schema/settlement service exists | Customer debt list, payments, due dates, reminders and reports |
 | Cash management | POS / settings | Open/close session exists | Cash-in/out, expense, session history, cash reconciliation and reports |
 | Team, users and roles | team | Owner-only local staff create/edit/disable, role create/edit, 27-permission matrix and branch assignments; password reset by owner | Add staff recovery workflow, owner-controlled account audit history and multi-device session revocation |
-| Reports | laporan | Not implemented locally; SaaS route was a placeholder in audit | Sales, products, profit, payments, returns, stock, purchases, receivables, cash and XLSX export |
+| Reports | laporan | Offline branch-scoped date-range report for sales, returns, discounts, tax, payments, top products, receivables and cash movements; WIB date boundaries; report permission enforced | Stock valuation, purchasing analytics, margin/profit accounting, multi-branch comparison and XLSX/CSV export |
 | Business settings | settings | Branding/logo and printer settings exist | Business identity, branches, warehouses, payment methods, tax, invoice and receipt settings |
 | User profile | profile | Basic local user identity exists | Profile edit and password/PIN change screen |
 | Backup and restore | desktop requirement | Not implemented | Scheduled/manual backup, restore validation, pre-migration backup |
