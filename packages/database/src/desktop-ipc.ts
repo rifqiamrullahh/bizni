@@ -6,7 +6,7 @@ import type { LocalSupplierRow, LocalPurchaseRow, LocalPurchaseDetail } from "./
 import type { LocalCustomerInput, LocalCustomerRow, LocalPosCustomer } from "./customers";
 import type { LocalSaleHistoryRow, LocalSaleDetail, LocalSaleReturnRequest, LocalSaleReturnResult } from "./sales";
 import type { ProductImportMapping, ProductImportPreview, ProductImportRecord } from "./product-import";
-import type { LocalStocktake } from "./stocktake";
+import type { LocalStocktake, LocalStocktakeSummary } from "./stocktake";
 
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
@@ -56,6 +56,8 @@ export interface DesktopCommandMap {
     input: { variantId: string; deltaMilli: number; unitCost: number; reason: string; clientTxId: string };
     output: { id: string; duplicate: boolean; quantityMilli: number };
   };
+  "inventory:stocktake-list": { input: undefined; output: LocalStocktakeSummary[] };
+  "inventory:stocktake-cancel": { input: { stocktakeId: string }; output: { cancelled: true; duplicate: boolean } };
   "inventory:stocktake-create": { input: { note?: string | null }; output: LocalStocktake };
   "inventory:stocktake-get": { input: { stocktakeId: string }; output: LocalStocktake | null };
   "inventory:stocktake-save": { input: { stocktakeId: string; counts: Array<{ itemId: string; countedQuantityMilli: number }> }; output: { saved: number } };
