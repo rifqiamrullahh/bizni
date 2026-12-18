@@ -382,6 +382,40 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
     if (recent) recent.textContent = error instanceof Error ? error.message : "Ringkasan belum dapat dimuat.";
   }
 }
+async function renderCashHistory(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
+  if (!appRoot) return;
+  appRoot.innerHTML = `
+    <div class="page-heading"><div><p class="eyebrow">KEUANGAN</p><h1>Riwayat kas</h1>
+      <p class="description">Rekap sesi kas pada cabang aktif, termasuk uang yang seharusnya tersedia dan hasil hitung fisik.</p></div>
+      <div class="heading-actions"><button id="cash-history-back" class="secondary" type="button">Dashboard</button></div></div>
+    <section class="panel recent-panel"><div id="cash-history-content"><p class="muted">Memuat riwayat kas…</p></div></section>`;
+  document.querySelector<HTMLButtonElement>("#cash-history-back")?.addEventListener("click", () => void renderHome(session));
+  const host = document.getElementById("cash-history-content");
+  try {
+    const rows = await window.bizni.listCashSessionHistory();
+    if (!host) return;
+    host.innerHTML = rows.length ? `
+      <div class="table-wrap"><table><thead><tr>
+        <th>Kasir / waktu</th><th>Modal awal</th><th>Penjualan tunai</th><th>Kas masuk</th>
+        <th>Kas keluar</th><th>Pengeluaran</th><th>Kas seharusnya</th><th>Kas fisik</th><th>Selisih</th><th>Status</th>
+      </tr></thead><tbody>${rows.map(row => {
+        const difference = row.difference;
+        const differenceLabel = difference === null ? "Belum ditutup" : difference === 0 ? "Sesuai" : (difference > 0 ? "Lebih " : "Kurang ") + moneyFormat(Math.abs(difference));
+        return `<tr>
+          <td><strong>${escapeHtml(row.cashierName)}</strong><br><span class="muted">${escapeHtml(new Date(row.openedAt).toLocaleString("id-ID"))}</span><br><span class="muted">${row.closedAt ? "Ditutup " + escapeHtml(new Date(row.closedAt).toLocaleString("id-ID")) : "Masih terbuka"}</span></td>
+          <td>${moneyFormat(row.openingCash)}</td><td>${moneyFormat(row.cashSales)}</td><td>${moneyFormat(row.cashIn)}</td>
+          <td>${moneyFormat(row.cashOut)}</td><td>${moneyFormat(row.expenses)}</td>
+          <td>${row.expectedCash === null ? "—" : moneyFormat(row.expectedCash)}</td><td>${row.countedCash === null ? "—" : moneyFormat(row.countedCash)}</td>
+          <td>${escapeHtml(differenceLabel)}</td><td>${row.closedAt ? "Selesai" : "Berjalan"}</td>
+        </tr>`;
+      }).join("")}</tbody></table></div>
+      <p class="muted">Menampilkan maksimal 200 sesi kas terbaru. Rekap ini belum menampilkan rincian setiap pergerakan kas.</p>`
+      : '<p class="muted">Belum ada riwayat sesi kas pada cabang ini.</p>';
+  } catch (error) {
+    if (host) host.textContent = error instanceof Error ? error.message : "Riwayat kas gagal dimuat.";
+  }
+}
+
 async function renderSales(session: Extract<BizniSession, { authenticated: true }>, search = ""): Promise<void> {
   if (!appRoot) return;
   appRoot.innerHTML = `
