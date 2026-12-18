@@ -8,6 +8,8 @@ import type { LocalSaleHistoryRow, LocalSaleDetail, LocalSaleReturnRequest, Loca
 import type { ProductImportMapping, ProductImportPreview, ProductImportRecord } from "./product-import";
 import type { LocalStocktake, LocalStocktakeSummary } from "./stocktake";
 import type { LocalWarehouse, LocalWarehouseInventoryRow, LocalStockTransfer, LocalStockTransferSummary } from "./stock-transfer";
+import type { LocalTeamRole, LocalTeamStaff, LocalTeamBranch } from "./team";
+import type { Permission } from "../../domain/src/permissions";
 
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
@@ -72,7 +74,7 @@ export interface DesktopCommandMap {
   "inventory:stocktake-get": { input: { stocktakeId: string }; output: LocalStocktake | null };
   "inventory:stocktake-save": { input: { stocktakeId: string; counts: Array<{ itemId: string; countedQuantityMilli: number }> }; output: { saved: number } };
   "inventory:stocktake-finalize": { input: { stocktakeId: string }; output: { completed: true; movements: number; duplicate: boolean } };
-  "suppliers:list": { input: undefined; output: LocalSupplierRow[] };
+  "team:roles-list": { input: undefined; output: LocalTeamRole[] };\n  "team:staff-list": { input: undefined; output: LocalTeamStaff[] };\n  "team:branches-list": { input: undefined; output: LocalTeamBranch[] };\n  "team:role-save": { input: { id?: string | null; name: string; description?: string | null; permissions: Permission[] }; output: { id: string; created: boolean } };\n  "team:staff-save": { input: { id?: string | null; username: string; fullName: string; phone?: string | null; password?: string | null; roleId: string; branchIds: string[]; allBranches?: boolean; status?: "active" | "disabled" }; output: { id: string; created: boolean } };\n  "suppliers:list": { input: undefined; output: LocalSupplierRow[] };
   "suppliers:save": { input: { id?: string | null; name: string; contactName?: string | null; phone?: string | null; email?: string | null; address?: string | null; paymentTermDays: number; note?: string | null }; output: { id: string; created: boolean } };
   "suppliers:archive": { input: { supplierId: string }; output: { success: true } };
   "purchases:list": { input: undefined; output: LocalPurchaseRow[] };
@@ -123,7 +125,7 @@ export function registerDesktopIpc(
       if ((channel === "app:get-version" || channel === "database:get-status" ||
            channel === "setup:get-status" || channel === "dashboard:get-summary" ||
            channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" ||
-           channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "suppliers:list" ||
+           channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "team:roles-list" || channel === "team:staff-list" || channel === "team:branches-list" || channel === "suppliers:list" ||
            channel === "purchases:list" || channel === "pos:get-payment-methods" ||
            channel === "pos:get-tax-config" || channel === "pos:list-printers" || channel === "auth:logout" ||
            channel === "auth:get-session") && input !== undefined) {
