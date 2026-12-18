@@ -571,7 +571,7 @@ export async function processLocalSaleReturn(database:SqliteMigrationAdapter,inp
       "SELECT branch_id,warehouse_id,customer_id,grand_total,paid_amount,status,invoice_number FROM sales WHERE tenant_id=? AND id=?;",
       [input.tenantId,input.saleId]);
     const sale=saleRows[0];
-    if(!sale||!["completed","partially_returned"].includes(sale.status))throw new Error("Penjualan tidak ditemukan, dibatalkan, atau sudah selesai diretur.");
+    if(!sale||!["completed","partially_returned","returned"].includes(sale.status))throw new Error("Penjualan tidak ditemukan atau dibatalkan.");
     if(auth.branchId&&auth.branchId!==sale.branch_id)throw new Error("Penjualan berada di luar cabang yang diizinkan.");
     await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"sales.return",branchId:sale.branch_id});
     const items=await database.query<{id:string;variant_id:string;quantity_milli:number;returned_quantity_milli:number;line_total:number}>(
