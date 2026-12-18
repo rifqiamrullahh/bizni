@@ -83,6 +83,7 @@ declare global {
       getCashSession(): Promise<PosCashSession | null>;
       openCashSession(input: { openingCash: number; note?: string | null }): Promise<{ id: string; duplicate: boolean }>;
       closeCashSession(input: { cashSessionId: string; countedCash: number; note?: string | null }): Promise<{ id: string; expectedCash?: number; duplicate: boolean }>;
+      recordCashMovement(input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }): Promise<{ id: string; duplicate: boolean }>;
       getPosCatalog(input: { search?: string }): Promise<PosCatalogRow[]>;
       getPosPaymentMethods(): Promise<PosPaymentMethod[]>;
       listPosCustomers(input: { search?: string }): Promise<PosCustomer[]>;
@@ -975,7 +976,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         <div id="pos-items" class="pos-items"><p class="muted">Memuat katalog…</p></div>
       </section>
       <aside class="pos-checkout panel">
-        <div class="section-heading"><div><p class="eyebrow">TRANSAKSI BARU</p><h2>Keranjang</h2><p class="muted">Sesi kas dibuka · modal ${moneyFormat(cashSession.openingCash)}</p></div><div class="row-actions"><button id="pos-close-cash" class="secondary small" type="button">Tutup kas</button><button id="pos-clear" class="secondary small" type="button">Kosongkan</button></div></div>
+        <div class="section-heading"><div><p class="eyebrow">TRANSAKSI BARU</p><h2>Keranjang</h2><p class="muted">Sesi kas dibuka · modal ${moneyFormat(cashSession.openingCash)}</p></div><div class="row-actions"><button id="pos-cash-movement" class="secondary small" type="button">Kas masuk/keluar</button><button id="pos-close-cash" class="secondary small" type="button">Tutup kas</button><button id="pos-clear" class="secondary small" type="button">Kosongkan</button></div></div>
         <div id="pos-cart" class="pos-cart"><p class="muted">Belum ada barang.</p></div>
         <div class="pos-total"><span>Subtotal</span><strong id="pos-subtotal">Rp0</strong></div>
         <div class="pos-total grand"><span>Total belanja</span><strong id="pos-total">Rp0</strong></div>
@@ -999,6 +1000,22 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       </aside>
     </div>`;
   document.querySelector<HTMLButtonElement>("#pos-back")?.addEventListener("click", () => void renderHome(session));
+  document.querySelector<HTMLButtonElement>("#pos-cash-movement")?.addEventListener("click", async () => {
+    const rawType = window.prompt("Jenis: 1 = Kas masuk, 2 = Kas keluar, 3 = Pengeluaran", "1");
+    if (rawType === null) return;
+    const type = rawType === "1" ? "cash_in" : rawType === "2" ? "cash_out" : rawType === "3" ? "expense" : null;
+    if (!type) { window.alert("Jenis pergerakan kas tidak valid."); return; }
+    const rawAmount = window.prompt("Nominal Rupiah (angka bulat positif):");
+    if (rawAmount === null) return;
+    const amount = Number(rawAmount);
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1_000_000_000_000) { window.alert("Nominal harus berupa Rupiah bulat positif."); return; }
+    const reason = window.prompt("Keterangan pergerakan kas:");
+    if (reason === null || !reason.trim()) return;
+    try {
+      await window.bizni.recordCashMovement({cashSessionId:cashSession.id,type,amount,reason:reason.trim()});
+      window.alert("Pergerakan kas berhasil dicatat.");
+    } catch (error) { window.alert(error instanceof Error ? error.message : "Pergerakan kas gagal dicatat."); }
+  });
   let catalog: PosCatalogRow[] = [];
   let paymentMethods: PosPaymentMethod[] = [];
   let posCustomers: PosCustomer[] = [];
