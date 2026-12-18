@@ -934,7 +934,10 @@ async function openProductImport(session: Extract<BizniSession, { authenticated:
     if (!preview) return;
     appRoot.innerHTML = '<div class="page-heading"><div><p class="eyebrow">MIGRASI DATA</p><h1>Pratinjau impor produk</h1><p class="description" id="import-summary"></p></div><button id="import-cancel" class="secondary" type="button">Batal</button></div><section class="panel"><pre id="import-preview" class="import-preview"></pre><p id="import-message" class="message" role="alert"></p><div class="form-actions"><button id="import-confirm" type="button">Impor barang valid</button><button id="import-cancel-bottom" class="secondary" type="button">Kembali</button></div></section>';
     const summary = document.getElementById("import-summary");
-    if (summary) summary.textContent = (preview.source === "sid-retail" ? "Format SID Retail terdeteksi. " : "Format umum. ") + preview.totalRows + " baris · " + preview.validRows + " siap diimpor · " + preview.invalidRows + " perlu diperiksa.";
+    if (summary) summary.textContent = (preview.source === "sid-retail" ? "Format SID Retail terdeteksi. " : "Format umum terdeteksi. ") +
+      preview.totalRows + " baris · " + preview.validRows + " siap diimpor · " + preview.invalidRows +
+      " perlu diperiksa · " + preview.duplicateSkus.length + " SKU ganda · " + preview.duplicateBarcodes.length +
+      " barcode ganda. Produk dengan SKU/barcode yang sudah ada akan dilewati, bukan ditimpa.";
     const previewNode = document.getElementById("import-preview");
     if (previewNode) previewNode.textContent = ["BARIS | NAMA | SKU | BARCODE | HARGA JUAL | STOK | STATUS", ...preview.records.slice(0, 100).map(record =>
       [record.sourceRow, record.name, record.sku || "(otomatis)", record.barcode || "-", moneyFormat(record.sellPrice), record.stockMilli == null ? "-" : quantityFormat(record.stockMilli), record.errors.join(" ") || record.warnings.join(" ") || "Siap"].join(" | ")
