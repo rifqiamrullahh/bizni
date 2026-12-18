@@ -423,6 +423,29 @@ export async function collectLocalReceivable(
       return { id: row.id, duplicate: true };
     }
 
+    const methods = await database.query<{type:string;is_active:number}>(
+      "SELECT type,is_active FROM payment_methods WHERE tenant_id=? AND id=? LIMIT 1;",
+      [input.tenantId,input.paymentMethodId],
+    );
+    const method=methods[0];
+    if(!method||method.is_active!==1||method.type==="credit")throw new Error("Metode pembayaran piutang tidak aktif atau tidak valid.");
+    if(method.type==="cash"){
+      if(!input.cashSessionId)throw new Error("Penerimaan piutang tunai harus menggunakan sesi kas yang terbuka.");
+      await assertLocalAuthorization(database,{
+        userId:input.createdBy,tenantId:input.tenantId,permission:"cash.manage",branchId:receivable[0].branch_id,
+      });
+      const sessions=await database.query<{id:string}>(
+        "SELECT id FROM cash_sessions WHERE tenant_id=? AND id=? AND branch_id=? AND closed_at IS NULL LIMIT 1;",
+        [input.tenantId,input.cashSessionId,receivable[0].branch_id],
+      );
+      if(!sessions[0])throw new Error("Sesi kas penerimaan piutang tidak ditemukan atau sudah ditutup.");
+      await database.query(
+        `INSERT INTO cash_movements(id,tenant_id,cash_session_id,type,amount,reason,created_by,created_at)
+         VALUES(?,?,?,'cash_in',?,?,?,?) RETURNING id;`,
+        [`receivable-cash-${input.id}`,input.tenantId,input.cashSessionId,input.amount,
+         "Penerimaan piutang "+input.receivableId,input.createdBy,input.paidAt],
+      );
+    }
     await database.query(
       `INSERT INTO receivable_payments (
         id, tenant_id, receivable_id, payment_method_id, client_tx_id,
