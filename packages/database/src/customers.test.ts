@@ -36,7 +36,7 @@ describe("offline customer management", () => {
     expect(updated[0]?.totalSpent).toBe(0);
   });
   it("allows POS customer lookup with POS permission and branch scope",async()=>{
-    const {ts}=await setup();
+    await setup();
     await saveLocalCustomer(database!,{userId:"user-1",tenantId:"tenant-1",customer:{
       name:"Mira Member",whatsapp:"081234567890",isMember:true,
     }});
