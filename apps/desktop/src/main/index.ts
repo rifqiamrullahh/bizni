@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import ExcelJS from "exceljs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -16,6 +17,7 @@ import { authenticateLocalUser } from "../../../../packages/database/src/auth";
 import { isBizniInitialized, setupLocalBusiness } from "../../../../packages/database/src/setup";
 import { assertLocalAuthorization } from "../../../../packages/database/src/authorization";
 import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalProduct, archiveLocalProduct, type LocalProductInput } from "../../../../packages/database/src/products";
+import { previewProductImport, type ProductImportRecord } from "../../../../packages/database/src/product-import";
 import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
 import { getLocalCashSession, openLocalCashSession, closeLocalCashSession, recordLocalCashMovement } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
@@ -121,7 +123,47 @@ function sessionOutput() {
   };
 }
 
-async function registerApplicationIpc(): Promise<void> {
+async function parseCsv(text: string): string[][] {
+  const rows: string[][] = []; let row: string[] = [], cell = "", quoted = false;
+  const source = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < source.length; i += 1) {
+    const char = source[i]!;
+    if (quoted) {
+      if (char === '"' && source[i + 1] === '"') { cell += '"'; i += 1; }
+      else if (char === '"') quoted = false; else cell += char;
+    } else if (char === '"') quoted = true;
+    else if (char === ',') { row.push(cell); cell = ""; }
+    else if (char === '\n') { row.push(cell.replace(/\r$/, "")); rows.push(row); row = []; cell = ""; }
+    else cell += char;
+  }
+  if (cell.length || row.length) { row.push(cell.replace(/\r$/, "")); rows.push(row); }
+  return rows.filter(item => item.some(value => value.trim() !== ""));
+}
+async function chooseProductImportPreview() {
+  if (!mainWindow) throw new Error("Jendela Bizni belum siap.");
+  const picked = await dialog.showOpenDialog(mainWindow, { title: "Pilih file daftar produk", properties: ["openFile"], filters: [{ name: "Excel atau CSV", extensions: ["xlsx", "csv"] }] });
+  if (picked.canceled || !picked.filePaths[0]) return null;
+  const filePath = picked.filePaths[0], extension = filePath.toLowerCase().split(".").pop();
+  let headers: string[] = []; let rows: Array<Record<string, string | number | null>> = [];
+  if (extension === "csv") {
+    const parsed = parseCsv(await readFile(filePath, "utf8")); headers = (parsed.shift() ?? []).map(value => value.trim());
+    rows = parsed.map(values => Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ""])));
+  } else if (extension === "xlsx") {
+    const workbook = new ExcelJS.Workbook(); await workbook.xlsx.readFile(filePath);
+    const sheet = workbook.worksheets[0]; if (!sheet) throw new Error("File Excel tidak memiliki sheet.");
+    headers = sheet.getRow(1).values.slice(1).map(value => String(value ?? "").trim());
+    for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
+      const sourceRow = sheet.getRow(rowNumber); const record: Record<string, string | number | null> = {};
+      headers.forEach((header, index) => { const cell = sourceRow.getCell(index + 1); const raw = cell.value;
+        record[header] = cell.text?.trim() || (typeof raw === "number" ? raw : raw == null ? "" : String(raw)); });
+      rows.push(record);
+    }
+  } else throw new Error("Format file belum didukung. Simpan file Excel lama sebagai .xlsx atau CSV terlebih dahulu.");
+  if (rows.length > 20000) throw new Error("Maksimal 20.000 baris per proses impor.");
+  return previewProductImport(headers, rows);
+}
+
+function registerApplicationIpc(): Promise<void> {
   const port: DesktopIpcMainPort = {
     handle(channel, listener) {
       ipcMain.handle(channel, (event, input) => listener({ sender: event.sender }, input));
@@ -431,6 +473,40 @@ async function registerApplicationIpc(): Promise<void> {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, product,
       });
     },
+    "products:import-preview": async () => {
+      if (!localSession) throw new Error("Silakan login untuk mengimpor produk.");
+      await assertLocalAuthorization(requireDatabase(), { userId: localSession.user.id, tenantId: localSession.tenantId, permission: "products.manage", branchId: localSession.branchId });
+      return chooseProductImportPreview();
+    },
+    "products:import": async (raw) => {
+      const session = localSession; if (!session) throw new Error("Silakan login untuk mengimpor produk.");
+      const value = inputObject(raw); if (!Array.isArray(value.records) || value.records.length > 20000) throw new Error("Daftar impor tidak valid atau melebihi 20.000 baris.");
+      const db = requireDatabase(); await assertLocalAuthorization(db, { userId: session.user.id, tenantId: session.tenantId, permission: "products.manage", branchId: session.branchId });
+      let imported = 0, skipped = 0; const failed: Array<{ row: number; name: string; reason: string }> = [];
+      for (const rawRecord of value.records) {
+        try {
+          const record = inputObject(rawRecord) as unknown as ProductImportRecord;
+          if (typeof record.name !== "string" || !record.name.trim() || !Number.isSafeInteger(record.sellPrice) || record.sellPrice < 0 || !Number.isSafeInteger(record.costPrice) || record.costPrice < 0) throw new Error("Data produk tidak valid.");
+          if (Array.isArray(record.errors) && record.errors.length) { skipped += 1; continue; }
+          const sku = (typeof record.sku === "string" ? record.sku.trim() : "") || ("IMP-" + randomUUID().slice(0, 12).toUpperCase());
+          const existing = await db.query<{ id: string }>(
+            "SELECT p.id FROM products p JOIN product_variants pv ON pv.tenant_id = p.tenant_id AND pv.product_id = p.id LEFT JOIN product_barcodes pb ON pb.tenant_id = pv.tenant_id AND pb.variant_id = pv.id WHERE p.tenant_id = ? AND p.deleted_at IS NULL AND pv.deleted_at IS NULL AND (lower(pv.sku) = lower(?) OR (? <> '' AND pb.barcode = ?)) LIMIT 1;",
+            [session.tenantId, sku, record.barcode ?? "", record.barcode ?? ""]);
+          if (existing[0]) { skipped += 1; continue; }
+          await saveLocalProduct(db, { userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, product: {
+            name: record.name.trim().slice(0, 160), trackStock: true, variants: [{ sku, name: typeof record.variantName === "string" ? record.variantName.slice(0, 120) : "",
+              costPrice: record.costPrice, sellPrice: record.sellPrice, barcode: typeof record.barcode === "string" ? record.barcode.trim() || null : null, barcodeFormat: "CODE128",
+              initialStockMilli: Number.isSafeInteger(record.stockMilli) && Number(record.stockMilli) > 0 ? Number(record.stockMilli) : null }],
+          }});
+          imported += 1;
+        } catch (error) {
+          const record = rawRecord && typeof rawRecord === "object" ? rawRecord as Record<string, unknown> : {};
+          failed.push({ row: Number.isSafeInteger(record.sourceRow) ? Number(record.sourceRow) : 0, name: typeof record.name === "string" ? record.name.slice(0, 160) : "Baris tidak dikenal", reason: error instanceof Error ? error.message : "Gagal mengimpor produk." });
+        }
+      }
+      return { imported, skipped, failed };
+    },
+
     "products:archive": async (raw) => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk mengarsipkan produk.");
