@@ -218,9 +218,9 @@ describe("atomic local sale workflow", () => {
       .toEqual([{ count: 0 }]);
   });
 
-  it("rejects insufficient stock without leaving a partial sale or invoice sequence", async () => {
+  it("completes a sale when stock is insufficient and records a negative balance", async () => {
     const { ts } = await setup();
-    await expect(commitLocalSale(database!, sale(ts, {
+    const result = await commitLocalSale(database!, sale(ts, {
       items: [{
         id: "sale-item-1", variantId: "variant-1", productName: "Beras",
         variantName: "", sku: "BR-001", quantityMilli: 6000, unitPrice: 10000,
@@ -234,9 +234,13 @@ describe("atomic local sale workflow", () => {
         amount: 60000, tendered: 60000, createdAt: ts,
       }],
       totalCost: 30000,
-    }))).rejects.toThrow(/Stok Beras \(BR-001\) tidak mencukupi.*Tersedia.*diminta/);
+    }));
 
-    expect(await database!.query("SELECT COUNT(*) AS count FROM sales;")).toEqual([{ count: 0 }]);
-    expect(await database!.query("SELECT COUNT(*) AS count FROM invoice_sequences;")).toEqual([{ count: 0 }]);
-  });
-});
+    expect(result.duplicate).toBe(false);
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id = 'warehouse-1' AND variant_id = 'variant-1';"))
+      .toEqual([{ quantity_milli: -1000 }]);
+    expect(await database!.query("SELECT quantity_milli, balance_after_milli FROM stock_movements WHERE reference_id = 'sale-1' AND movement_type = 'sale';"))
+      .toEqual([{ quantity_milli: -6000, balance_after_milli: -1000 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sales;"))
+      .toEqual([{ count: 1 }]);
+  });});
