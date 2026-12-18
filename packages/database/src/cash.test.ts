@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applyMigrations } from "./migrations";
 import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
-import { closeLocalCashSession, getLocalCashSession, listLocalCashSessionHistory, listLocalCashSessionMovements, openLocalCashSession, recordLocalCashMovement } from "./cash";
+import { closeLocalCashSession, getLocalCashSession, listLocalCashSessionHistory, listLocalCashSessionMovements, openLocalCashSession, recordLocalCashMovement, reviewLocalCashReconciliation } from "./cash";
 
 describe("local cash-session workflows", () => {
   let database: NodeSqliteAdapter | undefined;
@@ -57,7 +57,14 @@ describe("local cash-session workflows", () => {
     })).toEqual({id:"cs1",expectedCash:105000,duplicate:true});
     const history = await listLocalCashSessionHistory(database!, {userId:"u1",tenantId:"t1",branchId:"b1"});
     expect(history).toHaveLength(1);
-    expect(history[0]).toMatchObject({id:"cs1",cashierName:"Admin",openingCash:100000,cashIn:20000,expenses:15000,expectedCash:105000,countedCash:105000,difference:0});
+    expect(history[0]).toMatchObject({id:"cs1",cashierName:"Admin",openingCash:100000,cashIn:20000,expenses:15000,expectedCash:105000,countedCash:105000,difference:0,reviewId:null});
+    await expect(reviewLocalCashReconciliation(database!, {id:"cr1",tenantId:"t1",userId:"u1",branchId:"b1",cashSessionId:"cs1",reviewedAt:ts,note:"Kas dan bukti sesuai"})).resolves.toEqual({id:"cr1",duplicate:false});
+    await expect(reviewLocalCashReconciliation(database!, {id:"cr2",tenantId:"t1",userId:"u1",branchId:"b1",cashSessionId:"cs1",reviewedAt:ts,note:"Kas dan bukti sesuai"})).resolves.toEqual({id:"cr1",duplicate:true});
+    await expect(reviewLocalCashReconciliation(database!, {id:"cr3",tenantId:"t1",userId:"u1",branchId:"b1",cashSessionId:"cs1",reviewedAt:ts,note:"Pemeriksaan berbeda"})).rejects.toThrow(/tidak dapat diubah/);
+    const reviewed = await listLocalCashSessionHistory(database!, {userId:"u1",tenantId:"t1",branchId:"b1"});
+    expect(reviewed[0]).toMatchObject({reviewId:"cr1",reviewerName:"Admin",reviewNote:"Kas dan bukti sesuai"});
+    await expect(database!.query("UPDATE cash_reconciliation_reviews SET note='diubah' WHERE id='cr1';")).rejects.toThrow(/immutable/);
+    await expect(database!.query("DELETE FROM cash_reconciliation_reviews WHERE id='cr1';")).rejects.toThrow(/immutable/);
     const movements = await listLocalCashSessionMovements(database!, {
       userId:"u1",tenantId:"t1",branchId:"b1",cashSessionId:"cs1",
     });
@@ -74,6 +81,12 @@ describe("local cash-session workflows", () => {
       id:"cm3",tenantId:"t1",cashSessionId:"cs1",type:"cash_in",amount:1000,
       reason:"Setelah tutup",createdBy:"u1",createdAt:ts,
     })).rejects.toThrow(/sudah ditutup/);
+  });
+
+  it("rejects reconciliation reviews on open sessions", async () => {
+    const ts = await setup();
+    await openLocalCashSession(database!, {id:"cs-open",tenantId:"t1",branchId:"b1",cashierId:"u1",openedAt:ts,openingCash:1000});
+    await expect(reviewLocalCashReconciliation(database!, {id:"cr-open",tenantId:"t1",userId:"u1",branchId:"b1",cashSessionId:"cs-open",reviewedAt:ts,note:"Sudah dicek"})).rejects.toThrow(/setelah sesi kas ditutup/);
   });
 
   it("filters cash history by inclusive opening dates and rejects invalid ranges", async () => {

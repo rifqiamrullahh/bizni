@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld("bizni", {
   getCashSession: () => invoke("cash:get-session"),
   listCashSessionHistory: (input: DesktopCommandMap["cash:list-history"]["input"]) => invoke("cash:list-history", input),
   listCashSessionMovements: (input: DesktopCommandMap["cash:list-movements"]["input"]) => invoke("cash:list-movements", input),
+  reviewCashReconciliation: (input: DesktopCommandMap["cash:review-reconciliation"]["input"]) => invoke("cash:review-reconciliation", input),
   openCashSession: (input: DesktopCommandMap["cash:open-session"]["input"]) => invoke("cash:open-session", input),
   closeCashSession: (input: DesktopCommandMap["cash:close-session"]["input"]) => invoke("cash:close-session", input),
   recordCashMovement: (input: DesktopCommandMap["cash:record-movement"]["input"]) => invoke("cash:record-movement", input),

@@ -20,7 +20,7 @@ import { assertLocalAuthorization } from "../../../../packages/database/src/auth
 import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalProduct, archiveLocalProduct, type LocalProductInput } from "../../../../packages/database/src/products";
 import { previewProductImport, type ProductImportMapping, type ProductImportRecord } from "../../../../packages/database/src/product-import";
 import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
-import { getLocalCashSession, listLocalCashSessionHistory, listLocalCashSessionMovements, openLocalCashSession, closeLocalCashSession, recordLocalCashMovement } from "../../../../packages/database/src/cash";
+import { getLocalCashSession, listLocalCashSessionHistory, listLocalCashSessionMovements, reviewLocalCashReconciliation, openLocalCashSession, closeLocalCashSession, recordLocalCashMovement } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
 import { createLocalStocktake, getLocalStocktake, saveLocalStocktakeCounts, finalizeLocalStocktake, listLocalStocktakes, cancelLocalStocktake } from "../../../../packages/database/src/stocktake";
 import { listLocalWarehouses, listLocalWarehouseInventory, createLocalWarehouse, listLocalStockTransfers, createLocalStockTransfer, getLocalStockTransfer, dispatchLocalStockTransfer, receiveLocalStockTransfer, cancelLocalStockTransfer } from "../../../../packages/database/src/stock-transfer";
@@ -389,6 +389,17 @@ function registerApplicationIpc(): void {
       return listLocalCashSessionMovements(requireDatabase(), {
         userId: session.user.id, tenantId: session.tenantId,
         branchId: session.branchId, cashSessionId,
+      });
+    },
+    "cash:review-reconciliation": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk mencatat pemeriksaan kas.");
+      const value = inputObject(raw);
+      const cashSessionId = requiredText(value.cashSessionId, "ID sesi kas", 1, 64);
+      const note = requiredText(value.note, "Catatan pemeriksaan", 5, 1000);
+      return reviewLocalCashReconciliation(requireDatabase(), {
+        id: randomUUID(), tenantId: session.tenantId, userId: session.user.id,
+        branchId: session.branchId, cashSessionId, reviewedAt: new Date().toISOString(), note,
       });
     },
     "cash:open-session": async (raw) => {

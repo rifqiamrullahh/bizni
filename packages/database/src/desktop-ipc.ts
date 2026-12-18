@@ -34,6 +34,7 @@ export interface DesktopCommandMap {
   "cash:get-session": { input: undefined; output: LocalCashSessionSummary | null };
   "cash:list-history": { input: { startDate?: string; endDate?: string } | undefined; output: import("./cash").LocalCashSessionHistoryRow[] };
   "cash:list-movements": { input: { cashSessionId: string }; output: import("./cash").LocalCashMovementRow[] };
+  "cash:review-reconciliation": { input: { cashSessionId: string; note: string }; output: import("./cash").CashReconciliationReviewResult };
   "cash:open-session": { input: { openingCash: number; note?: string | null }; output: CashSessionResult };
   "cash:close-session": { input: { cashSessionId: string; countedCash: number; note?: string | null }; output: CashSessionResult };
   "cash:record-movement": { input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }; output: CashSessionResult };
