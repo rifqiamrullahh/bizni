@@ -21,7 +21,7 @@ import { getLocalCashSession, openLocalCashSession, closeLocalCashSession, recor
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
 import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier, returnLocalPurchase } from "../../../../packages/database/src/purchasing";
 import { listLocalCustomers, listLocalPosCustomers, saveLocalCustomer, type LocalCustomerInput } from "../../../../packages/database/src/customers";
-import { listLocalSales } from "../../../../packages/database/src/sales";
+import { listLocalSales, getLocalSaleDetail } from "../../../../packages/database/src/sales";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -337,7 +337,7 @@ async function registerApplicationIpc(): Promise<void> {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, search,
       });
     },
-    "customers:list": async (raw) => {
+    "sales:get": async (raw) => {\n      const session=localSession;\n      if(!session) throw new Error("Silakan login untuk melihat detail penjualan.");\n      const value=inputObject(raw);\n      return getLocalSaleDetail(requireDatabase(),{userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,saleId:requiredText(value.saleId,"ID penjualan",1,64)});\n    },\n    "customers:list": async (raw) => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk melihat pelanggan.");
       const value = inputObject(raw);
