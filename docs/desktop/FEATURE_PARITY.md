@@ -1,0 +1,85 @@
+# Bizni Desktop — Feature Parity Register
+
+Updated: 18 December 2026  
+Target branch: `desktop-migration`  
+Reference: existing SaaS application on this repository  
+Product rule: operational features must work on local SQLite without internet. SaaS-only platform services are excluded from the offline runtime.
+
+## Scope and acceptance rule
+
+This register tracks parity by business workflow, not just by the presence of database tables. A feature is not complete until it has a usable desktop screen, validated local service, permission checks, migration coverage, automated tests, and a verified packaged build. Features that change money or stock must be atomic and auditable.
+
+## Current parity snapshot
+
+| Area | SaaS reference | Desktop status | Remaining work |
+|---|---|---|---|
+| First-run business setup | auth / tenants | Local setup exists | Verify full onboarding and recovery on installed Windows build |
+| Local login and account recovery | auth | Local username/password, PIN and recovery-file flow exists | Add staff account lifecycle and session management UI |
+| Dashboard | dashboard | Basic sales/product/low-stock summary | Add complete date/branch filters, cash, receivables, profit and trends |
+| POS checkout | pos / sales | Local SQLite checkout and receipt printing exist | Customer/member selection, discounts, split payments, credit, held carts, tax/shipping controls, receipt accuracy and end-to-end testing |
+| Product catalogue | products | Local product/variant CRUD exists | Category/brand/unit management screens, full filters, bulk actions |
+| Product Excel import/export | products/excel.ts | Not implemented in desktop UI | XLSX import/export, template, validation preview, duplicate handling and rollback |
+| Barcode | barcode | Product barcode field exists | Camera/scanner workflow, barcode generation and label printing |
+| Inventory adjustment | inventory | Local adjustment service and UI action exist | Replace prompt-based flow with validated form; test permissions and stock reconciliation |
+| Stock opname | inventory/opname | Not implemented locally | Draft/count/review/commit workflow with snapshot and ledger rebasing |
+| Stock transfer | inventory/transfers | Not implemented locally | Send/partial receive/complete/cancel workflow and ledger |
+| Customers and members | customers | Local tables exist; no management screen/service | Customer CRUD/search/detail, member tiers, customer picker at POS, history |
+| Loyalty | customers / loyalty schema | Automatic point accrual/reversal logic exists | Rules UI, point history, redemption and customer balance screens |
+| Sales history and detail | sales | Not implemented locally | Filtered list, detail, payment history, return/void and receipt reprint |
+| Sales returns and voids | sales | Local services/schema/tests exist | Desktop workflow and detail screen |
+| Purchasing and suppliers | purchasing | Local supplier and purchase workflow exists | Verify complete UI, supplier balance and purchase detail |
+| Purchase return | purchasing | Local service/schema exists | Verify UI and ledger/credit behavior |
+| Receivables | sales / receivables | Local schema/settlement service exists | Customer debt list, payments, due dates, reminders and reports |
+| Cash management | POS / settings | Open/close session exists | Cash-in/out, expense, session history, cash reconciliation and reports |
+| Team, users and roles | team | Local permission/role foundation exists; no management UI | Create/edit/disable staff, role CRUD, permission matrix and branch scope |
+| Reports | laporan | Not implemented locally; SaaS route was a placeholder in audit | Sales, products, profit, payments, returns, stock, purchases, receivables, cash and XLSX export |
+| Business settings | settings | Branding/logo and printer settings exist | Business identity, branches, warehouses, payment methods, tax, invoice and receipt settings |
+| User profile | profile | Basic local user identity exists | Profile edit and password/PIN change screen |
+| Backup and restore | desktop requirement | Not implemented | Scheduled/manual backup, restore validation, pre-migration backup |
+| Offline licensing | desktop requirement | Not implemented | Signed offline license, activation/import and recovery procedure |
+| LAN host/client | desktop requirement | Not implemented | Windows local host API, Android client, idempotent sync and conflict review |
+| Android app | desktop requirement | Not implemented | Capacitor shell, native SQLite, camera, file and printing integration |
+
+## SaaS-only capabilities intentionally not ported
+
+The following must not become runtime dependencies for the offline product: Supabase Auth, Supabase Storage, hosted subscription enforcement, online billing, platform Super Admin console, Vercel deployment, cloud-only rate limiting, and Supabase outbox replay. Their customer-facing operational equivalents must be local where relevant (local users, local license, local audit data, local backups).
+
+## Delivery order
+
+### P0 — restore reliable daily checkout
+1. Make insufficient-stock errors identify product, SKU, available quantity and requested quantity.
+2. Confirm opening stock and manual adjustment produce the same branch/default-warehouse balance used by POS.
+3. Add an explicit stock initialization / adjustment workflow and test checkout after it.
+4. Add transaction success, insufficient stock, rollback, duplicate retry and print-failure tests.
+
+### P1 — essential operating modules
+1. Customers and members, including POS customer selection.
+2. Staff users, roles and permission matrix.
+3. XLSX product import/export.
+4. Sales history, sale detail, returns/void and receipt reprint.
+5. Cash movements, expenses and cash-session history.
+6. Receivables and loyalty screens.
+
+### P2 — inventory, reporting and settings
+1. Stock opname and stock transfer.
+2. Reports and exports.
+3. Full business settings, branches, warehouses and payment methods.
+4. Barcode scanning and label printing.
+5. Backup and restore.
+
+### P3 — device and release readiness
+1. Offline license lifecycle.
+2. Android standalone package.
+3. Windows-hosted LAN mode and Android client sync.
+4. Full Windows/Android regression and hardware printer tests.
+
+## Rules for implementation
+
+- Keep all operational writes in local SQLite transactions; renderer code must not issue SQL.
+- Do not bypass stock validation to make checkout succeed. Show the exact missing stock and provide a proper audited adjustment path.
+- Preserve append-only stock, cash, payment and loyalty ledgers.
+- Keep integer Rupiah and milli-unit quantity arithmetic.
+- Enforce local role and branch permissions in services, not only by hiding buttons.
+- No required internet connection for setup, login, POS, inventory, purchasing, reports, backup or restore.
+- Do not modify SaaS `staging`, production Supabase projects, or production deployments.
+- Do not label a feature complete until UI + local service + tests + packaged build are verified.
