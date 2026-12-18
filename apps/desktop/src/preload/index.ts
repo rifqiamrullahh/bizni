@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld("bizni", {
   closeCashSession: (input: DesktopCommandMap["cash:close-session"]["input"]) => invoke("cash:close-session", input),
   getPosCatalog: (input: DesktopCommandMap["pos:get-catalog"]["input"]) => invoke("pos:get-catalog", input),
   getPosPaymentMethods: () => invoke("pos:get-payment-methods"),
+  listPosCustomers: (input: DesktopCommandMap["pos:list-customers"]["input"]) => invoke("pos:list-customers", input),
   getPosTaxConfig: () => invoke("pos:get-tax-config"),
   checkoutPos: (input: DesktopCommandMap["pos:checkout"]["input"]) => invoke("pos:checkout", input),
   listPrinters: () => invoke("pos:list-printers"),
