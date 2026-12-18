@@ -517,16 +517,16 @@ function registerApplicationIpc(): void {
               alternateBarcodes: typeof record.alternateBarcode === "string" && record.alternateBarcode.trim() ? [record.alternateBarcode.trim()] : [],
               barcodeFormat: (() => {
                 const code = primaryBarcode;
-                const validCheckDigit = (digits: string): boolean => {
+                const validCheckDigit = (digits: string, firstWeight: 1 | 3): boolean => {
                   const values = [...digits].map(Number);
                   const check = values.pop();
                   if (check === undefined || values.some(value => !Number.isInteger(value))) return false;
-                  const sum = values.reduce((total, value, index) => total + value * ((values.length - index) % 2 === 0 ? 3 : 1), 0);
+                  const sum = values.reduce((total, value, index) => total + value * (index % 2 === 0 ? firstWeight : firstWeight === 1 ? 3 : 1), 0);
                   return (10 - (sum % 10)) % 10 === check;
                 };
-                if (/^\d{13}$/.test(code) && validCheckDigit(code)) return "EAN13" as const;
-                if (/^\d{8}$/.test(code) && validCheckDigit(code)) return "EAN8" as const;
-                if (/^\d{12}$/.test(code) && validCheckDigit(code)) return "UPC" as const;
+                if (/^\d{13}$/.test(code) && validCheckDigit(code, 1)) return "EAN13" as const;
+                if (/^\d{8}$/.test(code) && validCheckDigit(code, 3)) return "EAN8" as const;
+                if (/^\d{12}$/.test(code) && validCheckDigit(code, 3)) return "UPC" as const;
                 return "CODE128" as const;
               })(), initialStockMilli: Number.isSafeInteger(record.stockMilli) && Number(record.stockMilli) > 0 ? Number(record.stockMilli) : null }],
           }});
