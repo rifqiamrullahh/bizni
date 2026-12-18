@@ -22,7 +22,7 @@ import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, ch
 import { getLocalCashSession, openLocalCashSession, closeLocalCashSession, recordLocalCashMovement } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
 import { createLocalStocktake, getLocalStocktake, saveLocalStocktakeCounts, finalizeLocalStocktake, listLocalStocktakes, cancelLocalStocktake } from "../../../../packages/database/src/stocktake";
-import { listLocalWarehouses, createLocalWarehouse, listLocalStockTransfers, createLocalStockTransfer, getLocalStockTransfer, dispatchLocalStockTransfer, receiveLocalStockTransfer, cancelLocalStockTransfer } from "../../../../packages/database/src/stock-transfer";
+import { listLocalWarehouses, listLocalWarehouseInventory, createLocalWarehouse, listLocalStockTransfers, createLocalStockTransfer, getLocalStockTransfer, dispatchLocalStockTransfer, receiveLocalStockTransfer, cancelLocalStockTransfer } from "../../../../packages/database/src/stock-transfer";
 import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier, returnLocalPurchase } from "../../../../packages/database/src/purchasing";
 import { listLocalCustomers, listLocalPosCustomers, saveLocalCustomer, type LocalCustomerInput } from "../../../../packages/database/src/customers";
 import { listLocalSales, getLocalSaleDetail, processLocalSaleReturn } from "../../../../packages/database/src/sales";
@@ -661,6 +661,16 @@ function registerApplicationIpc(): void {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk melihat daftar gudang.");
       return listLocalWarehouses(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId });
+    },
+    "inventory:warehouse-inventory": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk melihat stok gudang.");
+      const value = inputObject(raw);
+      const search = value.search === undefined ? "" : requiredText(value.search, "Pencarian", 0, 100);
+      return listLocalWarehouseInventory(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        warehouseId: requiredText(value.warehouseId, "ID gudang", 1, 64), search,
+      });
     },
     "inventory:warehouse-create": async (raw) => {
       const session = localSession;
