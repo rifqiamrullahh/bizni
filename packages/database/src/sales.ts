@@ -93,10 +93,6 @@ interface VariantRow extends Record<string, unknown> {
   deleted_at: string | null;
 }
 
-interface StockRow extends Record<string, unknown> {
-  quantity_milli: number | null;
-}
-
 interface PaymentMethodRow extends Record<string, unknown> {
   id: string;
   type: string;
@@ -272,9 +268,7 @@ export async function commitLocalSale(
     const variantMap = new Map(variants.map((variant) => [variant.id, variant]));
     if (variantMap.size !== variantIds.length) throw new Error("Satu atau lebih produk tidak aktif atau tidak ditemukan.");
 
-    const quantities = new Map<string, number>();
     for (const item of input.items) {
-      quantities.set(item.variantId, (quantities.get(item.variantId) ?? 0) + item.quantityMilli);
       const variant = variantMap.get(item.variantId)!;
       if (variant.status !== "active" || variant.deleted_at || variant.is_available === 0) {
         throw new Error("Produk tidak tersedia pada cabang ini.");
