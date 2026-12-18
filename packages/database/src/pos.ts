@@ -38,6 +38,7 @@ export interface LocalPosCheckoutInput {
   cashSessionId: string;
   tendered: number;
   note?: string | null;
+  customerId?: string | null;
 }
 export interface LocalPosCheckoutResult {
   saleId: string;
@@ -179,6 +180,21 @@ export async function checkoutLocalSale(
       allowDecimal: row.allow_decimal === 1,
     });
   }
+  let customerId: string | null = null;
+  let isMember = false;
+  if (input.customerId != null) {
+    if (typeof input.customerId !== "string" || input.customerId.length < 1 || input.customerId.length > 64) {
+      throw new Error("Pelanggan tidak valid.");
+    }
+    const customers = await database.query<{ id: string; is_member: number; deleted_at: string | null }>(
+      "SELECT id, is_member, deleted_at FROM customers WHERE tenant_id = ? AND id = ? LIMIT 1;",
+      [input.tenantId, input.customerId],
+    );
+    const customer = customers[0];
+    if (!customer || customer.deleted_at) throw new Error("Pelanggan tidak ditemukan atau sudah diarsipkan.");
+    customerId = customer.id;
+    isMember = customer.is_member === 1;
+  }
   const settings = await database.query<{ tax_enabled: number; tax_rate_bp: number; tax_inclusive: number }>(
     "SELECT tax_enabled, tax_rate_bp, tax_inclusive FROM store_settings WHERE tenant_id = ?;",
     [input.tenantId],
@@ -187,7 +203,7 @@ export async function checkoutLocalSale(
   const totals = computeCart(
     { lines: variantIds.map(variantId => ({ variantId, quantity: quantities.get(variantId)! / 1000 })) },
     priced,
-    { isMember: false, tax: {
+    { isMember, tax: {
       enabled: setting?.tax_enabled === 1, rateBp: Number(setting?.tax_rate_bp ?? 0),
       inclusive: setting?.tax_inclusive === 1,
     } },
@@ -231,7 +247,7 @@ export async function checkoutLocalSale(
     tenantId: input.tenantId, saleId, clientTxId: randomUUID(),
     branchId: input.branchId,
     warehouseId: warehouseRows[0].id,
-    cashierId: input.userId, cashSessionId: input.cashSessionId, createdAt: now,
+    cashierId: input.userId, customerId, cashSessionId: input.cashSessionId, createdAt: now,
     source: "offline", priceTier: totals.priceTier,
     subtotal: totals.subtotal, itemDiscountTotal: totals.itemDiscountTotal,
     transactionDiscount: totals.transactionDiscount, taxableAmount: totals.taxableAmount,
