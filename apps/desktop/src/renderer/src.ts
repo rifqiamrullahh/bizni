@@ -704,16 +704,90 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
     } catch (error) { alert(error instanceof Error ? error.message : "Penerimaan barang gagal."); }
   }));
 }
+async function renderStocktake(session: Extract<BizniSession, { authenticated: true }>, stocktakeId: string, returnSearch = ""): Promise<void> {
+  if (!appRoot) return;
+  try {
+    const stocktake = await window.bizni.getStocktake({ stocktakeId });
+    if (!stocktake) throw new Error("Sesi stok opname tidak ditemukan.");
+    if (stocktake.status !== "draft") throw new Error("Sesi stok opname ini sudah ditutup.");
+    appRoot.innerHTML = `
+      <div class="page-heading"><div><p class="eyebrow">PERSEDIAAN</p><h1>Stok opname</h1><p class="description">Masukkan jumlah fisik setiap barang. Stok sistem tidak berubah sampai opname diselesaikan.</p></div>
+      <button id="stocktake-back" class="secondary" type="button">Kembali ke stok</button></div>
+      <section class="panel"><p class="muted">${stocktake.items.length} varian masuk dalam sesi opname. Perubahan stok selama proses opname akan membuat finalisasi ditolak untuk melindungi transaksi terbaru.</p>
+      <div class="table-wrap"><table><thead><tr><th>Produk</th><th>SKU</th><th>Stok sistem</th><th>Stok fisik</th></tr></thead><tbody id="stocktake-rows"></tbody></table></div>
+      <p id="stocktake-message" class="message" role="alert"></p><div class="form-actions"><button id="stocktake-save" class="secondary" type="button">Simpan hitungan</button><button id="stocktake-finalize" type="button">Selesaikan opname</button></div></section>`;
+    document.querySelector<HTMLButtonElement>("#stocktake-back")?.addEventListener("click", () => void renderInventory(session, returnSearch));
+    const rows = document.getElementById("stocktake-rows");
+    if (rows) rows.innerHTML = stocktake.items.map(item => `
+      <tr><td>${escapeHtml(item.productName)} ${item.variantName ? "· " + escapeHtml(item.variantName) : ""}</td>
+      <td>${escapeHtml(item.sku)}</td><td>${quantityFormat(item.expectedQuantityMilli)} ${escapeHtml(item.unitName ?? "")}</td>
+      <td><input data-stocktake-item="${item.id}" type="number" min="0" max="1000000" step="0.001" value="${item.countedQuantityMilli == null ? "" : quantityFormat(item.countedQuantityMilli)}" aria-label="Jumlah fisik ${escapeHtml(item.productName)}" /></td></tr>`).join("");
+    const collect = () => {
+      const counts: Array<{ itemId: string; countedQuantityMilli: number }> = [];
+      rows?.querySelectorAll<HTMLInputElement>("[data-stocktake-item]").forEach(input => {
+        const raw = input.value.trim();
+        if (raw === "") throw new Error("Isi jumlah fisik seluruh barang sebelum menyimpan.");
+        const quantity = Number(raw.replace(",", "."));
+        if (!Number.isFinite(quantity) || quantity < 0 || quantity > 1_000_000) throw new Error("Jumlah fisik harus 0 sampai 1.000.000.");
+        counts.push({ itemId: input.dataset.stocktakeItem ?? "", countedQuantityMilli: Math.round(quantity * 1000) });
+      });
+      return counts;
+    };
+    const message = document.getElementById("stocktake-message");
+    const save = async () => {
+      const counts = collect();
+      await window.bizni.saveStocktake({ stocktakeId, counts });
+      if (message) { message.className = "message success"; message.textContent = counts.length + " hitungan tersimpan. Periksa kembali sebelum menyelesaikan opname."; }
+      return counts;
+    };
+    document.querySelector<HTMLButtonElement>("#stocktake-save")?.addEventListener("click", async event => {
+      const button = event.currentTarget as HTMLButtonElement;
+      button.disabled = true;
+      try { await save(); }
+      catch (error) { if (message) { message.className = "message error"; message.textContent = error instanceof Error ? error.message : "Hitungan gagal disimpan."; } }
+      finally { button.disabled = false; }
+    });
+    document.querySelector<HTMLButtonElement>("#stocktake-finalize")?.addEventListener("click", async event => {
+      const button = event.currentTarget as HTMLButtonElement;
+      if (!confirm("Selesaikan stok opname dan terapkan selisih ke saldo stok? Tindakan ini tidak dapat dibatalkan.")) return;
+      button.disabled = true;
+      try {
+        await save();
+        const result = await window.bizni.finalizeStocktake({ stocktakeId });
+        alert("Stok opname selesai. " + result.movements + " pergerakan penyesuaian dicatat.");
+        await renderInventory(session, returnSearch);
+      } catch (error) {
+        if (message) { message.className = "message error"; message.textContent = error instanceof Error ? error.message : "Opname gagal diselesaikan."; }
+        button.disabled = false;
+      }
+    });
+  } catch (error) {
+    alert(error instanceof Error ? error.message : "Stok opname tidak dapat dibuka.");
+    await renderInventory(session, returnSearch);
+  }
+}
+
 async function renderInventory(session: Extract<BizniSession, { authenticated: true }>, search = ""): Promise<void> {
   if (!appRoot) return;
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">PERSEDIAAN</p><h1>Stok barang</h1><p class="description">Pantau saldo stok dan catat penyesuaian masuk atau keluar. Semua perubahan tersimpan di buku pergerakan stok.</p></div>
-    <div class="heading-actions"><button id="back-dashboard" class="secondary" type="button">Dashboard</button><button id="inventory-products" class="secondary" type="button">Kelola produk</button></div></div>
+    <div class="heading-actions"><button id="start-stocktake" type="button">Mulai stok opname</button><button id="back-dashboard" class="secondary" type="button">Dashboard</button><button id="inventory-products" class="secondary" type="button">Kelola produk</button></div></div>
     <form id="inventory-search" class="search-bar"><input name="search" value="${escapeHtml(search)}" placeholder="Cari produk, SKU, atau barcode…" /><button type="submit">Cari</button></form>
     <div id="inventory-list" class="product-list"><p class="muted">Memuat stok…</p></div>
     <section class="panel recent-panel inventory-history"><div class="section-heading"><div><p class="eyebrow">BUKU STOK</p><h2>Pergerakan terbaru</h2></div></div><div id="inventory-movements"><p class="muted">Memuat riwayat…</p></div></section>`;
   document.querySelector<HTMLButtonElement>("#back-dashboard")?.addEventListener("click", () => void renderHome(session));
   document.querySelector<HTMLButtonElement>("#inventory-products")?.addEventListener("click", () => void renderProducts(session));
+  document.querySelector<HTMLButtonElement>("#start-stocktake")?.addEventListener("click", async buttonEvent => {
+    const button = buttonEvent.currentTarget as HTMLButtonElement;
+    button.disabled = true;
+    try {
+      const stocktake = await window.bizni.createStocktake({ note: "Stok opname manual" });
+      await renderStocktake(session, stocktake.id, search);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Sesi stok opname gagal dibuat.");
+      button.disabled = false;
+    }
+  });
   document.querySelector<HTMLFormElement>("#inventory-search")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget as HTMLFormElement);
