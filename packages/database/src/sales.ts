@@ -553,9 +553,19 @@ export async function processLocalSaleReturn(database:SqliteMigrationAdapter,inp
   }
   if(!Number.isFinite(Date.parse(input.createdAt)))throw new Error("Tanggal retur tidak valid.");
   return database.transaction(async()=>{
-    const existing=await database.query<{id:string;return_number:string;refund_amount:number}>(
-      "SELECT id,return_number,refund_amount FROM sale_returns WHERE tenant_id=? AND id=?;",[input.tenantId,input.id]);
-    if(existing[0])return {id:existing[0].id,returnNumber:existing[0].return_number,refundAmount:Number(existing[0].refund_amount),duplicate:true};
+    const existing=await database.query<{id:string;return_number:string;refund_amount:number;sale_id:string;refund_method_id:string|null;reason:string;restock:number}>(
+      "SELECT id,return_number,refund_amount,sale_id,refund_method_id,reason,restock FROM sale_returns WHERE tenant_id=? AND id=?;",[input.tenantId,input.id]);
+    if(existing[0]){
+      const saved=await database.query<{sale_item_id:string;quantity_milli:number}>(
+        "SELECT sale_item_id,quantity_milli FROM sale_return_items WHERE tenant_id=? AND sale_return_id=? ORDER BY sale_item_id;",
+        [input.tenantId,input.id]);
+      const requested=[...input.items].sort((a,b)=>a.saleItemId.localeCompare(b.saleItemId));
+      const sameItems=saved.length===requested.length&&saved.every((row,index)=>row.sale_item_id===requested[index]?.saleItemId&&Number(row.quantity_milli)===requested[index]?.quantityMilli);
+      if(existing[0].sale_id!==input.saleId||existing[0].refund_method_id!==(input.refundMethodId??null)||existing[0].reason!==reason||Number(existing[0].restock)!==(input.restock?1:0)||!sameItems){
+        throw new Error("ID retur sudah digunakan untuk data yang berbeda.");
+      }
+      return {id:existing[0].id,returnNumber:existing[0].return_number,refundAmount:Number(existing[0].refund_amount),duplicate:true};
+    }
     const auth=await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"sales.return"});
     const saleRows=await database.query<{branch_id:string;warehouse_id:string;customer_id:string|null;grand_total:number;paid_amount:number;status:string;invoice_number:string}>(
       "SELECT branch_id,warehouse_id,customer_id,grand_total,paid_amount,status,invoice_number FROM sales WHERE tenant_id=? AND id=?;",
@@ -573,7 +583,9 @@ export async function processLocalSaleReturn(database:SqliteMigrationAdapter,inp
     const prepared=input.items.map(request=>{
       const sold=items.find(i=>i.id===request.saleItemId)!;
       if(request.quantityMilli>Number(sold.quantity_milli)-Number(sold.returned_quantity_milli))throw new Error("Jumlah retur melebihi sisa barang yang dapat diretur.");
-      const amount=Math.floor(Number(sold.line_total)*request.quantityMilli/Number(sold.quantity_milli));
+      const previouslyReturned=Number(sold.returned_quantity_milli);
+      const amount=Math.floor(Number(sold.line_total)*(previouslyReturned+request.quantityMilli)/Number(sold.quantity_milli))
+        -Math.floor(Number(sold.line_total)*previouslyReturned/Number(sold.quantity_milli));
       refundAmount+=amount;
       if(!Number.isSafeInteger(refundAmount))throw new Error("Nilai pengembalian dana tidak valid.");
       return {...request,variantId:sold.variant_id,refundAmount:amount};
