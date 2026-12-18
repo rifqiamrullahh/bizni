@@ -5,7 +5,7 @@ import type { LocalInventoryRow, LocalInventoryMovement } from "./inventory";
 import type { LocalSupplierRow, LocalPurchaseRow, LocalPurchaseDetail } from "./purchasing";
 import type { LocalCustomerInput, LocalCustomerRow, LocalPosCustomer } from "./customers";
 import type { LocalSaleHistoryRow, LocalSaleDetail, LocalSaleReturnRequest, LocalSaleReturnResult } from "./sales";
-import type { ProductImportPreview, ProductImportRecord } from "./product-import";
+import type { ProductImportMapping, ProductImportPreview, ProductImportRecord } from "./product-import";
 
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
@@ -46,6 +46,7 @@ export interface DesktopCommandMap {
   "products:save": { input: { product: LocalProductInput }; output: { id: string; created: boolean; variantsSaved: number } };
   "products:archive": { input: { productId: string }; output: { success: true } };
   "products:import-preview": { input: undefined; output: ProductImportPreview | null };
+  "products:import-remap": { input: { mapping: ProductImportMapping }; output: ProductImportPreview };
   "products:export": { input: undefined; output: { saved: boolean } };
   "products:import": { input: { records: ProductImportRecord[] }; output: { imported: number; skipped: number; failed: Array<{ row: number; name: string; reason: string }> } };
   "inventory:list": { input: { search?: string }; output: LocalInventoryRow[] };

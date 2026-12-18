@@ -15,7 +15,7 @@ export interface ProductImportRecord {
   errors: string[];
 }
 export type ProductImportField = keyof typeof aliases;
-export type ProductImportMapping = Partial<Record<ProductImportField, string>>;
+export type ProductImportMapping = Partial<Record<ProductImportField, string | null>>;
 export interface ProductImportPreview {
   source: ProductImportSource;
   headers: string[];
@@ -73,8 +73,10 @@ function asQuantityMilli(input: Cell): number | null {
 export function previewProductImport(headers: string[], rows: RawRow[], manualMapping: ProductImportMapping = {}): ProductImportPreview {
   const headerByKey = new Map(headers.map(header => [key(header), header]));
   const find = (field: ProductImportField): string | undefined => {
-    const requested = manualMapping[field];
-    if (requested && headers.includes(requested)) return requested;
+    if (Object.prototype.hasOwnProperty.call(manualMapping, field)) {
+      const requested = manualMapping[field];
+      return requested && headers.includes(requested) ? requested : undefined;
+    }
     return (aliases[field] ?? []).map(alias => headerByKey.get(key(alias))).find((header): header is string => Boolean(header));
   };
   const mapped = Object.fromEntries(Object.keys(aliases).map(field => [field, find(field as keyof typeof aliases)])) as Record<keyof typeof aliases, string | undefined>;
@@ -99,7 +101,7 @@ export function previewProductImport(headers: string[], rows: RawRow[], manualMa
       sourceRow: index + 2, sku, barcode, alternateBarcode, name, costPrice,
       sellPrice: sellPrice ?? 0, stockMilli, unit: asText(value(row, mapped.unit)) || null,
       category: asText(value(row, mapped.category)) || null,
-      variantName: [...new Set((aliases.variantName ?? []).map(alias => headerByKey.get(key(alias))).filter((header): header is string => Boolean(header)).map(header => asText(value(row, header))).filter(Boolean))].join(" / "),
+      variantName: mapped.variantName ? asText(value(row, mapped.variantName)) : Object.prototype.hasOwnProperty.call(manualMapping, "variantName") ? "" : [...new Set((aliases.variantName ?? []).map(alias => headerByKey.get(key(alias))).filter((header): header is string => Boolean(header)).map(header => asText(value(row, header))).filter(Boolean))].join(" / "),
       warnings, errors,
     };
   }).filter(record => record.name || record.sku || record.barcode);

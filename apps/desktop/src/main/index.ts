@@ -17,7 +17,7 @@ import { authenticateLocalUser } from "../../../../packages/database/src/auth";
 import { isBizniInitialized, setupLocalBusiness } from "../../../../packages/database/src/setup";
 import { assertLocalAuthorization } from "../../../../packages/database/src/authorization";
 import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalProduct, archiveLocalProduct, type LocalProductInput } from "../../../../packages/database/src/products";
-import { previewProductImport, type ProductImportRecord } from "../../../../packages/database/src/product-import";
+import { previewProductImport, type ProductImportMapping, type ProductImportRecord } from "../../../../packages/database/src/product-import";
 import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
 import { getLocalCashSession, openLocalCashSession, closeLocalCashSession, recordLocalCashMovement } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
@@ -39,6 +39,7 @@ interface LocalSession {
   branchName: string;
 }
 let localSession: LocalSession | null = null;
+let lastProductImportSource: { headers: string[]; rows: Array<Record<string, string | number | null>> } | null = null;
 const loginFailures = new Map<string, { count: number; firstAt: number }>();
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 5;
@@ -175,6 +176,7 @@ async function chooseProductImportPreview() {
     }
   } else throw new Error("Format file belum didukung. Gunakan Excel (.xlsx/.xls) atau CSV.");
   if (rows.length > 20000) throw new Error("Maksimal 20.000 baris per proses impor.");
+  lastProductImportSource = { headers: [...headers], rows };
   return previewProductImport(headers, rows);
 }
 
@@ -554,6 +556,21 @@ function registerApplicationIpc(): void {
       if (!localSession) throw new Error("Silakan login untuk mengimpor produk.");
       await assertLocalAuthorization(requireDatabase(), { userId: localSession.user.id, tenantId: localSession.tenantId, permission: "products.manage", branchId: localSession.branchId });
       return chooseProductImportPreview();
+    },
+    "products:import-remap": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk memetakan kolom impor.");
+      const source = lastProductImportSource;
+      if (!source) throw new Error("Pilih file impor terlebih dahulu.");
+      const value = inputObject(raw);
+      const rawMapping = inputObject(value.mapping);
+      const mapping: ProductImportMapping = {};
+      for (const [field, header] of Object.entries(rawMapping)) {
+        if (header !== null && header !== "" && (typeof header !== "string" || !source.headers.includes(header))) throw new Error("Pemetaan kolom mengandung judul yang tidak ditemukan di file.");
+        (mapping as Record<string, string | null>)[field] = typeof header === "string" ? header : null;
+      }
+      await assertLocalAuthorization(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, permission: "products.manage", branchId: session.branchId });
+      return previewProductImport(source.headers, source.rows, mapping);
     },
     "products:import": async (raw) => {
       const session = localSession; if (!session) throw new Error("Silakan login untuk mengimpor produk.");
