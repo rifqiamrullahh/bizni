@@ -1,6 +1,7 @@
 import type { LocalProductInput, LocalProductListRow, LocalProductOptions } from "./products";
 import type { LocalPosCatalogRow, LocalPosPaymentMethod, LocalPosCheckoutResult } from "./pos";
 import type { LocalCashSessionSummary, CashSessionResult } from "./cash";
+import type { CashMovementInput } from "./cash";
 import type { LocalInventoryRow, LocalInventoryMovement } from "./inventory";
 import type { LocalSupplierRow, LocalPurchaseRow, LocalPurchaseDetail } from "./purchasing";
 import type { LocalCustomerInput, LocalCustomerRow, LocalPosCustomer } from "./customers";
@@ -24,6 +25,7 @@ export interface DesktopCommandMap {
   "cash:get-session": { input: undefined; output: LocalCashSessionSummary | null };
   "cash:open-session": { input: { openingCash: number; note?: string | null }; output: CashSessionResult };
   "cash:close-session": { input: { cashSessionId: string; countedCash: number; note?: string | null }; output: CashSessionResult };
+  "cash:record-movement": { input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }; output: CashSessionResult };
   "pos:get-catalog": { input: { search?: string }; output: LocalPosCatalogRow[] };
   "pos:get-payment-methods": { input: undefined; output: LocalPosPaymentMethod[] };
   "pos:get-tax-config": { input: undefined; output: { enabled: boolean; rateBp: number; inclusive: boolean } };
