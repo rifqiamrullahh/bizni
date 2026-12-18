@@ -18,7 +18,7 @@ describe("full local SQLite schema", () => {
 
     expect(first.currentVersion).toBe(13);
     expect(first.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
-    expect(second).toEqual({ currentVersion: 12, applied: [] });
+    expect(second).toEqual({ currentVersion: 13, applied: [] });
     expect(await database.query("SELECT version FROM schema_migrations ORDER BY version;"))
       .toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }]);
   });
