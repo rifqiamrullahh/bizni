@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applyMigrations } from "./migrations";
 import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
-import { commitLocalSale, getLocalSaleDetail, listLocalSales, type LocalSaleCommitInput } from "./sales";
+import { commitLocalSale, getLocalSaleDetail, listLocalSales, returnLocalSale, type LocalSaleCommitInput } from "./sales";
 
 describe("atomic local sale workflow", () => {
   let database: NodeSqliteAdapter | undefined;
@@ -136,6 +136,43 @@ describe("atomic local sale workflow", () => {
     expect(duplicate).toEqual({ ...result, duplicate: true });
     expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id = 'warehouse-1' AND variant_id = 'variant-1';"))
       .toEqual([{ quantity_milli: 3000 }]);
+  });
+
+  it("records partial sales returns atomically, restocks and prevents duplicate returns", async () => {
+    const { ts } = await setup();
+    await commitLocalSale(database!, sale(ts));
+    const input = {
+      id: "return-1", tenantId: "tenant-1", userId: "user-1", saleId: "sale-1",
+      refundMethodId: "cash-1", reason: "Barang rusak", restock: true,
+      createdAt: "2026-12-18T10:00:00.000Z",
+      items: [{ saleItemId: "sale-item-1", quantityMilli: 1000 }],
+    };
+    const result = await returnLocalSale(database!, input);
+    expect(result).toMatchObject({ id: "return-1", refundAmount: 10000, duplicate: false });
+    expect(await database!.query("SELECT returned_quantity_milli FROM sale_items WHERE id='sale-item-1';"))
+      .toEqual([{ returned_quantity_milli: 1000 }]);
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id='warehouse-1' AND variant_id='variant-1';"))
+      .toEqual([{ quantity_milli: 4000 }]);
+    expect(await database!.query("SELECT status FROM sales WHERE id='sale-1';"))
+      .toEqual([{ status: "partially_returned" }]);
+    await expect(returnLocalSale(database!, input)).resolves.toMatchObject({ duplicate: true, refundAmount: 10000 });
+  });
+
+  it("rejects sales returns beyond the remaining sold quantity", async () => {
+    const { ts } = await setup();
+    await commitLocalSale(database!, sale(ts));
+    await returnLocalSale(database!, {
+      id: "return-full", tenantId: "tenant-1", userId: "user-1", saleId: "sale-1",
+      refundMethodId: "cash-1", reason: "Retur", restock: false,
+      createdAt: "2026-12-18T10:00:00.000Z",
+      items: [{ saleItemId: "sale-item-1", quantityMilli: 2000 }],
+    });
+    await expect(returnLocalSale(database!, {
+      id: "return-extra", tenantId: "tenant-1", userId: "user-1", saleId: "sale-1",
+      refundMethodId: "cash-1", reason: "Retur tambahan", restock: false,
+      createdAt: "2026-12-18T10:01:00.000Z",
+      items: [{ saleItemId: "sale-item-1", quantityMilli: 1 }],
+    })).rejects.toThrow("melebihi sisa barang");
   });
 
   it("automatically accrues loyalty points once from a customer's completed sale", async () => {
