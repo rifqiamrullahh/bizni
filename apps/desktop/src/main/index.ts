@@ -17,7 +17,7 @@ import { isBizniInitialized, setupLocalBusiness } from "../../../../packages/dat
 import { assertLocalAuthorization } from "../../../../packages/database/src/authorization";
 import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalProduct, archiveLocalProduct, type LocalProductInput } from "../../../../packages/database/src/products";
 import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
-import { getLocalCashSession, openLocalCashSession, closeLocalCashSession } from "../../../../packages/database/src/cash";
+import { getLocalCashSession, openLocalCashSession, closeLocalCashSession, recordLocalCashMovement } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
 import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier, returnLocalPurchase } from "../../../../packages/database/src/purchasing";
 import { listLocalCustomers, listLocalPosCustomers, saveLocalCustomer, type LocalCustomerInput } from "../../../../packages/database/src/customers";
@@ -217,6 +217,20 @@ async function registerApplicationIpc(): Promise<void> {
         id: randomUUID(), tenantId: session.tenantId, branchId: session.branchId,
         cashierId: session.user.id, openedAt: new Date().toISOString(),
         openingCash: Number(value.openingCash), note,
+      });
+    },
+    "cash:record-movement": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk mencatat pergerakan kas.");
+      const value = inputObject(raw);
+      const cashSessionId = requiredText(value.cashSessionId, "ID sesi kas", 1, 64);
+      const type = value.type;
+      if (type !== "cash_in" && type !== "cash_out" && type !== "expense") throw new Error("Jenis pergerakan kas tidak valid.");
+      if (!Number.isSafeInteger(value.amount) || Number(value.amount) <= 0 || Number(value.amount) > 1_000_000_000_000) throw new Error("Nominal harus berupa Rupiah bulat positif.");
+      const reason = requiredText(value.reason, "Keterangan", 1, 500);
+      return recordLocalCashMovement(requireDatabase(), {
+        id: randomUUID(), tenantId: session.tenantId, cashSessionId, type,
+        amount: Number(value.amount), reason, createdBy: session.user.id, createdAt: new Date().toISOString(),
       });
     },
     "cash:close-session": async (raw) => {
