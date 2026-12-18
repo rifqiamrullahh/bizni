@@ -250,7 +250,7 @@ function registerApplicationIpc(): void {
         try { await rename(destination, previous); movedPrevious = true; }
         catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
         await rename(temporary, destination);
-        if (movedPrevious) await rm(previous, { force: true });
+        if (movedPrevious) await rm(previous, { force: true }).catch(() => undefined);
         return { saved: true as const, schemaVersion };
       } catch (error) {
         await rm(temporary, { force: true }).catch(() => undefined);
@@ -280,6 +280,7 @@ function registerApplicationIpc(): void {
       const temporary = target + "." + randomUUID() + ".restore";
       const rollback = target + "." + randomUUID() + ".rollback";
       let movedOriginal = false;
+      let installedReplacement = false;
       try {
         await copyFile(source, temporary);
         await validateLocalBackup(temporary);
@@ -291,6 +292,7 @@ function registerApplicationIpc(): void {
         await rename(target, rollback);
         movedOriginal = true;
         await rename(temporary, target);
+        installedReplacement = true;
         await initializeLocalDatabase();
         if (databaseStatus !== "ready") throw new Error("Database hasil pemulihan gagal dibuka.");
         await rm(rollback, { force: true });
@@ -299,7 +301,7 @@ function registerApplicationIpc(): void {
         await rm(temporary, { force: true }).catch(() => undefined);
         database?.close();
         database = undefined;
-        await rm(target, { force: true }).catch(() => undefined);
+        if (installedReplacement) await rm(target, { force: true }).catch(() => undefined);
         if (movedOriginal) {
           await rename(rollback, target);
           await initializeLocalDatabase();
