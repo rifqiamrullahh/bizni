@@ -9,6 +9,10 @@ export interface LocalWarehouse {
   isDefault: boolean;
   status: "active" | "inactive";
 }
+export interface LocalWarehouseInventoryRow {
+  variantId:string; productName:string; variantName:string; sku:string; unitName:string|null;
+  quantityMilli:number; trackStock:boolean;
+}
 export interface LocalStockTransferItem {
   id: string;
   variantId: string;
@@ -116,6 +120,31 @@ async function loadTransfer(database:SqliteMigrationAdapter,tenantId:string,tran
     items:items.map(i=>({id:i.id,variantId:i.variant_id,productName:i.product_name,variantName:i.variant_name,
       sku:i.sku,unitName:i.unit_name,quantityMilli:Number(i.quantity_milli),receivedQuantityMilli:Number(i.received_quantity_milli)})),
   };
+}
+
+export async function listLocalWarehouseInventory(
+  database:SqliteMigrationAdapter,
+  input:{userId:string;tenantId:string;branchId:string;warehouseId:string;search?:string},
+):Promise<LocalWarehouseInventoryRow[]>{
+  await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"inventory.view",branchId:input.branchId});
+  const warehouse=await database.query<{id:string}>(
+    "SELECT id FROM warehouses WHERE tenant_id=? AND branch_id=? AND id=? AND status='active' LIMIT 1;",
+    [input.tenantId,input.branchId,input.warehouseId]);
+  if(!warehouse[0])throw new Error("Gudang tidak ditemukan atau tidak aktif.");
+  const term=(input.search??"").trim().slice(0,100);
+  const rows=await database.query<{variant_id:string;product_name:string;variant_name:string;sku:string;unit_name:string|null;quantity_milli:number|null;track_stock:number}>(
+    `SELECT v.id AS variant_id,p.name AS product_name,v.name AS variant_name,v.sku,u.name AS unit_name,
+      b.quantity_milli,p.track_stock
+     FROM product_variants v JOIN products p ON p.tenant_id=v.tenant_id AND p.id=v.product_id
+     LEFT JOIN units u ON u.tenant_id=p.tenant_id AND u.id=p.unit_id
+     LEFT JOIN stock_balances b ON b.tenant_id=v.tenant_id AND b.warehouse_id=? AND b.variant_id=v.id
+     WHERE v.tenant_id=? AND v.status='active' AND v.deleted_at IS NULL
+       AND p.status='active' AND p.deleted_at IS NULL AND p.track_stock=1
+       AND (?='' OR p.name LIKE '%'||?||'%' OR v.sku LIKE '%'||?||'%')
+     ORDER BY p.name COLLATE NOCASE,v.is_default DESC,v.sku LIMIT 2000;`,
+    [input.warehouseId,input.tenantId,term,term,term]);
+  return rows.map(r=>({variantId:r.variant_id,productName:r.product_name,variantName:r.variant_name,sku:r.sku,
+    unitName:r.unit_name,quantityMilli:Number(r.quantity_milli??0),trackStock:r.track_stock===1}));
 }
 
 export async function createLocalStockTransfer(
@@ -237,11 +266,11 @@ export async function receiveLocalStockTransfer(
   const requestHash=createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
   return database.transaction(async()=>{
     await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"inventory.manage",branchId:input.branchId});
-    const duplicates=await database.query<{id:string;request_hash:string}>(
+    const duplicates=await database.query<{id:string;request_hash:string;transfer_id:string}>(
       "SELECT id,request_hash FROM stock_transfer_receipts WHERE tenant_id=? AND client_tx_id=? LIMIT 1;",
       [input.tenantId,input.clientTxId]);
     if(duplicates[0]){
-      if(duplicates[0].request_hash!==requestHash)throw new Error("ID transaksi penerimaan sudah digunakan untuk data yang berbeda.");
+      if(duplicates[0].request_hash!==requestHash||duplicates[0].transfer_id!==input.transferId)throw new Error("ID transaksi penerimaan sudah digunakan untuk data yang berbeda.");
       return {received:true as const,completed:false,movements:0,duplicate:true};
     }
     const heads=await database.query<{status:string;destination_warehouse_id:string}>(
