@@ -121,7 +121,7 @@ declare global {
       getSetupStatus(): Promise<{ initialized: boolean }>;
       getDashboardSummary(): Promise<BizniDashboardSummary>;
       getCashSession(): Promise<PosCashSession | null>;
-      listCashSessionHistory(): Promise<CashSessionHistoryRow[]>;
+      listCashSessionHistory(input?: { startDate?: string; endDate?: string }): Promise<CashSessionHistoryRow[]>;
       listCashSessionMovements(input: { cashSessionId: string }): Promise<CashMovementHistoryRow[]>;
       openCashSession(input: { openingCash: number; note?: string | null }): Promise<{ id: string; duplicate: boolean }>;
       closeCashSession(input: { cashSessionId: string; countedCash: number; note?: string | null }): Promise<{ id: string; expectedCash?: number; duplicate: boolean }>;
@@ -386,17 +386,34 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
     if (recent) recent.textContent = error instanceof Error ? error.message : "Ringkasan belum dapat dimuat.";
   }
 }
-async function renderCashHistory(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
+async function renderCashHistory(session: Extract<BizniSession, { authenticated: true }>, startDate?: string, endDate?: string): Promise<void> {
   if (!appRoot) return;
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">KEUANGAN</p><h1>Riwayat kas</h1>
       <p class="description">Rekap sesi kas pada cabang aktif, termasuk uang yang seharusnya tersedia dan hasil hitung fisik.</p></div>
       <div class="heading-actions"><button id="cash-history-export" class="secondary" type="button">Ekspor CSV</button><button id="cash-history-back" class="secondary" type="button">Dashboard</button></div></div>
-    <section class="panel recent-panel"><div id="cash-history-content"><p class="muted">Memuat riwayat kas…</p></div></section>`;
+    <section class="panel recent-panel">
+      <form id="cash-history-filter" class="search-bar">
+        <label>Dari <input type="date" name="startDate" value="${startDate ?? ""}" /></label>
+        <label>Sampai <input type="date" name="endDate" value="${endDate ?? ""}" /></label>
+        <button type="submit">Terapkan</button>
+        <button id="cash-history-reset" class="secondary" type="button">Semua tanggal</button>
+      </form>
+      <div id="cash-history-content"><p class="muted">Memuat riwayat kas…</p></div>
+    </section>`;
   document.querySelector<HTMLButtonElement>("#cash-history-back")?.addEventListener("click", () => void renderHome(session));
+  document.querySelector<HTMLFormElement>("#cash-history-filter")?.addEventListener("submit", event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget as HTMLFormElement);
+    const from = String(data.get("startDate") ?? "").trim() || undefined;
+    const to = String(data.get("endDate") ?? "").trim() || undefined;
+    if (from && to && from > to) { window.alert("Tanggal awal tidak boleh melewati tanggal akhir."); return; }
+    void renderCashHistory(session, from, to);
+  });
+  document.querySelector<HTMLButtonElement>("#cash-history-reset")?.addEventListener("click", () => void renderCashHistory(session));
   const host = document.getElementById("cash-history-content");
   try {
-    const rows = await window.bizni.listCashSessionHistory();
+    const rows = await window.bizni.listCashSessionHistory({ startDate, endDate });
     if (!host) return;
     const exportButton = document.getElementById("cash-history-export") as HTMLButtonElement | null;
     if (exportButton) {
@@ -458,7 +475,7 @@ async function renderCashHistory(session: Extract<BizniSession, { authenticated:
           <td><button type="button" class="secondary small" data-cash-detail="${escapeHtml(row.id)}">Lihat</button></td>
         </tr>`;
       }).join("")}</tbody></table></div>
-      <p class="muted">Menampilkan maksimal 200 sesi kas terbaru. Pilih Lihat untuk memeriksa pergerakan kas setiap sesi (maksimal 500 catatan).</p>`
+      <p class="muted">Menampilkan maksimal 200 sesi kas terbaru sesuai filter tanggal. Pilih Lihat untuk memeriksa pergerakan kas setiap sesi (maksimal 500 catatan).</p>`
       : '<p class="muted">Belum ada riwayat sesi kas pada cabang ini.</p>';
   } catch (error) {
     if (host) host.textContent = error instanceof Error ? error.message : "Riwayat kas gagal dimuat.";
