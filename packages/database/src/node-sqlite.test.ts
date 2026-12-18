@@ -72,11 +72,27 @@ describe("NodeSqliteAdapter", () => {
       .toEqual([{ id: "inside-after" }, { id: "inside-before" }]);
   });
 
-  it("rejects nested transactions instead of silently breaking atomicity", async () => {
+  it("supports nested savepoints and rolls back only the failed nested unit", async () => {
     const db = new NodeSqliteAdapter(":memory:");
     database = db;
-    await expect(db.transaction(async () => {
-      await db.transaction(async () => undefined);
-    })).rejects.toThrow(/bertingkat/);
+    await db.exec("CREATE TABLE sample (id TEXT PRIMARY KEY) STRICT;");
+
+    await db.transaction(async () => {
+      await db.exec("INSERT INTO sample (id) VALUES ('outer-before');");
+      await expect(db.transaction(async () => {
+        await db.exec("INSERT INTO sample (id) VALUES ('nested-rolled-back');");
+        throw new Error("nested abort");
+      })).rejects.toThrow("nested abort");
+      await db.transaction(async () => {
+        await db.exec("INSERT INTO sample (id) VALUES ('nested-committed');");
+      });
+      await db.exec("INSERT INTO sample (id) VALUES ('outer-after');");
+    });
+
+    expect(await db.query("SELECT id FROM sample ORDER BY id;")).toEqual([
+      { id: "nested-committed" },
+      { id: "outer-after" },
+      { id: "outer-before" },
+    ]);
   });
 });
