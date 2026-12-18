@@ -90,7 +90,7 @@ declare global {
       getPosPaymentMethods(): Promise<PosPaymentMethod[]>;
       listPosCustomers(input: { search?: string }): Promise<PosCustomer[]>;
       listSales(input: { search?: string }): Promise<SaleHistoryRow[]>;
-      getSale(input:{saleId:string}):Promise<SaleDetail|null>;
+      getSale(input:{saleId:string}):Promise<SaleDetail|null>;\n      returnSale(input:{id:string;saleId:string;refundMethodId?:string|null;reason:string;restock:boolean;createdAt:string;items:Array<{saleItemId:string;quantityMilli:number}>}):Promise<{id:string;returnNumber:string;refundAmount:number;duplicate:boolean}>;
       printSale(input:{saleId:string;paperWidth:58|80;printerName?:string|null}):Promise<{success:true}>;
       getPosTaxConfig(): Promise<PosTaxConfig>;
       listPrinters(): Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
