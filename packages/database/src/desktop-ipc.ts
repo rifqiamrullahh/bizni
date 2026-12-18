@@ -32,7 +32,7 @@ export interface DesktopCommandMap {
     };
   };
   "cash:get-session": { input: undefined; output: LocalCashSessionSummary | null };
-  "cash:list-history": { input: undefined; output: import("./cash").LocalCashSessionHistoryRow[] };
+  "cash:list-history": { input: { startDate?: string; endDate?: string } | undefined; output: import("./cash").LocalCashSessionHistoryRow[] };
   "cash:list-movements": { input: { cashSessionId: string }; output: import("./cash").LocalCashMovementRow[] };
   "cash:open-session": { input: { openingCash: number; note?: string | null }; output: CashSessionResult };
   "cash:close-session": { input: { cashSessionId: string; countedCash: number; note?: string | null }; output: CashSessionResult };
