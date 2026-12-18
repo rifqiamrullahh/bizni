@@ -415,10 +415,10 @@ async function renderCashHistory(session: Extract<BizniSession, { authenticated:
           const raw = value == null ? "" : String(value);
           return '"' + raw.replaceAll('"', '""') + '"';
         };
-        const csv = "\\uFEFF" + [
+        const csv = "\uFEFF" + [
           columns.map(([label]) => quote(label)).join(","),
           ...rows.map(row => columns.map(([, get]) => quote(get(row))).join(",")),
-        ].join("\\r\\n");
+        ].join("\r\n");
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
