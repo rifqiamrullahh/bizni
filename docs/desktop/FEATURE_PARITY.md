@@ -29,7 +29,7 @@ This register tracks parity by business workflow, not just by the presence of da
 | Sales returns and voids | sales | Local services/schema/tests exist | Desktop workflow and detail screen |
 | Purchasing and suppliers | purchasing | Local supplier and purchase workflow exists | Verify complete UI, supplier balance and purchase detail |
 | Purchase return | purchasing | Local service/schema exists | Verify UI and ledger/credit behavior |
-| Receivables | sales / receivables | Local schema/settlement service exists | Customer debt list, payments, due dates, reminders and reports |
+| Receivables | sales / receivables | Offline branch-scoped receivable list/search/status filter, detail and payment history; partial/full collections; idempotent payment payload; cash receipts post to append-only cash ledger | Due-date editing, overdue aging, WhatsApp reminders, customer statements and receivable write-offs |
 | Cash management | POS / settings | Open/close session exists | Cash-in/out, expense, session history, cash reconciliation and reports |
 | Team, users and roles | team | Owner-only local staff create/edit/disable, role create/edit, 27-permission matrix and branch assignments; password reset by owner | Add staff recovery workflow, owner-controlled account audit history and multi-device session revocation |
 | Reports | laporan | Offline branch-scoped date-range report for sales, returns, discounts, tax, payments, top products, receivables and cash movements; WIB date boundaries; report permission enforced | Stock valuation, purchasing analytics, margin/profit accounting, multi-branch comparison and XLSX/CSV export |
