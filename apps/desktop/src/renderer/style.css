@@ -256,3 +256,19 @@ input:focus,.form-grid input:focus,.form-grid select:focus { border-color:var(--
   .pos-line-total { grid-column:auto; justify-self:end; }
   .pos-payment-dialog { padding:20px; }
 }
+
+
+/* Offline customer management */
+#customer-editor[hidden] { display: none !important; }
+.customer-row { align-items: center; }
+.customer-row > div { min-width: 0; display: grid; gap: 4px; }
+.customer-row span { color: var(--muted); font-size: 12px; }
+.form-grid .full-width { grid-column: 1 / -1; }
+.form-grid .checkbox-label { display: flex; align-items: center; gap: 10px; }
+.form-grid .checkbox-label input { width: 18px; min-height: 18px; }
+.search-panel { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.search-panel label { display: grid; gap: 7px; }
+@media (max-width: 600px) {
+  .search-panel { grid-template-columns: 1fr; }
+  .form-grid .full-width { grid-column: auto; }
+}
