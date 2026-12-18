@@ -141,15 +141,17 @@ async function parseCsv(text: string): string[][] {
 }
 async function chooseProductImportPreview() {
   if (!mainWindow) throw new Error("Jendela Bizni belum siap.");
-  const picked = await dialog.showOpenDialog(mainWindow, { title: "Pilih file daftar produk", properties: ["openFile"], filters: [{ name: "Excel atau CSV", extensions: ["xlsx", "csv"] }] });
+  const picked = await dialog.showOpenDialog(mainWindow, { title: "Pilih file daftar produk", properties: ["openFile"], filters: [{ name: "Excel atau CSV", extensions: ["xlsx", "xls", "csv"] }] });
   if (picked.canceled || !picked.filePaths[0]) return null;
   const filePath = picked.filePaths[0], extension = filePath.toLowerCase().split(".").pop();
   let headers: string[] = []; let rows: Array<Record<string, string | number | null>> = [];
   if (extension === "csv") {
     const parsed = parseCsv(await readFile(filePath, "utf8")); headers = (parsed.shift() ?? []).map(value => value.trim());
     rows = parsed.map(values => Object.fromEntries(headers.map((header, index) => [header, values[index] ?? ""])));
-  } else if (extension === "xlsx") {
-    const workbook = new ExcelJS.Workbook(); await workbook.xlsx.readFile(filePath);
+  } else if (extension === "xlsx" || extension === "xls") {
+    const workbook = new ExcelJS.Workbook();
+    try { await workbook.xlsx.readFile(filePath); }
+    catch { throw new Error("File .xls ini bukan format Excel modern yang kompatibel. Buka di Excel/LibreOffice lalu simpan sebagai .xlsx atau CSV."); }
     const sheet = workbook.worksheets[0]; if (!sheet) throw new Error("File Excel tidak memiliki sheet.");
     headers = sheet.getRow(1).values.slice(1).map(value => String(value ?? "").trim());
     for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
@@ -158,7 +160,7 @@ async function chooseProductImportPreview() {
         record[header] = cell.text?.trim() || (typeof raw === "number" ? raw : raw == null ? "" : String(raw)); });
       rows.push(record);
     }
-  } else throw new Error("Format file belum didukung. Simpan file Excel lama sebagai .xlsx atau CSV terlebih dahulu.");
+  } else throw new Error("Format file belum didukung. Gunakan Excel (.xlsx/.xls) atau CSV.");
   if (rows.length > 20000) throw new Error("Maksimal 20.000 baris per proses impor.");
   return previewProductImport(headers, rows);
 }
