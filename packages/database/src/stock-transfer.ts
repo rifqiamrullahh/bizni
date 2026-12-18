@@ -267,7 +267,7 @@ export async function receiveLocalStockTransfer(
   return database.transaction(async()=>{
     await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"inventory.manage",branchId:input.branchId});
     const duplicates=await database.query<{id:string;request_hash:string;transfer_id:string;status:string}>(
-      "SELECT id,request_hash FROM stock_transfer_receipts WHERE tenant_id=? AND client_tx_id=? LIMIT 1;",
+      "SELECT r.id,r.request_hash,r.transfer_id,t.status FROM stock_transfer_receipts r JOIN stock_transfers t ON t.tenant_id=r.tenant_id AND t.id=r.transfer_id WHERE r.tenant_id=? AND r.client_tx_id=? LIMIT 1;",
       [input.tenantId,input.clientTxId]);
     if(duplicates[0]){
       if(duplicates[0].request_hash!==requestHash||duplicates[0].transfer_id!==input.transferId)throw new Error("ID transaksi penerimaan sudah digunakan untuk data yang berbeda.");
