@@ -92,7 +92,7 @@ export function previewProductImport(headers: string[], rows: RawRow[]): Product
       sourceRow: index + 2, sku, barcode, alternateBarcode, name, costPrice,
       sellPrice: sellPrice ?? 0, stockMilli, unit: asText(value(row, mapped.unit)) || null,
       category: asText(value(row, mapped.category)) || null,
-      variantName: [...new Set(aliases.variantName.map(alias => headerByKey.get(key(alias))).filter((header): header is string => Boolean(header)).map(header => asText(value(row, header))).filter(Boolean))].join(" / "),
+      variantName: [...new Set((aliases.variantName ?? []).map(alias => headerByKey.get(key(alias))).filter((header): header is string => Boolean(header)).map(header => asText(value(row, header))).filter(Boolean))].join(" / "),
       warnings, errors,
     };
   }).filter(record => record.name || record.sku || record.barcode);
