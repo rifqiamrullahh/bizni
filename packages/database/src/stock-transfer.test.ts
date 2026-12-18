@@ -97,7 +97,7 @@ describe("atomic local warehouse transfer workflow",()=>{
     expect(await dispatchLocalStockTransfer(database!,{
       userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",transferId:transfer.id,
     })).toEqual({dispatched:true,movements:0,duplicate:true});
-    expect(await database!.query("SELECT warehouse_id,quantity_milli FROM stock_balances ORDER BY warehouse_id;"))
+    expect(await database!.query("SELECT warehouse_id,quantity_milli FROM stock_balances ORDER BY CASE WHEN warehouse_id='warehouse-source' THEN 0 ELSE 1 END;"))
       .toEqual([{warehouse_id:"warehouse-source",quantity_milli:1000}]);
 
     const itemId=transfer.items[0]!.id;
@@ -117,7 +117,7 @@ describe("atomic local warehouse transfer workflow",()=>{
     })).rejects.toThrow(/melebihi sisa/);
     expect(await database!.query("SELECT COUNT(*) AS count FROM stock_transfer_receipts;"))
       .toEqual([{count:1}]);
-    expect(await database!.query("SELECT warehouse_id,quantity_milli FROM stock_balances ORDER BY warehouse_id;"))
+    expect(await database!.query("SELECT warehouse_id,quantity_milli FROM stock_balances ORDER BY CASE WHEN warehouse_id='warehouse-source' THEN 0 ELSE 1 END;"))
       .toEqual([{warehouse_id:"warehouse-source",quantity_milli:1000},{warehouse_id:destinationWarehouseId,quantity_milli:3000}]);
 
     expect(await receiveLocalStockTransfer(database!,{
@@ -125,7 +125,7 @@ describe("atomic local warehouse transfer workflow",()=>{
     })).toEqual({received:true,completed:true,movements:1,duplicate:false});
     expect(await database!.query("SELECT status FROM stock_transfers WHERE id=?;",[transfer.id]))
       .toEqual([{status:"completed"}]);
-    expect(await database!.query("SELECT warehouse_id,quantity_milli FROM stock_balances ORDER BY warehouse_id;"))
+    expect(await database!.query("SELECT warehouse_id,quantity_milli FROM stock_balances ORDER BY CASE WHEN warehouse_id='warehouse-source' THEN 0 ELSE 1 END;"))
       .toEqual([{warehouse_id:"warehouse-source",quantity_milli:1000},{warehouse_id:destinationWarehouseId,quantity_milli:4000}]);
     expect(await database!.query("SELECT movement_type,quantity_milli FROM stock_movements WHERE reference_type IN ('stock_transfer','stock_transfer_receipt') ORDER BY movement_type,quantity_milli;"))
       .toEqual([{movement_type:"transfer_in",quantity_milli:1000},{movement_type:"transfer_in",quantity_milli:3000},{movement_type:"transfer_out",quantity_milli:-4000}]);
