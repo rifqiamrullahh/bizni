@@ -55,6 +55,10 @@ describe("local cash-session workflows", () => {
     expect(await closeLocalCashSession(database!, {
       tenantId:"t1",cashSessionId:"cs1",closedAt:ts,closedBy:"u1",countedCash:105000,
     })).toEqual({id:"cs1",expectedCash:105000,duplicate:true});
+    const history = await listLocalCashSessionHistory(database!, {userId:"u1",tenantId:"t1",branchId:"b1"});
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({id:"cs1",cashierName:"Admin",openingCash:100000,cashIn:20000,expenses:15000,expectedCash:105000,countedCash:105000,difference:0});
+
     await expect(recordLocalCashMovement(database!, {
       id:"cm3",tenantId:"t1",cashSessionId:"cs1",type:"cash_in",amount:1000,
       reason:"Setelah tutup",createdBy:"u1",createdAt:ts,
