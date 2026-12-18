@@ -22,6 +22,7 @@ interface PosCashSession { id: string; openingCash: number; openedAt: string }
 interface PosPaymentMethod { id: string; name: string; type: "cash" | "transfer" | "qris" | "ewallet" | "card" }
 interface PosCustomer { id: string; name: string; whatsapp: string | null; isMember: boolean }
 interface PosCheckoutResult { saleId: string; invoiceNumber: string; grandTotal: number; paidAmount: number; changeAmount: number; duplicate: boolean }
+interface SaleHistoryRow { id:string; invoiceNumber:string; createdAt:string; customerName:string|null; cashierName:string; status:"completed"|"voided"|"partially_returned"|"returned"; paymentStatus:"paid"|"partial"|"unpaid"; grandTotal:number; paidAmount:number; dueAmount:number; itemCount:number }
 interface InventoryRow {
   variantId: string; productId: string; productName: string; variantName: string; sku: string;
   barcode: string | null; unitName: string | null; costPrice: number; sellPrice: number;
@@ -87,6 +88,7 @@ declare global {
       getPosCatalog(input: { search?: string }): Promise<PosCatalogRow[]>;
       getPosPaymentMethods(): Promise<PosPaymentMethod[]>;
       listPosCustomers(input: { search?: string }): Promise<PosCustomer[]>;
+      listSales(input: { search?: string }): Promise<SaleHistoryRow[]>;
       getPosTaxConfig(): Promise<PosTaxConfig>;
       listPrinters(): Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
       printReceipt(input: { paperWidth: 58 | 80; printerName?: string | null }): Promise<{ success: true }>;
@@ -275,7 +277,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
     <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
+    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
@@ -289,6 +291,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   document.querySelector<HTMLButtonElement>("#inventory-button")?.addEventListener("click", () => void renderInventory(session));
   document.querySelector<HTMLButtonElement>("#purchases-button")?.addEventListener("click", () => void renderPurchasing(session));
   document.querySelector<HTMLButtonElement>("#customers-button")?.addEventListener("click", () => void renderCustomers(session));
+  document.querySelector<HTMLButtonElement>("#sales-button")?.addEventListener("click", () => void renderSales(session));
   document.querySelector<HTMLButtonElement>("#settings-button")?.addEventListener("click", () => void renderSettings(session));
   document.querySelector<HTMLButtonElement>("#logout-button")?.addEventListener("click", async () => { await window.bizni.logout(); renderLogin(); });
   try {
@@ -303,6 +306,41 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   } catch (error) {
     const recent = document.getElementById("recent-sales");
     if (recent) recent.textContent = error instanceof Error ? error.message : "Ringkasan belum dapat dimuat.";
+  }
+}
+async function renderSales(session: Extract<BizniSession, { authenticated: true }>, search = ""): Promise<void> {
+  if (!appRoot) return;
+  appRoot.innerHTML = `
+    <div class="page-heading"><div><p class="eyebrow">PENJUALAN</p><h1>Riwayat penjualan</h1>
+      <p class="description">Maksimal 200 transaksi terbaru pada cabang aktif. Data tersimpan lokal.</p></div>
+      <div class="heading-actions"><button id="sales-back" class="secondary" type="button">Dashboard</button><button id="sales-pos" type="button">Buka kasir</button></div></div>
+    <section class="panel recent-panel">
+      <form id="sales-search" class="search-bar"><input name="search" value="${escapeHtml(search)}" maxlength="100" placeholder="Cari nomor nota atau nama pelanggan…" /><button type="submit">Cari</button></form>
+      <div id="sales-history"><p class="muted">Memuat riwayat…</p></div>
+    </section>`;
+  document.querySelector<HTMLButtonElement>("#sales-back")?.addEventListener("click", () => void renderHome(session));
+  document.querySelector<HTMLButtonElement>("#sales-pos")?.addEventListener("click", () => void renderPos(session));
+  document.querySelector<HTMLFormElement>("#sales-search")?.addEventListener("submit", event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget as HTMLFormElement);
+    void renderSales(session, String(data.get("search") ?? "").trim());
+  });
+  const target = document.getElementById("sales-history");
+  try {
+    const rows = await window.bizni.listSales({search});
+    if (!target) return;
+    const status: Record<SaleHistoryRow["status"], string> = {
+      completed:"Selesai", voided:"Dibatalkan", partially_returned:"Retur sebagian", returned:"Diretur",
+    };
+    target.innerHTML = rows.length ? `<div class="sales-list">${rows.map(sale => `
+      <article class="sale-row"><div><strong>${escapeHtml(sale.invoiceNumber)}</strong>
+        <span>${escapeHtml(new Date(sale.createdAt).toLocaleString("id-ID"))} · ${escapeHtml(sale.customerName || "Pelanggan umum")}</span>
+        <span>${escapeHtml(status[sale.status])} · ${sale.itemCount} item · Kasir: ${escapeHtml(sale.cashierName)}</span>
+        ${sale.dueAmount > 0 ? `<span class="stock-negative">Sisa tagihan: ${moneyFormat(sale.dueAmount)}</span>` : ""}
+      </div><strong>${moneyFormat(sale.grandTotal)}</strong></article>`).join("")}</div>`
+      : '<p class="muted">Transaksi tidak ditemukan.</p>';
+  } catch (error) {
+    if (target) target.textContent = error instanceof Error ? error.message : "Riwayat penjualan gagal dimuat.";
   }
 }
 async function renderSettings(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
