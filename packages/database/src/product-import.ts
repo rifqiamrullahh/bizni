@@ -14,8 +14,12 @@ export interface ProductImportRecord {
   warnings: string[];
   errors: string[];
 }
+export type ProductImportField = keyof typeof aliases;
+export type ProductImportMapping = Partial<Record<ProductImportField, string>>;
 export interface ProductImportPreview {
   source: ProductImportSource;
+  headers: string[];
+  mapping: ProductImportMapping;
   records: ProductImportRecord[];
   totalRows: number;
   validRows: number;
@@ -66,10 +70,13 @@ function asQuantityMilli(input: Cell): number | null {
   if (!Number.isFinite(parsed) || Math.abs(parsed) > 1_000_000) return null;
   return Math.round(parsed * 1000);
 }
-export function previewProductImport(headers: string[], rows: RawRow[]): ProductImportPreview {
+export function previewProductImport(headers: string[], rows: RawRow[], manualMapping: ProductImportMapping = {}): ProductImportPreview {
   const headerByKey = new Map(headers.map(header => [key(header), header]));
-  const find = (field: keyof typeof aliases): string | undefined =>
-    (aliases[field] ?? []).map(alias => headerByKey.get(key(alias))).find((header): header is string => Boolean(header));
+  const find = (field: ProductImportField): string | undefined => {
+    const requested = manualMapping[field];
+    if (requested && headers.includes(requested)) return requested;
+    return (aliases[field] ?? []).map(alias => headerByKey.get(key(alias))).find((header): header is string => Boolean(header));
+  };
   const mapped = Object.fromEntries(Object.keys(aliases).map(field => [field, find(field as keyof typeof aliases)])) as Record<keyof typeof aliases, string | undefined>;
   const sidRetail = Boolean(mapped.sku && mapped.barcode && mapped.name && headerByKey.has("HARGA_TOKO_1"));
   const records: ProductImportRecord[] = rows.map((row, index) => {
@@ -113,6 +120,8 @@ export function previewProductImport(headers: string[], rows: RawRow[]): Product
   }
   return {
     source: sidRetail ? "sid-retail" : "generic",
+    headers: [...headers],
+    mapping: Object.fromEntries(Object.entries(mapped).filter((entry): entry is [string, string] => typeof entry[1] === "string")) as ProductImportMapping,
     records,
     totalRows: rows.length,
     validRows: records.filter(record => record.errors.length === 0).length,
