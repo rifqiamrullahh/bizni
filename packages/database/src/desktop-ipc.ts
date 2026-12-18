@@ -33,7 +33,7 @@ export interface DesktopCommandMap {
   "pos:print-receipt": { input: { paperWidth: 58 | 80; printerName?: string | null }; output: { success: true } };
   "pos:checkout": { input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null }; output: LocalPosCheckoutResult };
   "pos:list-customers": { input: { search?: string }; output: LocalPosCustomer[] };
-  "sales:list": { input: { search?: string }; output: LocalSaleHistoryRow[] };\n  "sales:get": { input: { saleId:string }; output: LocalSaleDetail | null };
+  "sales:list": { input: { search?: string }; output: LocalSaleHistoryRow[] };\n  "sales:get": { input: { saleId:string }; output: LocalSaleDetail | null };\n  "sales:print": { input:{saleId:string;paperWidth:58|80;printerName?:string|null}; output:{success:true} };
   "customers:list": { input: { search?: string }; output: LocalCustomerRow[] };
   "customers:save": { input: { customer: LocalCustomerInput }; output: { id: string; created: boolean } };
   "products:list": { input: { search?: string; status?: "active" | "inactive" | "all" }; output: LocalProductListRow[] };
