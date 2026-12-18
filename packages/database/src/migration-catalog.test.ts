@@ -9,7 +9,7 @@ describe("Bizni SQLite migration catalog", () => {
   it("loads all ordered migration files and applies them idempotently", async () => {
     database = new NodeSqliteAdapter(":memory:");
     const migrations = loadSqliteMigrations();
-    expect(migrations.map((migration) => migration.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(migrations.map((migration) => migration.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 
     const first = await initializeBizniDatabase(database, () => "2026-12-17T00:00:00.000Z");
     const second = await initializeBizniDatabase(database);
