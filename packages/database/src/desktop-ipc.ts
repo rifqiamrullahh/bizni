@@ -7,7 +7,7 @@ import type { LocalCustomerInput, LocalCustomerRow, LocalPosCustomer } from "./c
 import type { LocalSaleHistoryRow, LocalSaleDetail, LocalSaleReturnRequest, LocalSaleReturnResult } from "./sales";
 import type { ProductImportMapping, ProductImportPreview, ProductImportRecord } from "./product-import";
 import type { LocalStocktake, LocalStocktakeSummary } from "./stocktake";
-import type { LocalWarehouse, LocalStockTransfer, LocalStockTransferSummary } from "./stock-transfer";
+import type { LocalWarehouse, LocalWarehouseInventoryRow, LocalStockTransfer, LocalStockTransferSummary } from "./stock-transfer";
 
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
@@ -58,7 +58,7 @@ export interface DesktopCommandMap {
     output: { id: string; duplicate: boolean; quantityMilli: number };
   };
   "inventory:warehouses-list": { input: undefined; output: LocalWarehouse[] };
-  "inventory:warehouse-create": { input: { code: string; name: string }; output: { id: string; created: true } };
+  "inventory:warehouse-create": { input: { code: string; name: string }; output: { id: string; created: true } };\n  "inventory:warehouse-inventory": { input: { warehouseId: string; search?: string }; output: LocalWarehouseInventoryRow[] };
   "inventory:transfers-list": { input: undefined; output: LocalStockTransferSummary[] };
   "inventory:transfer-create": { input: { sourceWarehouseId: string; destinationWarehouseId: string; note?: string | null; items: Array<{ variantId: string; quantityMilli: number }> }; output: LocalStockTransfer };
   "inventory:transfer-get": { input: { transferId: string }; output: LocalStockTransfer | null };
