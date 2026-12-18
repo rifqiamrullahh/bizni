@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applyMigrations } from "./migrations";
 import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
-import { closeLocalCashSession, getLocalCashSession, listLocalCashSessionHistory, openLocalCashSession, recordLocalCashMovement } from "./cash";
+import { closeLocalCashSession, getLocalCashSession, listLocalCashSessionHistory, listLocalCashSessionMovements, openLocalCashSession, recordLocalCashMovement } from "./cash";
 
 describe("local cash-session workflows", () => {
   let database: NodeSqliteAdapter | undefined;
@@ -58,6 +58,17 @@ describe("local cash-session workflows", () => {
     const history = await listLocalCashSessionHistory(database!, {userId:"u1",tenantId:"t1",branchId:"b1"});
     expect(history).toHaveLength(1);
     expect(history[0]).toMatchObject({id:"cs1",cashierName:"Admin",openingCash:100000,cashIn:20000,expenses:15000,expectedCash:105000,countedCash:105000,difference:0});
+    const movements = await listLocalCashSessionMovements(database!, {
+      userId:"u1",tenantId:"t1",branchId:"b1",cashSessionId:"cs1",
+    });
+    expect(movements).toHaveLength(2);
+    expect(movements).toEqual(expect.arrayContaining([
+      expect.objectContaining({id:"cm1",type:"cash_in",amount:20000,reason:"Tambah modal",createdByName:"Admin"}),
+      expect.objectContaining({id:"cm2",type:"expense",amount:15000,reason:"Beli kebutuhan toko",createdByName:"Admin"}),
+    ]));
+    await expect(listLocalCashSessionMovements(database!, {
+      userId:"u1",tenantId:"t1",branchId:"wrong-branch",cashSessionId:"cs1",
+    })).rejects.toThrow();
 
     await expect(recordLocalCashMovement(database!, {
       id:"cm3",tenantId:"t1",cashSessionId:"cs1",type:"cash_in",amount:1000,
