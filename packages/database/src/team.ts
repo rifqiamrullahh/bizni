@@ -120,7 +120,7 @@ export async function saveLocalTeamStaff(
    `SELECT id FROM branches WHERE tenant_id=? AND status='active' AND id IN (${branchIds.map(()=>"?").join(",")});`,
    [input.tenantId,...branchIds]);
   if(validBranches.length!==branchIds.length)throw new Error("Satu atau beberapa cabang tidak ditemukan atau tidak aktif.");
-  let id=input.id??crypto.randomUUID(),created=!input.id;
+  const id=input.id??crypto.randomUUID(),created=!input.id;
   if(created){
    await database.query(
     "INSERT INTO profiles(id,username,full_name,phone,password_hash,status,created_at,updated_at) VALUES(?,?,?,?,?,'active',?,?) RETURNING id;",
