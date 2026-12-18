@@ -796,9 +796,10 @@ async function renderInventory(session: Extract<BizniSession, { authenticated: t
     void renderInventory(session, String(data.get("search") ?? ""));
   });
   try {
-    const [rows, movements] = await Promise.all([
+    const [rows, movements, stocktakes] = await Promise.all([
       window.bizni.listInventory({ search }),
       window.bizni.getInventoryMovements(),
+      window.bizni.listStocktakes(),
     ]);
     const list = document.getElementById("inventory-list");
     if (list) {
