@@ -3,7 +3,7 @@ import type { LocalPosCatalogRow, LocalPosPaymentMethod, LocalPosCheckoutResult 
 import type { LocalCashSessionSummary, CashSessionResult } from "./cash";
 import type { LocalInventoryRow, LocalInventoryMovement } from "./inventory";
 import type { LocalSupplierRow, LocalPurchaseRow, LocalPurchaseDetail } from "./purchasing";
-import type { LocalCustomerInput, LocalCustomerRow } from "./customers";
+import type { LocalCustomerInput, LocalCustomerRow, LocalPosCustomer } from "./customers";
 
 /**
  * Narrow, typed command boundary for the Windows Electron main process.
@@ -29,7 +29,8 @@ export interface DesktopCommandMap {
   "pos:get-tax-config": { input: undefined; output: { enabled: boolean; rateBp: number; inclusive: boolean } };
   "pos:list-printers": { input: undefined; output: Array<{ name: string; displayName: string; isDefault: boolean }> };
   "pos:print-receipt": { input: { paperWidth: 58 | 80; printerName?: string | null }; output: { success: true } };
-  "pos:checkout": { input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null }; output: LocalPosCheckoutResult };
+  "pos:checkout": { input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null }; output: LocalPosCheckoutResult };
+  "pos:list-customers": { input: { search?: string }; output: LocalPosCustomer[] };
   "customers:list": { input: { search?: string }; output: LocalCustomerRow[] };
   "customers:save": { input: { customer: LocalCustomerInput }; output: { id: string; created: boolean } };
   "products:list": { input: { search?: string; status?: "active" | "inactive" | "all" }; output: LocalProductListRow[] };
