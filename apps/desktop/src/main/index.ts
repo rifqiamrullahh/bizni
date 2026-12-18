@@ -559,8 +559,8 @@ function registerApplicationIpc(): void {
       const session = localSession; if (!session) throw new Error("Silakan login untuk mengimpor produk.");
       const value = inputObject(raw); if (!Array.isArray(value.records) || value.records.length > 20000) throw new Error("Daftar impor tidak valid atau melebihi 20.000 baris.");
       const db = requireDatabase(); await assertLocalAuthorization(db, { userId: session.user.id, tenantId: session.tenantId, permission: "products.manage", branchId: session.branchId });
-      let imported = 0, skipped = 0; const failed: Array<{ row: number; name: string; reason: string }> = [];
-      for (const rawRecord of value.records) {
+      return db.transaction(async () => {\n        let imported = 0, skipped = 0; const failed: Array<{ row: number; name: string; reason: string }> = [];
+        for (const rawRecord of value.records) {
         try {
           const record = inputObject(rawRecord) as unknown as ProductImportRecord;
           if (typeof record.name !== "string" || !record.name.trim() || !Number.isSafeInteger(record.sellPrice) || record.sellPrice < 0 || !Number.isSafeInteger(record.costPrice) || record.costPrice < 0) throw new Error("Data produk tidak valid.");
@@ -606,12 +606,15 @@ function registerApplicationIpc(): void {
               })(), initialStockMilli: Number.isSafeInteger(record.stockMilli) && Number(record.stockMilli) > 0 ? Number(record.stockMilli) : null }],
           }});
           imported += 1;
-        } catch (error) {
-          const record = rawRecord && typeof rawRecord === "object" ? rawRecord as Record<string, unknown> : {};
-          failed.push({ row: Number.isSafeInteger(record.sourceRow) ? Number(record.sourceRow) : 0, name: typeof record.name === "string" ? record.name.slice(0, 160) : "Baris tidak dikenal", reason: error instanceof Error ? error.message : "Gagal mengimpor produk." });
+          } catch (error) {
+            const record = rawRecord && typeof rawRecord === "object" ? rawRecord as Record<string, unknown> : {};
+            const row = Number.isSafeInteger(record.sourceRow) ? Number(record.sourceRow) : 0;
+            const name = typeof record.name === "string" ? record.name.slice(0, 160) : "Baris tidak dikenal";
+            throw new Error("Impor dibatalkan pada baris " + row + " (" + name + "). Seluruh perubahan dalam file ini sudah dibatalkan. " + (error instanceof Error ? error.message : "Gagal mengimpor produk."));
+          }
         }
-      }
-      return { imported, skipped, failed };
+        return { imported, skipped, failed };
+      });
     },
 
     "products:archive": async (raw) => {
