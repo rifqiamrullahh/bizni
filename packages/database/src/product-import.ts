@@ -39,7 +39,7 @@ const aliases: Record<string, string[]> = {
   variantName: ["UKURAN", "VARIAN", "VARIANT", "WARNA"],
 };
 function key(value: unknown): string {
-  return String(value ?? "").trim().toLocaleUpperCase("id-ID").replace(/[\\s-]+/g, "_");
+  return String(value ?? "").trim().toLocaleUpperCase("id-ID").replace(/[\s-]+/g, "_");
 }
 function value(row: RawRow, header: string | undefined): Cell {
   if (!header) return null;
@@ -52,11 +52,11 @@ function asText(input: Cell): string {
 }
 function asMoney(input: Cell): number | null {
   if (typeof input === "number") return Number.isSafeInteger(input) && input >= 0 ? input : null;
-  const raw = asText(input).replace(/^(Rp|IDR)\\s*/i, "").replace(/\\s/g, "");
+  const raw = asText(input).replace(/^(Rp|IDR)\s*/i, "").replace(/\s/g, "");
   if (!raw) return null;
   const normalized = raw.includes(",") && raw.includes(".")
-    ? (raw.lastIndexOf(",") > raw.lastIndexOf(".") ? raw.replace(/\\./g, "").replace(",", ".") : raw.replace(/,/g, ""))
-    : raw.replace(/\\./g, "").replace(",", ".");
+    ? (raw.lastIndexOf(",") > raw.lastIndexOf(".") ? raw.replace(/\./g, "").replace(",", ".") : raw.replace(/,/g, ""))
+    : raw.replace(/\./g, "").replace(",", ".");
   const parsed = Number(normalized);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
 }
