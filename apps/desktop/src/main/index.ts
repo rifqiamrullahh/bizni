@@ -693,6 +693,7 @@ function registerApplicationIpc(): void {
       if (!Array.isArray(value.items)) throw new Error("Daftar item transfer tidak valid.");
       return createLocalStockTransfer(requireDatabase(), {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        clientTxId: requiredText(value.clientTxId, "ID transaksi", 1, 64),
         sourceWarehouseId: requiredText(value.sourceWarehouseId, "Gudang asal", 1, 64),
         destinationWarehouseId: requiredText(value.destinationWarehouseId, "Gudang tujuan", 1, 64),
         note: value.note == null ? null : requiredText(value.note, "Catatan", 0, 500),
