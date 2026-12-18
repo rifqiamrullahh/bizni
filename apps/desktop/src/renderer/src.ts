@@ -345,7 +345,8 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   document.querySelector<HTMLButtonElement>("#purchases-button")?.addEventListener("click", () => void renderPurchasing(session));
   document.querySelector<HTMLButtonElement>("#customers-button")?.addEventListener("click", () => void renderCustomers(session));
   document.querySelector<HTMLButtonElement>("#sales-button")?.addEventListener("click", () => void renderSales(session));
-  document.querySelector<HTMLButtonElement>("#team-button")?.addEventListener("click", () => void renderTeam(session));\n  document.querySelector<HTMLButtonElement>("#settings-button")?.addEventListener("click", () => void renderSettings(session));
+  document.querySelector<HTMLButtonElement>("#team-button")?.addEventListener("click", () => void renderTeam(session));
+  document.querySelector<HTMLButtonElement>("#settings-button")?.addEventListener("click", () => void renderSettings(session));
   document.querySelector<HTMLButtonElement>("#logout-button")?.addEventListener("click", async () => { await window.bizni.logout(); renderLogin(); });
   try {
     const summary = await window.bizni.getDashboardSummary(); const number = new Intl.NumberFormat("id-ID");
