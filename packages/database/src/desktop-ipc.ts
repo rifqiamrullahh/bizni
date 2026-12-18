@@ -58,9 +58,10 @@ export interface DesktopCommandMap {
     output: { id: string; duplicate: boolean; quantityMilli: number };
   };
   "inventory:warehouses-list": { input: undefined; output: LocalWarehouse[] };
-  "inventory:warehouse-create": { input: { code: string; name: string }; output: { id: string; created: true } };\n  "inventory:warehouse-inventory": { input: { warehouseId: string; search?: string }; output: LocalWarehouseInventoryRow[] };
+  "inventory:warehouse-create": { input: { code: string; name: string }; output: { id: string; created: true } };
+  "inventory:warehouse-inventory": { input: { warehouseId: string; search?: string }; output: LocalWarehouseInventoryRow[] };
   "inventory:transfers-list": { input: undefined; output: LocalStockTransferSummary[] };
-  "inventory:transfer-create": { input: { sourceWarehouseId: string; destinationWarehouseId: string; note?: string | null; items: Array<{ variantId: string; quantityMilli: number }> }; output: LocalStockTransfer };
+  "inventory:transfer-create": { input: { clientTxId: string; sourceWarehouseId: string; destinationWarehouseId: string; note?: string | null; items: Array<{ variantId: string; quantityMilli: number }> }; output: LocalStockTransfer };
   "inventory:transfer-get": { input: { transferId: string }; output: LocalStockTransfer | null };
   "inventory:transfer-dispatch": { input: { transferId: string }; output: { dispatched: true; movements: number; duplicate: boolean } };
   "inventory:transfer-receive": { input: { transferId: string; clientTxId: string; items: Array<{ transferItemId: string; quantityMilli: number }> }; output: { received: true; completed: boolean; movements: number; duplicate: boolean } };
