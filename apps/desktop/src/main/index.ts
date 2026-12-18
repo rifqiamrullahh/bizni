@@ -27,6 +27,7 @@ import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalP
 import { listLocalCustomers, listLocalPosCustomers, saveLocalCustomer, type LocalCustomerInput } from "../../../../packages/database/src/customers";
 import { listLocalSales, getLocalSaleDetail, processLocalSaleReturn } from "../../../../packages/database/src/sales";
 import { listLocalTeamRoles, listLocalTeamStaff, listLocalTeamBranches, saveLocalTeamRole, saveLocalTeamStaff } from "../../../../packages/database/src/team";
+import { getLocalReportData } from "../../../../packages/database/src/reports";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -1009,6 +1010,16 @@ function registerApplicationIpc(): void {
         receivedBy: session.user.id,
         note: value.note == null ? null : requiredText(value.note, "Catatan", 0, 500),
         items,
+      });
+    },
+    "reports:get": async (raw) => {
+      const session=localSession;
+      if(!session)throw new Error("Silakan login untuk membuka laporan.");
+      const value=inputObject(raw);
+      return getLocalReportData(requireDatabase(),{
+        userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,
+        startDate:requiredText(value.startDate,"Tanggal awal",10,10),
+        endDate:requiredText(value.endDate,"Tanggal akhir",10,10),
       });
     },
     "team:roles-list": async () => {
