@@ -126,13 +126,26 @@ function sessionOutput() {
 async function parseCsv(text: string): string[][] {
   const rows: string[][] = []; let row: string[] = [], cell = "", quoted = false;
   const source = text.replace(/^\uFEFF/, "");
+  const firstLine = source.split(/\r?\n/, 1)[0] ?? "";
+  const delimiters = [",", ";", "\t"];
+  const counts = delimiters.map(delimiter => {
+    let count = 0, insideQuotes = false;
+    for (let index = 0; index < firstLine.length; index += 1) {
+      const character = firstLine[index]!;
+      if (character === '"' && firstLine[index + 1] === '"') index += 1;
+      else if (character === '"') insideQuotes = !insideQuotes;
+      else if (!insideQuotes && character === delimiter) count += 1;
+    }
+    return count;
+  });
+  const delimiter = delimiters[counts.indexOf(Math.max(...counts))] ?? ",";
   for (let i = 0; i < source.length; i += 1) {
     const char = source[i]!;
     if (quoted) {
       if (char === '"' && source[i + 1] === '"') { cell += '"'; i += 1; }
       else if (char === '"') quoted = false; else cell += char;
     } else if (char === '"') quoted = true;
-    else if (char === ',') { row.push(cell); cell = ""; }
+    else if (char === delimiter) { row.push(cell); cell = ""; }
     else if (char === '\n') { row.push(cell.replace(/\r$/, "")); rows.push(row); row = []; cell = ""; }
     else cell += char;
   }
