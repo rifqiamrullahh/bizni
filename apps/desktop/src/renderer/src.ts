@@ -391,7 +391,7 @@ async function renderCashHistory(session: Extract<BizniSession, { authenticated:
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">KEUANGAN</p><h1>Riwayat kas</h1>
       <p class="description">Rekap sesi kas pada cabang aktif, termasuk uang yang seharusnya tersedia dan hasil hitung fisik.</p></div>
-      <div class="heading-actions"><button id="cash-history-export" class="secondary" type="button">Ekspor CSV</button><button id="cash-history-back" class="secondary" type="button">Dashboard</button></div></div>
+      <div class="heading-actions"><button id="cash-history-export" class="secondary" type="button">Ekspor rekap CSV</button><button id="cash-movements-export" class="secondary" type="button">Ekspor rincian CSV</button><button id="cash-history-back" class="secondary" type="button">Dashboard</button></div></div>
     <section class="panel recent-panel">
       <form id="cash-history-filter" class="search-bar">
         <label>Dari <input type="date" name="startDate" value="${startDate ?? ""}" /></label>
@@ -445,6 +445,51 @@ async function renderCashHistory(session: Extract<BizniSession, { authenticated:
         link.click();
         link.remove();
         URL.revokeObjectURL(url);
+      });
+    }
+    const movementExportButton = document.getElementById("cash-movements-export") as HTMLButtonElement | null;
+    if (movementExportButton) {
+      movementExportButton.disabled = rows.length === 0;
+      movementExportButton.addEventListener("click", async () => {
+        movementExportButton.disabled = true;
+        const originalLabel = movementExportButton.textContent;
+        movementExportButton.textContent = "Menyiapkan…";
+        try {
+          const exported: Array<{ session: CashSessionHistoryRow; movement: CashMovementHistoryRow }> = [];
+          for (const cashSession of rows) {
+            const movements = await window.bizni.listCashSessionMovements({ cashSessionId: cashSession.id });
+            for (const movement of movements) exported.push({ session: cashSession, movement });
+          }
+          const columns: Array<[string, (item: typeof exported[number]) => string | number]> = [
+            ["ID Sesi", item => item.session.id],
+            ["Cabang", item => item.session.branchName],
+            ["Kasir Sesi", item => item.session.cashierName],
+            ["Waktu", item => item.movement.createdAt],
+            ["Jenis", item => ({ cash_in: "Kas masuk", cash_out: "Kas keluar", expense: "Pengeluaran" })[item.movement.type]],
+            ["Keterangan", item => item.movement.reason],
+            ["Dicatat Oleh", item => item.movement.createdByName],
+            ["Nominal", item => item.movement.amount],
+          ];
+          const quote = (value: string | number) => '"' + String(value).replaceAll('"', '""') + '"';
+          const csv = "\uFEFF" + [
+            columns.map(([label]) => quote(label)).join(","),
+            ...exported.map(item => columns.map(([, get]) => quote(get(item))).join(",")),
+          ].join("\r\n");
+          const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "rincian-pergerakan-kas-" + new Date().toISOString().slice(0, 10) + ".csv";
+          document.body.append(link);
+          link.click();
+          link.remove();
+          URL.revokeObjectURL(url);
+        } catch (error) {
+          window.alert(error instanceof Error ? error.message : "Ekspor rincian kas gagal.");
+        } finally {
+          movementExportButton.disabled = false;
+          movementExportButton.textContent = originalLabel;
+        }
       });
     }
     const closedRows = rows.filter(row => row.difference !== null);
