@@ -244,6 +244,47 @@ export interface LocalCashSessionHistoryRow {
   note: string | null;
 }
 
+export interface LocalCashMovementRow {
+  id: string;
+  type: "cash_in" | "cash_out" | "expense";
+  amount: number;
+  reason: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+export async function listLocalCashSessionMovements(
+  database: SqliteMigrationAdapter,
+  input: { userId: string; tenantId: string; branchId: string; cashSessionId: string },
+): Promise<LocalCashMovementRow[]> {
+  await assertLocalAuthorization(database, {
+    userId: input.userId, tenantId: input.tenantId,
+    permission: "cash.manage", branchId: input.branchId,
+  });
+  const sessions = await database.query<{ id: string }>(
+    "SELECT id FROM cash_sessions WHERE tenant_id=? AND branch_id=? AND id=?;",
+    [input.tenantId, input.branchId, input.cashSessionId],
+  );
+  if (!sessions[0]) throw new Error("Sesi kas tidak ditemukan pada cabang aktif.");
+  const rows = await database.query<{
+    id: string; type: "cash_in" | "cash_out" | "expense"; amount: number;
+    reason: string; created_by: string; created_by_name: string; created_at: string;
+  }>(
+    `SELECT cm.id, cm.type, cm.amount, cm.reason, cm.created_by,
+       p.full_name AS created_by_name, cm.created_at
+     FROM cash_movements cm
+     JOIN profiles p ON p.id=cm.created_by
+     WHERE cm.tenant_id=? AND cm.cash_session_id=?
+     ORDER BY cm.created_at DESC, cm.id DESC LIMIT 500;`,
+    [input.tenantId, input.cashSessionId],
+  );
+  return rows.map(row => ({
+    id: row.id, type: row.type, amount: Number(row.amount), reason: row.reason,
+    createdBy: row.created_by, createdByName: row.created_by_name, createdAt: row.created_at,
+  }));
+}
+
 export async function listLocalCashSessionHistory(
   database: SqliteMigrationAdapter,
   input: { userId: string; tenantId: string; branchId: string },
