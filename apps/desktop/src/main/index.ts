@@ -370,11 +370,15 @@ function registerApplicationIpc(): void {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
       });
     },
-    "cash:list-history": async () => {
+    "cash:list-history": async (raw) => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk melihat riwayat kas.");
+      const value = raw == null ? {} : inputObject(raw);
+      const startDate = value.startDate == null ? undefined : requiredText(value.startDate, "Tanggal awal", 10, 10);
+      const endDate = value.endDate == null ? undefined : requiredText(value.endDate, "Tanggal akhir", 10, 10);
       return listLocalCashSessionHistory(requireDatabase(), {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        startDate, endDate,
       });
     },
     "cash:list-movements": async (raw) => {
