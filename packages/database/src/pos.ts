@@ -34,7 +34,8 @@ export interface LocalPosCheckoutInput {
   tenantId: string;
   branchId: string;
   lines: Array<{ variantId: string; quantityMilli: number }>;
-  paymentMethodId: string;
+  paymentMethodId?: string;
+  payments?: Array<{ paymentMethodId: string; amount: number; tendered: number; reference?: string | null }>;
   cashSessionId: string;
   tendered: number;
   note?: string | null;
@@ -249,21 +250,41 @@ export async function checkoutLocalSale(
     [input.tenantId, input.cashSessionId, input.branchId, input.userId],
   );
   if (!openSessions[0]) throw new Error("Sesi kas tidak ditemukan atau sudah ditutup. Buka sesi kas baru.");
-  if (typeof input.paymentMethodId !== "string" || input.paymentMethodId.length < 1 || input.paymentMethodId.length > 64) {
-    throw new Error("Metode pembayaran tidak valid.");
+  const requestedPayments = input.payments ?? (input.paymentMethodId ? [{
+    paymentMethodId: input.paymentMethodId, amount: totals.grandTotal, tendered: input.tendered,
+  }] : []);
+  if (!Array.isArray(requestedPayments) || requestedPayments.length < 1 || requestedPayments.length > 10) {
+    throw new Error("Pilih 1–10 metode pembayaran.");
+  }
+  const paymentIds = requestedPayments.map(payment => {
+    if (typeof payment.paymentMethodId !== "string" || payment.paymentMethodId.length < 1 || payment.paymentMethodId.length > 64) {
+      throw new Error("Metode pembayaran tidak valid.");
+    }
+    positiveInteger(payment.amount, "Nominal pembayaran", 1_000_000_000_000);
+    if (!Number.isSafeInteger(payment.tendered) || payment.tendered < payment.amount || payment.tendered > 1_000_000_000_000) {
+      throw new Error("Nominal diterima tidak valid atau kurang dari pembayaran.");
+    }
+    return payment.paymentMethodId;
+  });
+  if (new Set(paymentIds).size !== paymentIds.length) throw new Error("Metode pembayaran tidak boleh dipilih lebih dari sekali.");
+  if (requestedPayments.reduce((sum, payment) => sum + payment.amount, 0) !== totals.grandTotal) {
+    throw new Error("Jumlah pembayaran harus sama persis dengan total transaksi.");
   }
   const methods = await database.query<{ id: string; type: "cash" | "transfer" | "qris" | "ewallet" | "card" | "credit"; is_active: number }>(
-    "SELECT id, type, is_active FROM payment_methods WHERE tenant_id = ? AND id = ?;",
-    [input.tenantId, input.paymentMethodId],
+    `SELECT id, type, is_active FROM payment_methods WHERE tenant_id = ? AND id IN (${paymentIds.map(() => "?").join(",")});`,
+    [input.tenantId, ...paymentIds],
   );
-  const method = methods[0];
-  if (!method || method.is_active !== 1 || method.type === "credit") {
-    throw new Error("Metode pembayaran tidak aktif atau tidak valid.");
-  }
-  const tendered = method.type === "cash" ? positiveInteger(input.tendered, "Uang diterima", 1_000_000_000_000) :
-    totals.grandTotal;
-  if (tendered < totals.grandTotal) throw new Error("Uang diterima masih kurang dari total transaksi.");
-  const changeAmount = tendered - totals.grandTotal;
+  const methodMap = new Map(methods.map(method => [method.id, method]));
+  const payments = requestedPayments.map(payment => {
+    const method = methodMap.get(payment.paymentMethodId);
+    if (!method || method.is_active !== 1 || method.type === "credit") throw new Error("Metode pembayaran tidak aktif atau tidak valid.");
+    if (method.type !== "cash" && payment.tendered !== payment.amount) throw new Error("Nominal transfer/non-tunai harus sama dengan nominal pembayaran.");
+    return { id: randomUUID(), paymentMethodId: method.id, type: method.type, amount: payment.amount,
+      tendered: payment.tendered, reference: payment.reference?.trim() || null, createdAt: new Date().toISOString() };
+  });
+  const paidTotal = payments.reduce((sum, payment) => sum + payment.amount, 0);
+  const tendered = payments.reduce((sum, payment) => sum + payment.tendered, 0);
+  const changeAmount = tendered - paidTotal;
   if (input.note != null && typeof input.note !== "string") throw new Error("Catatan transaksi tidak valid.");
   const note = input.note == null ? null : input.note.trim();
   if (note !== null && note.length > 500) throw new Error("Catatan transaksi maksimal 500 karakter.");
@@ -274,7 +295,6 @@ export async function checkoutLocalSale(
   if (!warehouseRows[0]) throw new Error("Gudang utama cabang belum tersedia.");
   const now = new Date().toISOString();
   const saleId = randomUUID();
-  const paymentId = randomUUID();
   const saleInput: LocalSaleCommitInput = {
     tenantId: input.tenantId, saleId, clientTxId: randomUUID(),
     branchId: input.branchId,
@@ -285,7 +305,7 @@ export async function checkoutLocalSale(
     transactionDiscount: totals.transactionDiscount, loyaltyPointsRedeemed: requestedPoints, loyaltyDiscount, taxableAmount: totals.taxableAmount,
     taxRateBp: totals.taxRateBp, taxInclusive: totals.taxInclusive, taxAmount: totals.taxAmount,
     shippingFee: totals.shippingFee, grandTotal: totals.grandTotal,
-    paidAmount: totals.grandTotal, tenderedAmount: tendered, changeAmount, dueAmount: 0,
+    paidAmount: paidTotal, tenderedAmount: tendered, changeAmount, dueAmount: 0,
     totalCost: variantIds.reduce((sum, id) => {
       const row = byId.get(id)!;
       const qtyMilli = quantities.get(id)!;
@@ -303,15 +323,12 @@ export async function checkoutLocalSale(
         discountAmount: line.discountAmount, lineTotal: line.lineTotal,
       };
     }),
-    payments: [{
-      id: paymentId, paymentMethodId: method.id, type: method.type,
-      amount: totals.grandTotal, tendered, createdAt: now,
-    }],
+    payments,
   };
   const result = await commitLocalSale(database, saleInput);
   return {
     saleId: result.saleId, invoiceNumber: result.invoiceNumber, grandTotal: totals.grandTotal,
-    paidAmount: totals.grandTotal, changeAmount, duplicate: result.duplicate,
+    paidAmount: paidTotal, changeAmount, duplicate: result.duplicate,
     pointsRedeemed: requestedPoints, loyaltyDiscount,
   };
 }
