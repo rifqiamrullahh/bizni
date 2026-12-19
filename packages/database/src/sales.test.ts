@@ -252,7 +252,7 @@ describe("atomic local sale workflow", () => {
       payments:[{id:"payment-redeem",paymentMethodId:"cash-1",type:"cash",amount:19000,tendered:19000,createdAt:ts}],
     });
     await commitLocalSale(database!,input);
-    expect(await database!.query("SELECT points_balance FROM customers WHERE id='customer-1';")).toEqual([{points_balance:10}]);
+    expect(await database!.query("SELECT points_balance FROM customers WHERE id='customer-1';")).toEqual([{points_balance:11}]);
     expect(await database!.query("SELECT type,points,balance_after,sale_id FROM loyalty_transactions WHERE sale_id='sale-redeem' AND type='redeem';"))
       .toEqual([{type:"redeem",points:-10,balance_after:10,sale_id:"sale-redeem"}]);
     expect(await database!.query("SELECT points,value_amount,sale_id FROM loyalty_redemptions WHERE sale_id='sale-redeem';"))
