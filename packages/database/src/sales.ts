@@ -330,7 +330,7 @@ export async function commitLocalSale(
         `SELECT variant_id, quantity_milli FROM stock_balances
          WHERE tenant_id = ? AND warehouse_id = ?
            AND variant_id IN (${stockTrackedIds.map(() => "?").join(",")});`,
-        [input.enantId, input.warehouseId, ...stockTrackedIds],
+        [input.tenantId, input.warehouseId, ...stockTrackedIds],
       );
       const availableByVariant = new Map(
         stockRows.map((row) => [row.variant_id, Number(row.quantity_milli)]),
