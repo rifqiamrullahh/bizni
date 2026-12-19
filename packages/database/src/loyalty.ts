@@ -69,3 +69,58 @@ export async function listLocalCustomerLoyaltyHistory(db:SqliteMigrationAdapter,
      WHERE lt.tenant_id=? AND lt.customer_id=? ORDER BY lt.created_at DESC,lt.id DESC LIMIT 200;`,[input.tenantId,input.customerId]);
   return rows.map(r=>({id:r.id,type:r.type,points:Number(r.points),balanceAfter:Number(r.balance_after),saleId:r.sale_id,note:r.note,createdByName:r.created_by_name,createdAt:r.created_at}));
 }
+
+
+export async function redeemLocalCustomerPoints(
+  db: SqliteMigrationAdapter,
+  input: { id: string; userId: string; tenantId: string; customerId: string; points: number; note: string; createdAt: string },
+): Promise<{ id: string; duplicate: boolean; valueAmount: number; balanceAfter: number }> {
+  if (!/^[a-zA-Z0-9_-]{8,64}$/.test(input.id)) throw new Error("ID penukaran poin tidak valid.");
+  if (!Number.isSafeInteger(input.points) || input.points <= 0) throw new Error("Jumlah poin harus bilangan bulat positif.");
+  const note = input.note.trim();
+  if (note.length < 5 || note.length > 500) throw new Error("Catatan reward harus 5–500 karakter.");
+  if (!Number.isFinite(Date.parse(input.createdAt))) throw new Error("Tanggal penukaran tidak valid.");
+  return db.transaction(async () => {
+    await assertLocalAuthorization(db,{userId:input.userId,tenantId:input.tenantId,permission:"loyalty.manage"});
+    const existing = await db.query<{id:string;customer_id:string;points:number;value_amount:number;loyalty_transaction_id:string}>(
+      "SELECT id,customer_id,points,value_amount,loyalty_transaction_id FROM loyalty_redemptions WHERE tenant_id=? AND id=?;",
+      [input.tenantId,input.id],
+    );
+    if (existing[0]) {
+      const row = existing[0];
+      const same = row.customer_id===input.customerId && Number(row.points)===input.points &&
+        row.loyalty_transaction_id==="loyalty-tx-"+input.id;
+      if (!same) throw new Error("ID penukaran sudah digunakan untuk data berbeda.");
+      const balance = await db.query<{points_balance:number}>("SELECT points_balance FROM customers WHERE tenant_id=? AND id=?;",[input.tenantId,input.customerId]);
+      return {id:input.id,duplicate:true,valueAmount:Number(row.value_amount),balanceAfter:Number(balance[0]?.points_balance??0)};
+    }
+    const rules = await db.query<{is_active:number;point_value:number;min_redeem_points:number}>(
+      "SELECT is_active,point_value,min_redeem_points FROM loyalty_rules WHERE tenant_id=?;",
+      [input.tenantId],
+    );
+    const rule = rules[0];
+    if (!rule || rule.is_active!==1) throw new Error("Program poin belum aktif.");
+    if (input.points < Number(rule.min_redeem_points)) throw new Error("Jumlah poin belum mencapai minimal penukaran.");
+    const valueAmount = input.points * Number(rule.point_value);
+    if (!Number.isSafeInteger(valueAmount) || valueAmount <= 0) throw new Error("Nilai reward poin tidak valid.");
+    const customers = await db.query<{points_balance:number}>(
+      "SELECT points_balance FROM customers WHERE tenant_id=? AND id=? AND deleted_at IS NULL;",
+      [input.tenantId,input.customerId],
+    );
+    if (!customers[0]) throw new Error("Pelanggan tidak ditemukan atau sudah diarsipkan.");
+    const balanceAfter = Number(customers[0].points_balance)-input.points;
+    if (!Number.isSafeInteger(balanceAfter) || balanceAfter<0) throw new Error("Saldo poin pelanggan tidak mencukupi.");
+    const transactionId = "loyalty-tx-"+input.id;
+    await db.query(
+      `INSERT INTO loyalty_transactions(id,tenant_id,customer_id,type,points,balance_after,sale_id,expires_at,note,created_by,created_at)
+       VALUES(?,?,?,'redeem',?,?,NULL,NULL,?,?,?);`,
+      [transactionId,input.tenantId,input.customerId,-input.points,balanceAfter,"Penukaran reward: "+note,input.userId,input.createdAt],
+    );
+    await db.query(
+      `INSERT INTO loyalty_redemptions(id,tenant_id,customer_id,sale_id,loyalty_transaction_id,points,value_amount,created_at)
+       VALUES(?,?,?,NULL,?,?,?,?);`,
+      [input.id,input.tenantId,input.customerId,transactionId,input.points,valueAmount,input.createdAt],
+    );
+    return {id:input.id,duplicate:false,valueAmount,balanceAfter};
+  });
+}
