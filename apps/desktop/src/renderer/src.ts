@@ -141,7 +141,7 @@ declare global {
       getPosTaxConfig(): Promise<PosTaxConfig>;
       listPrinters(): Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
       printReceipt(input: { paperWidth: 58 | 80; printerName?: string | null }): Promise<{ success: true }>;
-      checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null; redeemPoints?:number }): Promise<PosCheckoutResult>;
+      checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; cashSessionId: string; tendered?: number; payments?: Array<{paymentMethodId:string;amount:number;tendered:number}>; note?: string | null; customerId?: string | null; redeemPoints?:number }): Promise<PosCheckoutResult>;
       listCustomers(input: { search?: string }): Promise<CustomerRow[]>;
       saveCustomer(input: { customer: { id?: string|null; name:string; whatsapp?:string|null; email?:string|null; address?:string|null; memberNumber?:string|null; membershipId?:string|null; isMember?:boolean; creditLimit?:number|null; note?:string|null } }): Promise<{id:string;created:boolean}>;
       getCustomerSalesHistory(input:{customerId:string}):Promise<CustomerSaleHistoryRow[]>;
@@ -2000,8 +2000,11 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
             <label>Pelanggan (opsional)<select id="pos-customer"><option value="">Pelanggan umum</option></select></label>
             <label>Tukar poin (opsional)<input id="pos-redeem-points" type="number" min="0" step="1" value="0" /></label>
             <p id="pos-loyalty-hint" class="muted">Pilih pelanggan untuk menukar poin.</p>
-            <label>Metode pembayaran<select id="pos-payment"></select></label>
-            <label>Jumlah dibayarkan (Rp)<input id="pos-tendered" type="number" min="0" step="1" value="0" /></label>
+            <label>Metode pembayaran pertama<select id="pos-payment"></select></label>
+            <label>Metode pembayaran kedua (opsional)<select id="pos-payment-second"><option value="">Tidak digunakan</option></select></label>
+            <label id="pos-second-amount-label" hidden>Nominal metode kedua (Rp)<input id="pos-second-amount" type="number" min="1" step="1" value="1" /></label>
+            <p id="pos-payment-breakdown" class="muted">Pembayaran pertama: Rp0</p>
+            <label>Uang diterima metode pertama (Rp)<input id="pos-tendered" type="number" min="0" step="1" value="0" /></label>
             <div class="pos-change"><span>Kembalian</span><strong id="pos-change">Rp0</strong></div>
             <label>Catatan (opsional)<input id="pos-note" maxlength="500" placeholder="Catatan transaksi" /></label>
             <p id="pos-payment-message" class="message" role="alert"></p>
@@ -2035,6 +2038,9 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   const itemsElement = document.getElementById("pos-items");
   const cartElement = document.getElementById("pos-cart");
   const paymentSelect = document.querySelector<HTMLSelectElement>("#pos-payment");
+  const secondPaymentSelect = document.querySelector<HTMLSelectElement>("#pos-payment-second");
+  const secondAmountInput = document.querySelector<HTMLInputElement>("#pos-second-amount");
+  const secondAmountLabel = document.getElementById("pos-second-amount-label");
   const customerSelect = document.querySelector<HTMLSelectElement>("#pos-customer");
   const redeemPointsInput = document.querySelector<HTMLInputElement>("#pos-redeem-points");
   const selectedCustomer = () => posCustomers.find(customer => customer.id === customerSelect?.value) ?? null;
@@ -2079,14 +2085,20 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     const paymentTotalEl = document.getElementById("pos-payment-total");
     if (paymentTotalEl) paymentTotalEl.textContent = moneyFormat(quoteTotal);
     const method = selectedMethod();
+    const secondMethod = paymentMethods.find(item => item.id === secondPaymentSelect?.value);
+    const secondAmount = secondMethod ? Number(secondAmountInput?.value ?? 0) : 0;
+    const firstAmount = quoteTotal - (Number.isSafeInteger(secondAmount) ? secondAmount : 0);
+    if (secondAmountLabel) secondAmountLabel.hidden = !secondMethod;
+    const breakdown = document.getElementById("pos-payment-breakdown");
+    if (breakdown) breakdown.textContent = `Pembayaran pertama: ${moneyFormat(firstAmount)}${secondMethod ? ` · ${secondMethod.name}: ${moneyFormat(secondAmount)}` : ""}`;
     if (tenderedInput) {
       tenderedInput.disabled = method?.type !== "cash";
-      if (method?.type !== "cash") tenderedInput.value = String(quoteTotal);
-      else if (Number(tenderedInput.value) === 0) tenderedInput.value = String(quoteTotal);
+      if (method?.type !== "cash") tenderedInput.value = String(Math.max(0, firstAmount));
+      else if (Number(tenderedInput.value) === 0 || Number(tenderedInput.value) === quoteTotal) tenderedInput.value = String(Math.max(0, firstAmount));
     }
     const changeEl = document.getElementById("pos-change");
     const tendered = Number(tenderedInput?.value ?? 0);
-    if (changeEl) changeEl.textContent = moneyFormat(Math.max(0, tendered - quoteTotal));
+    if (changeEl) changeEl.textContent = moneyFormat(Math.max(0, tendered - firstAmount));
     if (checkoutButton) checkoutButton.disabled = cart.size === 0 || paymentMethods.length === 0;
     if (openPaymentButton) openPaymentButton.disabled = cart.size === 0 || paymentMethods.length === 0;
   };
@@ -2204,19 +2216,25 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   });
   document.querySelector<HTMLButtonElement>("#pos-payment-close")?.addEventListener("click", closePayment);
   paymentModal?.addEventListener("click", event => { if (event.target === paymentModal) closePayment(); });
-  tenderedInput?.addEventListener("input", () => {
-    const changeEl = document.getElementById("pos-change");
-    if (changeEl) changeEl.textContent = moneyFormat(Math.max(0, Number(tenderedInput?.value ?? 0) - quoteTotal));
-    if (checkoutButton) checkoutButton.disabled = cart.size === 0 || paymentMethods.length === 0;
-  });
+  tenderedInput?.addEventListener("input", () => renderTotals());
+  secondPaymentSelect?.addEventListener("change", () => { if (secondAmountInput) secondAmountInput.value = "1"; renderTotals(); });
+  secondAmountInput?.addEventListener("input", () => renderTotals());
   let checkoutInProgress = false;
   const completeCheckout = async () => {
     const method = selectedMethod();
+    const secondMethod = paymentMethods.find(item => item.id === secondPaymentSelect?.value);
+    const secondAmount = secondMethod ? Number(secondAmountInput?.value ?? 0) : 0;
+    const firstAmount = quoteTotal - secondAmount;
     if (checkoutInProgress || !method || cart.size === 0) return;
-    const tendered = method.type === "cash" ? Number(tenderedInput?.value ?? 0) : quoteTotal;
-    if (!Number.isSafeInteger(tendered) || tendered < quoteTotal) {
+    if (secondMethod && (secondMethod.id === method.id || !Number.isSafeInteger(secondAmount) || secondAmount <= 0 || secondAmount >= quoteTotal)) {
       const targetMessage = paymentMessage ?? message;
-      if (targetMessage) { targetMessage.className = "message error"; targetMessage.textContent = "Jumlah pembayaran belum mencukupi total transaksi."; }
+      if (targetMessage) { targetMessage.className = "message error"; targetMessage.textContent = "Pilih metode kedua yang berbeda dan nominalnya harus lebih kecil dari total transaksi."; }
+      secondAmountInput?.focus(); return;
+    }
+    const firstTendered = method.type === "cash" ? Number(tenderedInput?.value ?? 0) : firstAmount;
+    if (!Number.isSafeInteger(firstTendered) || firstTendered < firstAmount) {
+      const targetMessage = paymentMessage ?? message;
+      if (targetMessage) { targetMessage.className = "message error"; targetMessage.textContent = "Uang diterima metode pertama belum mencukupi nominal pembayaran."; }
       tenderedInput?.focus(); tenderedInput?.select(); return;
     }
     checkoutInProgress = true;
@@ -2241,7 +2259,8 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     try {
       const result = await window.bizni.checkoutPos({
         lines: [...cart.values()].map(line => ({variantId:line.item.variantId,quantityMilli:line.quantityMilli})),
-        paymentMethodId: method.id, tendered, cashSessionId: cashSession.id, note,
+        paymentMethodId: method.id, tendered: firstTendered, cashSessionId: cashSession.id, note,
+        ...(secondMethod ? {payments:[{paymentMethodId:method.id,amount:firstAmount,tendered:firstTendered},{paymentMethodId:secondMethod.id,amount:secondAmount,tendered:secondAmount}]} : {}),
         customerId: customer?.id ?? null,
         redeemPoints: Number(redeemPointsInput?.value ?? 0),
       });
@@ -2255,7 +2274,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
           ${receiptLines.map(line => `<div class="receipt-line"><span>${escapeHtml(line.name)}<br />${quantityFormat(line.quantity)} × ${moneyFormat(line.price)}</span><strong>${moneyFormat(line.lineTotal)}</strong></div>`).join("")}
           ${result.pointsRedeemed > 0 ? `<div class="receipt-line"><span>Penukaran ${result.pointsRedeemed} poin</span><strong>−${moneyFormat(result.loyaltyDiscount)}</strong></div>` : ""}
           <hr /><div class="receipt-line"><strong>Total</strong><strong>${moneyFormat(result.grandTotal)}</strong></div>
-          <div class="receipt-line"><span>${escapeHtml(method.name)}</span><span>${moneyFormat(result.paidAmount)}</span></div>
+          ${(secondMethod ? [{name:method.name,amount:firstAmount},{name:secondMethod.name,amount:secondAmount}] : [{name:method.name,amount:result.paidAmount}]).map(payment => `<div class="receipt-line"><span>${escapeHtml(payment.name)}</span><span>${moneyFormat(payment.amount)}</span></div>`).join("")}
           <div class="receipt-line"><span>Kembalian</span><strong>${moneyFormat(result.changeAmount)}</strong></div>
           ${note ? `<p>Catatan: ${escapeHtml(note)}</p>` : ""}
           <hr /><p class="receipt-thanks">Terima kasih telah berbelanja.</p>
@@ -2322,6 +2341,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     const [items, methods, tax, customers] = await Promise.all([window.bizni.getPosCatalog({}), window.bizni.getPosPaymentMethods(), window.bizni.getPosTaxConfig(), window.bizni.listPosCustomers({})]);
     catalog = items; paymentMethods = methods; taxConfig = tax; posCustomers = customers;
     if (paymentSelect) paymentSelect.innerHTML = methods.map(method => `<option value="${method.id}">${escapeHtml(method.name)}</option>`).join("");
+    if (secondPaymentSelect) secondPaymentSelect.innerHTML = `<option value="">Tidak digunakan</option>` + methods.map(method => `<option value="${method.id}">${escapeHtml(method.name)}</option>`).join("");
     if (customerSelect) customerSelect.innerHTML = `<option value="">Pelanggan umum</option>` + customers.map(customer => `<option value="${customer.id}">${escapeHtml(customer.name)}${customer.isMember ? " · Member" : ""}${customer.whatsapp ? " · " + escapeHtml(customer.whatsapp) : ""}</option>`).join("");
     if (!methods.length && message) message.textContent = "Belum ada metode pembayaran aktif.";
     renderCatalog(); renderCart(); renderTotals();
