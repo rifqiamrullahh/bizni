@@ -1517,8 +1517,8 @@ async function renderInventory(session: Extract<BizniSession, { authenticated: t
 }
 async function renderCustomers(session: Extract<BizniSession, { authenticated: true }>, search = ""): Promise<void> {
   if (!appRoot) return;
-  let customers: CustomerRow[] = [];
-  try { customers = await window.bizni.listCustomers({ search }); }
+  let customers: CustomerRow[] = []; let memberships: MembershipRow[] = [];
+  try { [customers, memberships] = await Promise.all([window.bizni.listCustomers({ search }), window.bizni.listMemberships()]); }
   catch (error) {
     appRoot.innerHTML = '<div class="page-heading"><h1>Pelanggan</h1><button id="customers-back" class="secondary" type="button">Dashboard</button></div><p class="message error">' + escapeHtml(error instanceof Error ? error.message : "Gagal memuat pelanggan.") + '</p>';
     document.querySelector<HTMLButtonElement>("#customers-back")?.addEventListener("click", () => void renderHome(session));
@@ -1550,6 +1550,7 @@ async function renderCustomers(session: Extract<BizniSession, { authenticated: t
       '<label>Email<input name="email" type="email" maxlength="254" value="' + escapeHtml(customer?.email ?? '') + '" /></label>' +
       '<label>Nomor member<input name="memberNumber" maxlength="40" value="' + escapeHtml(customer?.memberNumber ?? '') + '" /></label>' +
       '<label class="checkbox-label"><input name="isMember" type="checkbox" ' + (customer?.isMember ? 'checked' : '') + ' /> Terdaftar sebagai member</label>' +
+      '<label>Tingkat member<select name="membershipId"><option value="">Tanpa tingkat</option>' + memberships.map(m => '<option value="' + escapeHtml(m.id) + '" ' + (customer?.membershipId === m.id ? 'selected' : '') + '>' + escapeHtml(m.name) + '</option>').join("") + '</select></label>' +
       '<label>Batas kredit (Rp)<input name="creditLimit" type="number" min="0" step="1" value="' + (customer?.creditLimit ?? '') + '" /></label>' +
       '<label class="full-width">Alamat<textarea name="address" rows="2" maxlength="1000">' + escapeHtml(customer?.address ?? '') + '</textarea></label>' +
       '<label class="full-width">Catatan<textarea name="note" rows="2" maxlength="1000">' + escapeHtml(customer?.note ?? '') + '</textarea></label>' +
@@ -1569,7 +1570,7 @@ async function renderCustomers(session: Extract<BizniSession, { authenticated: t
           whatsapp: String(data.get("whatsapp") ?? "").trim() || null,
           email: String(data.get("email") ?? "").trim() || null,
           memberNumber: String(data.get("memberNumber") ?? "").trim() || null,
-          isMember: data.get("isMember") === "on", creditLimit,
+          isMember: data.get("isMember") === "on", membershipId: String(data.get("membershipId") ?? "").trim() || null, creditLimit,
           address: String(data.get("address") ?? "").trim() || null,
           note: String(data.get("note") ?? "").trim() || null,
         }});
