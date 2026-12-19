@@ -13,7 +13,7 @@ export interface LocalLoyaltyRules {
 export interface LocalLoyaltyTransaction {
   id: string; type: "earn" | "redeem" | "expire" | "adjust" | "reverse";
   points: number; balanceAfter: number; saleId: string | null;
-  saleReturnId: string | null; note: string | null; createdByName: string | null; createdAt: string;
+  note: string | null; createdByName: string | null; createdAt: string;
 }
 export async function listLocalMemberships(db: SqliteMigrationAdapter, input: {userId:string;tenantId:string}): Promise<LocalMembership[]> {
   await assertLocalAuthorization(db,{userId:input.userId,tenantId:input.tenantId,permission:"customers.view"});
@@ -63,9 +63,9 @@ export async function listLocalCustomerLoyaltyHistory(db:SqliteMigrationAdapter,
   await assertLocalAuthorization(db,{userId:input.userId,tenantId:input.tenantId,permission:"customers.view"});
   const customer=await db.query<{id:string}>("SELECT id FROM customers WHERE tenant_id=? AND id=? AND deleted_at IS NULL;",[input.tenantId,input.customerId]);
   if(!customer[0])throw new Error("Pelanggan tidak ditemukan.");
-  const rows=await db.query<{id:string;type:LocalLoyaltyTransaction["type"];points:number;balance_after:number;sale_id:string|null;sale_return_id:string|null;note:string|null;created_by_name:string|null;created_at:string}>(
-    `SELECT lt.id,lt.type,lt.points,lt.balance_after,lt.sale_id,lt.sale_return_id,lt.note,p.full_name created_by_name,lt.created_at
+  const rows=await db.query<{id:string;type:LocalLoyaltyTransaction["type"];points:number;balance_after:number;sale_id:string|null;note:string|null;created_by_name:string|null;created_at:string}>(
+    `SELECT lt.id,lt.type,lt.points,lt.balance_after,lt.sale_id,lt.note,p.full_name created_by_name,lt.created_at
      FROM loyalty_transactions lt LEFT JOIN profiles p ON p.id=lt.created_by
      WHERE lt.tenant_id=? AND lt.customer_id=? ORDER BY lt.created_at DESC,lt.id DESC LIMIT 200;`,[input.tenantId,input.customerId]);
-  return rows.map(r=>({id:r.id,type:r.type,points:Number(r.points),balanceAfter:Number(r.balance_after),saleId:r.sale_id,saleReturnId:r.sale_return_id,note:r.note,createdByName:r.created_by_name,createdAt:r.created_at}));
+  return rows.map(r=>({id:r.id,type:r.type,points:Number(r.points),balanceAfter:Number(r.balance_after),saleId:r.sale_id,note:r.note,createdByName:r.created_by_name,createdAt:r.created_at}));
 }

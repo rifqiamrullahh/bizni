@@ -4,6 +4,7 @@ import type { LocalCashSessionSummary, CashSessionResult } from "./cash";
 import type { LocalInventoryRow, LocalInventoryMovement } from "./inventory";
 import type { LocalSupplierRow, LocalPurchaseRow, LocalPurchaseDetail } from "./purchasing";
 import type { LocalCustomerInput, LocalCustomerRow, LocalPosCustomer } from "./customers";
+import type { LocalMembership, LocalLoyaltyRules, LocalLoyaltyTransaction } from "./loyalty";
 import type { LocalSaleHistoryRow, LocalSaleDetail, LocalSaleReturnRequest, LocalSaleReturnResult } from "./sales";
 import type { ProductImportMapping, ProductImportPreview, ProductImportRecord } from "./product-import";
 import type { LocalStocktake, LocalStocktakeSummary } from "./stocktake";
@@ -51,6 +52,11 @@ export interface DesktopCommandMap {
   "sales:return": { input:Omit<LocalSaleReturnRequest,"tenantId"|"userId">; output:LocalSaleReturnResult };
   "customers:list": { input: { search?: string }; output: LocalCustomerRow[] };
   "customers:save": { input: { customer: LocalCustomerInput }; output: { id: string; created: boolean } };
+  "loyalty:memberships-list": { input: undefined; output: LocalMembership[] };
+  "loyalty:membership-save": { input: { membership: { id?: string | null; name: string; minTotalSpent: number; discountBp: number; pointMultiplierBp: number; sortOrder?: number } }; output: { id: string; created: boolean } };
+  "loyalty:rules-get": { input: undefined; output: LocalLoyaltyRules };
+  "loyalty:rules-save": { input: { rules: LocalLoyaltyRules }; output: LocalLoyaltyRules };
+  "loyalty:customer-history": { input: { customerId: string }; output: LocalLoyaltyTransaction[] };
   "products:list": { input: { search?: string; status?: "active" | "inactive" | "all" }; output: LocalProductListRow[] };
   "products:get": { input: { productId: string }; output: LocalProductListRow | null };
   "products:get-options": { input: undefined; output: LocalProductOptions };
@@ -144,7 +150,7 @@ export function registerDesktopIpc(
            channel === "setup:get-status" || channel === "dashboard:get-summary" ||
            channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" || channel === "cash:list-history" || channel === "cash:list-movements" ||
            channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "team:roles-list" || channel === "team:staff-list" || channel === "team:branches-list" || channel === "suppliers:list" ||
-           channel === "purchases:list" || channel === "pos:get-payment-methods" ||
+           channel === "purchases:list" || channel === "loyalty:memberships-list" || channel === "loyalty:rules-get" || channel === "pos:get-payment-methods" ||
            channel === "pos:get-tax-config" || channel === "pos:list-printers" || channel === "receivables:payment-methods" || channel === "auth:logout" ||
            channel === "auth:get-session") && input !== undefined) {
         throw new Error("Permintaan IPC ditolak: payload tidak diizinkan.");

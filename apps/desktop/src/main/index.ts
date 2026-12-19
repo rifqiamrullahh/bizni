@@ -31,6 +31,7 @@ import { listLocalTeamRoles, listLocalTeamStaff, listLocalTeamBranches, saveLoca
 import { getLocalReportData } from "../../../../packages/database/src/reports";
 import { listLocalReceivables, getLocalReceivableDetail, listLocalReceivablePaymentMethods } from "../../../../packages/database/src/receivables";
 import { collectLocalReceivable } from "../../../../packages/database/src/settlements";
+import { listLocalMemberships, saveLocalMembership, getLocalLoyaltyRules, saveLocalLoyaltyRules, listLocalCustomerLoyaltyHistory } from "../../../../packages/database/src/loyalty";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -590,6 +591,47 @@ function registerApplicationIpc(): void {
       const customer = inputObject(value.customer) as unknown as LocalCustomerInput;
       return saveLocalCustomer(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, customer });
     },
+    "loyalty:memberships-list": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk melihat tingkat member.");
+      return listLocalMemberships(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId });
+    },
+    "loyalty:membership-save": async (raw) => {
+      const session = localSession; if (!session) throw new Error("Silakan login untuk mengelola tingkat member.");
+      const value = inputObject(raw); const m = inputObject(value.membership);
+      const int = (v: unknown, label: string, max: number) => { if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0 || v > max) throw new Error(label + " tidak valid."); return v; };
+      return saveLocalMembership(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, membership: {
+        id: m.id == null ? null : requiredText(m.id, "ID tingkat member", 1, 64),
+        name: requiredText(m.name, "Nama tingkat member", 1, 80),
+        minTotalSpent: int(m.minTotalSpent, "Minimal belanja", 1000000000000),
+        discountBp: int(m.discountBp, "Diskon", 10000),
+        pointMultiplierBp: int(m.pointMultiplierBp, "Pengali poin", 100000),
+        sortOrder: m.sortOrder === undefined ? 0 : int(m.sortOrder, "Urutan", 100000),
+      }});
+    },
+    "loyalty:rules-get": async () => {
+      const session = localSession; if (!session) throw new Error("Silakan login untuk melihat aturan poin.");
+      return getLocalLoyaltyRules(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId });
+    },
+    "loyalty:rules-save": async (raw) => {
+      const session = localSession; if (!session) throw new Error("Silakan login untuk mengatur loyalitas.");
+      const value = inputObject(raw); const r = inputObject(value.rules);
+      const int = (v: unknown, label: string, min: number, max: number) => { if (typeof v !== "number" || !Number.isSafeInteger(v) || v < min || v > max) throw new Error(label + " tidak valid."); return v; };
+      if (typeof r.isActive !== "boolean") throw new Error("Status loyalitas tidak valid.");
+      return saveLocalLoyaltyRules(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, rules: {
+        isActive: r.isActive, spendPerPoint: int(r.spendPerPoint, "Belanja per poin", 1, 1000000000),
+        pointValue: int(r.pointValue, "Nilai poin", 0, 1000000),
+        minRedeemPoints: int(r.minRedeemPoints, "Minimal penukaran", 0, 1000000000),
+        maxRedeemBp: int(r.maxRedeemBp, "Batas penukaran", 0, 10000),
+        expiryDays: r.expiryDays === null ? null : int(r.expiryDays, "Masa berlaku poin", 1, 36500),
+      }});
+    },
+    "loyalty:customer-history": async (raw) => {
+      const session = localSession; if (!session) throw new Error("Silakan login untuk melihat riwayat poin.");
+      const value = inputObject(raw);
+      return listLocalCustomerLoyaltyHistory(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, customerId: requiredText(value.customerId, "ID pelanggan", 1, 64) });
+    },
+
     "products:list": async (raw) => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk membuka produk.");
