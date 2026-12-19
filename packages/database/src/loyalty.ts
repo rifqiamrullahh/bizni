@@ -124,3 +124,75 @@ export async function redeemLocalCustomerPoints(
     return {id:input.id,duplicate:false,valueAmount,balanceAfter};
   });
 }
+
+
+export interface ExpireLocalLoyaltyPointsResult {
+  expiredLots: number;
+  expiredPoints: number;
+  skippedLots: number;
+}
+
+/**
+ * Expires only untouched earning lots. If any negative point transaction was
+ * recorded after an earn, its remaining balance cannot be attributed safely
+ * without per-lot redemption allocations, so that lot is conservatively kept.
+ */
+export async function expireLocalLoyaltyPoints(
+  db: SqliteMigrationAdapter,
+  input: { tenantId: string; now: string; limit?: number },
+): Promise<ExpireLocalLoyaltyPointsResult> {
+  if (!input.tenantId.trim()) throw new Error("Tenant loyalitas tidak valid.");
+  if (!Number.isFinite(Date.parse(input.now))) throw new Error("Waktu kedaluwarsa poin tidak valid.");
+  const limit = input.limit ?? 1000;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 5000) {
+    throw new Error("Batas pemrosesan kedaluwarsa poin tidak valid.");
+  }
+  return db.transaction(async () => {
+    const due = await db.query<{
+      id: string; customer_id: string; points: number; sale_id: string | null;
+    }>(
+      `SELECT e.id,e.customer_id,e.points,e.sale_id
+       FROM loyalty_transactions e
+       WHERE e.tenant_id=? AND e.type='earn' AND e.expires_at IS NOT NULL AND e.expires_at<=?
+         AND NOT EXISTS (
+           SELECT 1 FROM loyalty_transactions later
+           WHERE later.tenant_id=e.tenant_id AND later.customer_id=e.customer_id
+             AND later.points<0 AND later.created_at>=e.created_at
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM loyalty_transactions already
+           WHERE already.tenant_id=e.tenant_id AND already.id=('loyalty-expire-' || e.id)
+         )
+       ORDER BY e.expires_at ASC,e.created_at ASC,e.id ASC LIMIT ?;`,
+      [input.tenantId,input.now,limit],
+    );
+    let expiredPoints = 0;
+    let expiredLots = 0;
+    let skippedLots = 0;
+    for (const earn of due) {
+      const points = Number(earn.points);
+      const customers = await db.query<{ points_balance: number }>(
+        "SELECT points_balance FROM customers WHERE tenant_id=? AND id=? AND deleted_at IS NULL;",
+        [input.tenantId,earn.customer_id],
+      );
+      const balance = Number(customers[0]?.points_balance ?? 0);
+      if (!customers[0] || !Number.isSafeInteger(points) || points <= 0 || balance < points) {
+        skippedLots += 1;
+        continue;
+      }
+      const balanceAfter = balance - points;
+      await db.query(
+        `INSERT INTO loyalty_transactions(
+          id,tenant_id,customer_id,type,points,balance_after,sale_id,expires_at,note,created_by,created_at
+        ) VALUES(?,?,?,'expire',?,?,?,NULL,?,NULL,?) RETURNING id;`,
+        [
+          "loyalty-expire-" + earn.id,input.tenantId,earn.customer_id,-points,
+          balanceAfter,earn.sale_id,"Kedaluwarsa dari transaksi poin " + earn.id,input.now,
+        ],
+      );
+      expiredLots += 1;
+      expiredPoints += points;
+    }
+    return { expiredLots, expiredPoints, skippedLots };
+  });
+}

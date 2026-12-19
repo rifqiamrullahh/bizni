@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applyMigrations } from "./migrations";
 import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
-import { listLocalMemberships, saveLocalMembership, getLocalLoyaltyRules, saveLocalLoyaltyRules, listLocalCustomerLoyaltyHistory, redeemLocalCustomerPoints } from "./loyalty";
+import { listLocalMemberships, saveLocalMembership, getLocalLoyaltyRules, saveLocalLoyaltyRules, listLocalCustomerLoyaltyHistory, redeemLocalCustomerPoints, expireLocalLoyaltyPoints } from "./loyalty";
 import { saveLocalCustomer } from "./customers";
 
 describe("offline membership and loyalty services", () => {
@@ -59,6 +59,43 @@ describe("offline membership and loyalty services", () => {
     await expect(redeemLocalCustomerPoints(database!,{...input,id:"reward-002",points:40})).rejects.toThrow(/tidak mencukupi/);
     await expect(redeemLocalCustomerPoints(database!,{...input,id:"reward-003",points:5})).rejects.toThrow(/minimal penukaran/);
   });
+  it("expires untouched expired earning lots once and preserves the append-only balance", async () => {
+    const {ts} = await setup();
+    const customer = await saveLocalCustomer(database!,{userId:"user-1",tenantId:"tenant-1",customer:{name:"Rina",isMember:true}});
+    await database!.query(
+      `INSERT INTO loyalty_transactions(id,tenant_id,customer_id,type,points,balance_after,expires_at,created_by,created_at)
+       VALUES('earn-expired','tenant-1',?,'earn',25,25,'2026-12-18T00:00:00.000Z','user-1',?);`,
+      [customer.id,"2026-11-01T08:00:00.000Z"],
+    );
+    await expect(expireLocalLoyaltyPoints(database!,{tenantId:"tenant-1",now:ts}))
+      .resolves.toEqual({expiredLots:1,expiredPoints:25,skippedLots:0});
+    await expect(database!.query("SELECT points_balance FROM customers WHERE id=?;",[customer.id]))
+      .resolves.toEqual([{points_balance:0}]);
+    await expect(database!.query("SELECT type,points,balance_after FROM loyalty_transactions WHERE id='loyalty-expire-earn-expired';"))
+      .resolves.toEqual([{type:"expire",points:-25,balance_after:0}]);
+    await expect(expireLocalLoyaltyPoints(database!,{tenantId:"tenant-1",now:ts}))
+      .resolves.toEqual({expiredLots:0,expiredPoints:0,skippedLots:0});
+  });
+
+  it("does not expire an earning lot after a later redemption because its remaining points are ambiguous", async () => {
+    const {ts} = await setup();
+    const customer = await saveLocalCustomer(database!,{userId:"user-1",tenantId:"tenant-1",customer:{name:"Dina",isMember:true}});
+    await database!.query(
+      `INSERT INTO loyalty_transactions(id,tenant_id,customer_id,type,points,balance_after,expires_at,created_by,created_at)
+       VALUES('earn-part-used','tenant-1',?,'earn',50,50,'2026-12-18T00:00:00.000Z','user-1','2026-11-01T08:00:00.000Z');`,
+      [customer.id],
+    );
+    await database!.query(
+      `INSERT INTO loyalty_transactions(id,tenant_id,customer_id,type,points,balance_after,created_by,created_at)
+       VALUES('redeem-part-used','tenant-1',?,'redeem',-5,45,'user-1','2026-12-01T08:00:00.000Z');`,
+      [customer.id],
+    );
+    await expect(expireLocalLoyaltyPoints(database!,{tenantId:"tenant-1",now:ts}))
+      .resolves.toEqual({expiredLots:0,expiredPoints:0,skippedLots:0});
+    await expect(database!.query("SELECT points_balance FROM customers WHERE id=?;",[customer.id]))
+      .resolves.toEqual([{points_balance:45}]);
+  });
+
   it("requires loyalty.manage for membership and rules writes", async () => {
     await setup();
     await database!.query("UPDATE roles SET is_owner=0 WHERE id='role-1';");

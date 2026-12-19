@@ -31,7 +31,7 @@ import { listLocalTeamRoles, listLocalTeamStaff, listLocalTeamBranches, saveLoca
 import { getLocalReportData } from "../../../../packages/database/src/reports";
 import { listLocalReceivables, getLocalReceivableDetail, listLocalReceivablePaymentMethods } from "../../../../packages/database/src/receivables";
 import { collectLocalReceivable } from "../../../../packages/database/src/settlements";
-import { listLocalMemberships, saveLocalMembership, getLocalLoyaltyRules, saveLocalLoyaltyRules, listLocalCustomerLoyaltyHistory, redeemLocalCustomerPoints } from "../../../../packages/database/src/loyalty";
+import { listLocalMemberships, saveLocalMembership, getLocalLoyaltyRules, saveLocalLoyaltyRules, listLocalCustomerLoyaltyHistory, redeemLocalCustomerPoints, expireLocalLoyaltyPoints } from "../../../../packages/database/src/loyalty";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -1403,6 +1403,11 @@ function registerApplicationIpc(): void {
         tenantId: membership.tenant_id, branchId: membership.branch_id,
         businessName: membership.business_name, branchName: membership.branch_name,
       };
+      try {
+        await expireLocalLoyaltyPoints(db, { tenantId: membership.tenant_id, now: new Date().toISOString() });
+      } catch (error) {
+        console.error("Bizni loyalty expiry processing failed:", error);
+      }
       return { success: true as const, user: localSession.user, businessName: localSession.businessName, branchName: localSession.branchName };
     },
     "auth:logout": () => { localSession = null; return { success: true as const }; },
