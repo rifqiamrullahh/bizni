@@ -25,7 +25,7 @@ import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } fro
 import { createLocalStocktake, getLocalStocktake, saveLocalStocktakeCounts, finalizeLocalStocktake, listLocalStocktakes, cancelLocalStocktake } from "../../../../packages/database/src/stocktake";
 import { listLocalWarehouses, listLocalWarehouseInventory, createLocalWarehouse, listLocalStockTransfers, createLocalStockTransfer, getLocalStockTransfer, dispatchLocalStockTransfer, receiveLocalStockTransfer, cancelLocalStockTransfer } from "../../../../packages/database/src/stock-transfer";
 import { listLocalSuppliers, saveLocalSupplier, archiveLocalSupplier, listLocalPurchases, getLocalPurchase, createLocalPurchaseOrder, receiveLocalPurchase, payLocalSupplier, returnLocalPurchase } from "../../../../packages/database/src/purchasing";
-import { listLocalCustomers, listLocalPosCustomers, saveLocalCustomer, type LocalCustomerInput } from "../../../../packages/database/src/customers";
+import { listLocalCustomers, listLocalPosCustomers, saveLocalCustomer, listLocalCustomerSaleHistory, type LocalCustomerInput } from "../../../../packages/database/src/customers";
 import { listLocalSales, getLocalSaleDetail, processLocalSaleReturn } from "../../../../packages/database/src/sales";
 import { listLocalTeamRoles, listLocalTeamStaff, listLocalTeamBranches, saveLocalTeamRole, saveLocalTeamStaff } from "../../../../packages/database/src/team";
 import { getLocalReportData } from "../../../../packages/database/src/reports";
@@ -590,6 +590,11 @@ function registerApplicationIpc(): void {
       const value = inputObject(raw);
       const customer = inputObject(value.customer) as unknown as LocalCustomerInput;
       return saveLocalCustomer(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, customer });
+    },
+    "customers:sales-history": async (raw) => {
+      const session = localSession; if (!session) throw new Error("Silakan login untuk melihat riwayat pelanggan.");
+      const value = inputObject(raw);
+      return listLocalCustomerSaleHistory(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, customerId: requiredText(value.customerId, "ID pelanggan", 1, 64) });
     },
     "loyalty:memberships-list": async () => {
       const session = localSession;

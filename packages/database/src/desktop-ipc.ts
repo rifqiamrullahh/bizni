@@ -3,7 +3,7 @@ import type { LocalPosCatalogRow, LocalPosPaymentMethod, LocalPosCheckoutResult 
 import type { LocalCashSessionSummary, CashSessionResult } from "./cash";
 import type { LocalInventoryRow, LocalInventoryMovement } from "./inventory";
 import type { LocalSupplierRow, LocalPurchaseRow, LocalPurchaseDetail } from "./purchasing";
-import type { LocalCustomerInput, LocalCustomerRow, LocalPosCustomer } from "./customers";
+import type { LocalCustomerInput, LocalCustomerRow, LocalPosCustomer, LocalCustomerSaleHistoryRow } from "./customers";
 import type { LocalMembership, LocalLoyaltyRules, LocalLoyaltyTransaction } from "./loyalty";
 import type { LocalSaleHistoryRow, LocalSaleDetail, LocalSaleReturnRequest, LocalSaleReturnResult } from "./sales";
 import type { ProductImportMapping, ProductImportPreview, ProductImportRecord } from "./product-import";
@@ -52,6 +52,7 @@ export interface DesktopCommandMap {
   "sales:return": { input:Omit<LocalSaleReturnRequest,"tenantId"|"userId">; output:LocalSaleReturnResult };
   "customers:list": { input: { search?: string }; output: LocalCustomerRow[] };
   "customers:save": { input: { customer: LocalCustomerInput }; output: { id: string; created: boolean } };
+  "customers:sales-history": { input: { customerId: string }; output: LocalCustomerSaleHistoryRow[] };
   "loyalty:memberships-list": { input: undefined; output: LocalMembership[] };
   "loyalty:membership-save": { input: { membership: { id?: string | null; name: string; minTotalSpent: number; discountBp: number; pointMultiplierBp: number; sortOrder?: number } }; output: { id: string; created: boolean } };
   "loyalty:rules-get": { input: undefined; output: LocalLoyaltyRules };

@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld("bizni", {
   printReceipt: (input: DesktopCommandMap["pos:print-receipt"]["input"]) => invoke("pos:print-receipt", input),
   listCustomers: (input: DesktopCommandMap["customers:list"]["input"]) => invoke("customers:list", input),
   saveCustomer: (input: DesktopCommandMap["customers:save"]["input"]) => invoke("customers:save", input),
+  getCustomerSalesHistory: (input: DesktopCommandMap["customers:sales-history"]["input"]) => invoke("customers:sales-history", input),
   listMemberships: () => invoke("loyalty:memberships-list"),
   saveMembership: (input: DesktopCommandMap["loyalty:membership-save"]["input"]) => invoke("loyalty:membership-save", input),
   getLoyaltyRules: () => invoke("loyalty:rules-get"),
