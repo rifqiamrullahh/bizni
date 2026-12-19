@@ -145,7 +145,7 @@ declare global {
       getPosTaxConfig(): Promise<PosTaxConfig>;
       listPrinters(): Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
       printReceipt(input: { paperWidth: 58 | 80; printerName?: string | null }): Promise<{ success: true }>;
-      checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; cashSessionId: string; tendered?: number; payments?: Array<{paymentMethodId:string;amount:number;tendered:number}>; note?: string | null; customerId?: string | null; redeemPoints?:number }): Promise<PosCheckoutResult>;
+      checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; cashSessionId: string; tendered?: number; payments?: Array<{paymentMethodId:string;amount:number;tendered:number}>; note?: string | null; customerId?: string | null; redeemPoints?:number; clientTxId?:string }): Promise<PosCheckoutResult>;
       listCustomers(input: { search?: string }): Promise<CustomerRow[]>;
       saveCustomer(input: { customer: { id?: string|null; name:string; whatsapp?:string|null; email?:string|null; address?:string|null; memberNumber?:string|null; membershipId?:string|null; isMember?:boolean; creditLimit?:number|null; note?:string|null } }): Promise<{id:string;created:boolean}>;
       getCustomerSalesHistory(input:{customerId:string}):Promise<CustomerSaleHistoryRow[]>;
@@ -2286,6 +2286,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   secondPaymentSelect?.addEventListener("change", () => { if (secondAmountInput) secondAmountInput.value = "1"; renderTotals(); });
   secondAmountInput?.addEventListener("input", () => renderTotals());
   let checkoutInProgress = false;
+  let pendingCheckoutClientTxId: string | null = null;
   const completeCheckout = async () => {
     const method = selectedMethod();
     const secondMethod = paymentMethods.find(item => item.id === secondPaymentSelect?.value);
@@ -2304,6 +2305,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       tenderedInput?.focus(); tenderedInput?.select(); return;
     }
     checkoutInProgress = true;
+    pendingCheckoutClientTxId ??= crypto.randomUUID();
     if (checkoutButton) { checkoutButton.disabled = true; checkoutButton.textContent = "Menyimpan transaksi…"; }
     if (message) { message.className = "message"; message.textContent = ""; }
     if (paymentMessage) { paymentMessage.className = "message"; paymentMessage.textContent = ""; }
@@ -2329,7 +2331,9 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         ...(secondMethod ? {payments:[{paymentMethodId:method.id,amount:firstAmount,tendered:firstTendered},{paymentMethodId:secondMethod.id,amount:secondAmount,tendered:secondAmount}]} : {}),
         customerId: customer?.id ?? null,
         redeemPoints: Number(redeemPointsInput?.value ?? 0),
+        clientTxId: pendingCheckoutClientTxId,
       });
+      pendingCheckoutClientTxId = null;
       const receiptTime = new Date().toLocaleString("id-ID");
       document.documentElement.style.setProperty("--receipt-width", readPrintSettings().paperWidth + "mm");
       appRoot.innerHTML = `
