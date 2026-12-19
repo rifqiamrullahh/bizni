@@ -122,6 +122,46 @@ export async function saveLocalCustomer(
 }
 
 
+export interface LocalCustomerSaleHistoryRow {
+  id: string; invoiceNumber: string; branchName: string; createdAt: string;
+  status: "completed" | "voided" | "partially_returned" | "returned";
+  paymentStatus: "paid" | "partial" | "unpaid";
+  grandTotal: number; paidAmount: number; dueAmount: number;
+}
+
+/** Customer transaction statement for the active branch only. */
+export async function listLocalCustomerSaleHistory(
+  database: SqliteMigrationAdapter,
+  input: { userId: string; tenantId: string; branchId: string; customerId: string },
+): Promise<LocalCustomerSaleHistoryRow[]> {
+  await assertLocalAuthorization(database, {
+    userId: input.userId, tenantId: input.tenantId, permission: "sales.view", branchId: input.branchId,
+  });
+  const customer = await database.query<{ id: string }>(
+    "SELECT id FROM customers WHERE tenant_id=? AND id=? AND deleted_at IS NULL LIMIT 1;",
+    [input.tenantId, input.customerId],
+  );
+  if (!customer[0]) throw new Error("Pelanggan tidak ditemukan.");
+  const rows = await database.query<{
+    id: string; invoice_number: string; branch_name: string; created_at: string;
+    status: LocalCustomerSaleHistoryRow["status"]; payment_status: LocalCustomerSaleHistoryRow["paymentStatus"];
+    grand_total: number; paid_amount: number; due_amount: number;
+  }>(
+    `SELECT s.id,s.invoice_number,b.name AS branch_name,s.created_at,s.status,s.payment_status,
+       s.grand_total,s.paid_amount,s.due_amount
+     FROM sales s JOIN branches b ON b.tenant_id=s.tenant_id AND b.id=s.branch_id
+     WHERE s.tenant_id=? AND s.branch_id=? AND s.customer_id=?
+     ORDER BY s.created_at DESC,s.id DESC LIMIT 100;`,
+    [input.tenantId, input.branchId, input.customerId],
+  );
+  return rows.map(row => ({
+    id: row.id, invoiceNumber: row.invoice_number, branchName: row.branch_name, createdAt: row.created_at,
+    status: row.status, paymentStatus: row.payment_status, grandTotal: Number(row.grand_total),
+    paidAmount: Number(row.paid_amount), dueAmount: Number(row.due_amount),
+  }));
+}
+
+
 export interface LocalPosCustomer {
   id: string;
   name: string;
