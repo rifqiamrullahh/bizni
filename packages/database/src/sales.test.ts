@@ -213,6 +213,31 @@ describe("atomic local sale workflow", () => {
     )).toEqual([{points_balance:2}]);
   });
 
+  it("automatically advances member tier and applies its point multiplier", async () => {
+    const { ts } = await setup();
+    await database!.query(
+      "UPDATE customers SET is_member=1 WHERE id='customer-1';",
+    );
+    await database!.query(
+      `INSERT INTO memberships(id,tenant_id,name,min_total_spent,discount_bp,point_multiplier_bp,sort_order,created_at,updated_at)
+       VALUES('tier-silver','tenant-1','Silver',0,0,10000,1,?,?),
+             ('tier-gold','tenant-1','Gold',10000,500,20000,2,?,?);`,
+      [ts,ts,ts,ts],
+    );
+    await database!.query(
+      `INSERT INTO loyalty_rules(id,tenant_id,is_active,spend_per_point,point_value,min_redeem_points,max_redeem_bp,created_at,updated_at)
+       VALUES('rule-tier','tenant-1',1,10000,100,0,5000,?,?);`,
+      [ts,ts],
+    );
+    await commitLocalSale(database!, sale(ts, {
+      saleId:"sale-tier-upgrade", clientTxId:"tx-tier-upgrade", customerId:"customer-1",
+    }));
+    expect(await database!.query("SELECT membership_id,total_spent,points_balance FROM customers WHERE id='customer-1';"))
+      .toEqual([{membership_id:"tier-gold",total_spent:20000,points_balance:4}]);
+    expect(await database!.query("SELECT points FROM loyalty_transactions WHERE sale_id='sale-tier-upgrade' AND type='earn';"))
+      .toEqual([{points:4}]);
+  });
+
   it("creates a receivable for an authorized credit balance", async () => {
     const { ts } = await setup();
     const input = sale(ts, {
