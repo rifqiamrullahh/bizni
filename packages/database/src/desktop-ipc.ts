@@ -1,5 +1,6 @@
 import type { LocalProductInput, LocalProductListRow, LocalProductOptions } from "./products";
 import type { LocalPosCatalogRow, LocalPosPaymentMethod, LocalPosCheckoutResult } from "./pos";
+import type { LocalSuspendedCart, LocalSuspendedCartLine } from "./suspended-carts";
 import type { LocalCashSessionSummary, CashSessionResult } from "./cash";
 import type { LocalInventoryRow, LocalInventoryMovement } from "./inventory";
 import type { LocalSupplierRow, LocalPurchaseRow, LocalPurchaseDetail } from "./purchasing";
@@ -40,6 +41,9 @@ export interface DesktopCommandMap {
   "cash:close-session": { input: { cashSessionId: string; countedCash: number; note?: string | null }; output: CashSessionResult };
   "cash:record-movement": { input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }; output: CashSessionResult };
   "pos:get-catalog": { input: { search?: string }; output: LocalPosCatalogRow[] };
+  "pos:suspended-list": { input: undefined; output: LocalSuspendedCart[] };
+  "pos:suspended-save": { input: { label: string; lines: LocalSuspendedCartLine[]; customerId?: string | null; note?: string | null }; output: LocalSuspendedCart };
+  "pos:suspended-delete": { input: { cartId: string }; output: { deleted: true } };
   "pos:get-payment-methods": { input: undefined; output: LocalPosPaymentMethod[] };
   "pos:get-tax-config": { input: undefined; output: { enabled: boolean; rateBp: number; inclusive: boolean; loyalty: { isActive:boolean; pointValue:number; minRedeemPoints:number; maxRedeemBp:number } } };
   "pos:list-printers": { input: undefined; output: Array<{ name: string; displayName: string; isDefault: boolean }> };
