@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld("bizni", {
   getLoyaltyRules: () => invoke("loyalty:rules-get"),
   saveLoyaltyRules: (input: DesktopCommandMap["loyalty:rules-save"]["input"]) => invoke("loyalty:rules-save", input),
   getCustomerLoyaltyHistory: (input: DesktopCommandMap["loyalty:customer-history"]["input"]) => invoke("loyalty:customer-history", input),
+  redeemCustomerPoints: (input: DesktopCommandMap["loyalty:customer-redeem"]["input"]) => invoke("loyalty:customer-redeem", input),
   listProducts: (input: DesktopCommandMap["products:list"]["input"]) => invoke("products:list", input),
   getProduct: (input: DesktopCommandMap["products:get"]["input"]) => invoke("products:get", input),
   getProductOptions: () => invoke("products:get-options"),

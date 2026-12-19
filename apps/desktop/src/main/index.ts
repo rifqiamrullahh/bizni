@@ -31,7 +31,7 @@ import { listLocalTeamRoles, listLocalTeamStaff, listLocalTeamBranches, saveLoca
 import { getLocalReportData } from "../../../../packages/database/src/reports";
 import { listLocalReceivables, getLocalReceivableDetail, listLocalReceivablePaymentMethods } from "../../../../packages/database/src/receivables";
 import { collectLocalReceivable } from "../../../../packages/database/src/settlements";
-import { listLocalMemberships, saveLocalMembership, getLocalLoyaltyRules, saveLocalLoyaltyRules, listLocalCustomerLoyaltyHistory } from "../../../../packages/database/src/loyalty";
+import { listLocalMemberships, saveLocalMembership, getLocalLoyaltyRules, saveLocalLoyaltyRules, listLocalCustomerLoyaltyHistory, redeemLocalCustomerPoints } from "../../../../packages/database/src/loyalty";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
 let database: NodeSqliteAdapter | undefined;
@@ -635,6 +635,13 @@ function registerApplicationIpc(): void {
       const session = localSession; if (!session) throw new Error("Silakan login untuk melihat riwayat poin.");
       const value = inputObject(raw);
       return listLocalCustomerLoyaltyHistory(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, customerId: requiredText(value.customerId, "ID pelanggan", 1, 64) });
+    },
+    "loyalty:customer-redeem": async (raw) => {
+      const session = localSession; if (!session) throw new Error("Silakan login untuk mencatat penukaran poin.");
+      const value = inputObject(raw);
+      const points = value.points;
+      if (typeof points !== "number" || !Number.isSafeInteger(points)) throw new Error("Jumlah poin tidak valid.");
+      return redeemLocalCustomerPoints(requireDatabase(), { id: requiredText(value.id, "ID penukaran", 8, 64), userId: session.user.id, tenantId: session.tenantId, customerId: requiredText(value.customerId, "ID pelanggan", 1, 64), points, note: requiredText(value.note, "Catatan reward", 5, 500), createdAt: new Date().toISOString() });
     },
 
     "products:list": async (raw) => {

@@ -58,6 +58,7 @@ export interface DesktopCommandMap {
   "loyalty:rules-get": { input: undefined; output: LocalLoyaltyRules };
   "loyalty:rules-save": { input: { rules: LocalLoyaltyRules }; output: LocalLoyaltyRules };
   "loyalty:customer-history": { input: { customerId: string }; output: LocalLoyaltyTransaction[] };
+  "loyalty:customer-redeem": { input: { id: string; customerId: string; points: number; note: string }; output: { id: string; duplicate: boolean; valueAmount: number; balanceAfter: number } };
   "products:list": { input: { search?: string; status?: "active" | "inactive" | "all" }; output: LocalProductListRow[] };
   "products:get": { input: { productId: string }; output: LocalProductListRow | null };
   "products:get-options": { input: undefined; output: LocalProductOptions };
