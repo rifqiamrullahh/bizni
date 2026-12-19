@@ -2039,7 +2039,6 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   let posCustomers: PosCustomer[] = [];
   let taxConfig: PosTaxConfig = {enabled:false,rateBp:0,inclusive:false,loyalty:{isActive:false,pointValue:0,minRedeemPoints:0,maxRedeemBp:0}};
   const cart = new Map<string, { item: PosCatalogRow; quantityMilli: number }>();
-  let activeSuspendedCartId: string | null = null;
   const itemsElement = document.getElementById("pos-items");
   const cartElement = document.getElementById("pos-cart");
   const paymentSelect = document.querySelector<HTMLSelectElement>("#pos-payment");
@@ -2198,7 +2197,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         customerId:customerSelect?.value || null,
         note:document.querySelector<HTMLInputElement>("#pos-note")?.value || null,
       });
-      cart.clear(); activeSuspendedCartId=null;
+      cart.clear();
       if(customerSelect) customerSelect.value="";
       if(redeemPointsInput) redeemPointsInput.value="0";
       const noteInput=document.querySelector<HTMLInputElement>("#pos-note"); if(noteInput) noteInput.value="";
@@ -2226,7 +2225,6 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         restored.set(line.variantId,{item,quantityMilli:line.quantityMilli});
       }
       cart.clear(); for(const [id,line] of restored)cart.set(id,line);
-      activeSuspendedCartId=selected.id;
       if(customerSelect)customerSelect.value=selected.customerId&&posCustomers.some(c=>c.id===selected.customerId)?selected.customerId:"";
       if(redeemPointsInput)redeemPointsInput.value="0";
       const noteInput=document.querySelector<HTMLInputElement>("#pos-note");if(noteInput)noteInput.value=selected.note??"";
