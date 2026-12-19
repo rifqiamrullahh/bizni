@@ -303,6 +303,29 @@ export async function commitLocalSale(
     if (variantMap.size !== variantIds.length) throw new Error("Satu atau lebih produk tidak aktif atau tidak ditemukan.");
 
 
+    if ((input.loyaltyPointsRedeemed ?? 0) > 0 && input.customerId) {
+      const points = input.loyaltyPointsRedeemed!;
+      const customer = await database.query<{points_balance:number}>(
+        "SELECT points_balance FROM customers WHERE tenant_id=? AND id=? AND deleted_at IS NULL;",
+        [input.tenantId,input.customerId],
+      );
+      const balanceAfter = Number(customer[0]?.points_balance ?? 0) - points;
+      if (!customer[0] || balanceAfter < 0) throw new Error("Saldo poin pelanggan tidak mencukupi.");
+      const transactionId = "loyalty-sale-" + input.saleId;
+      await database.query(
+        `INSERT INTO loyalty_transactions(id,tenant_id,customer_id,type,points,balance_after,sale_id,expires_at,note,created_by,created_at)
+         VALUES(?,?,?,'redeem',?,?,?,NULL,?,?,?) RETURNING id;`,
+        [transactionId,input.tenantId,input.customerId,-points,balanceAfter,input.saleId,
+          "Penukaran poin untuk transaksi " + invoiceNumber,input.cashierId,input.createdAt],
+      );
+      await database.query(
+        `INSERT INTO loyalty_redemptions(id,tenant_id,customer_id,sale_id,loyalty_transaction_id,points,value_amount,created_at)
+         VALUES(?,?,?,?,?,?,?,?) RETURNING id;`,
+        ["loyalty-redemption-" + input.saleId,input.tenantId,input.customerId,input.saleId,
+          transactionId,points,input.loyaltyDiscount!,input.createdAt],
+      );
+    }
+
     for (const item of input.items) {
       const variant = variantMap.get(item.variantId)!;
       if (variant.status !== "active" || variant.deleted_at || variant.is_available === 0) {
@@ -358,55 +381,6 @@ export async function commitLocalSale(
     );
     const invoiceNumber = `${branch[0].code}-${period.replaceAll("-", "")}-${String(sequence[0]?.last_value).padStart(6, "0")}`;
 
-    if ((input.loyaltyPointsRedeemed ?? 0) > 0 && input.customerId) {
-      const points = input.loyaltyPointsRedeemed!;
-      const updated = await database.query<{points_balance:number}>(
-        `UPDATE customers SET points_balance=points_balance-?,updated_at=?
-         WHERE tenant_id=? AND id=? AND deleted_at IS NULL AND points_balance>=?
-         RETURNING points_balance;`,
-        [points,input.createdAt,input.tenantId,input.customerId,points],
-      );
-      if (!updated[0]) throw new Error("Saldo poin pelanggan tidak mencukupi.");
-      const transactionId = "loyalty-sale-" + input.saleId;
-      await database.query(
-        `INSERT INTO loyalty_transactions(id,tenant_id,customer_id,type,points,balance_after,sale_id,expires_at,note,created_by,created_at)
-         VALUES(?,?,?,'redeem',?,?,?,NULL,?,?,?) RETURNING id;`,
-        [transactionId,input.tenantId,input.customerId,-points,Number(updated[0].points_balance),input.saleId,
-          "Penukaran poin untuk transaksi " + invoiceNumber,input.cashierId,input.createdAt],
-      );
-      await database.query(
-        `INSERT INTO loyalty_redemptions(id,tenant_id,customer_id,sale_id,loyalty_transaction_id,points,value_amount,created_at)
-         VALUES(?,?,?,?,?,?,?,?) RETURNING id;`,
-        ["loyalty-redemption-" + input.saleId,input.tenantId,input.customerId,input.saleId,
-          transactionId,points,input.loyaltyDiscount!,input.createdAt],
-      );
-    }
-
-    await database.query(
-      `INSERT INTO sales (
-        id, tenant_id, client_tx_id, invoice_number, branch_id, warehouse_id,
-        cashier_id, customer_id, cash_session_id, status, payment_status, price_tier,
-        subtotal, item_discount_total, transaction_discount, taxable_amount,
-        tax_rate_bp, tax_inclusive, tax_amount, shipping_fee, grand_total,
-        paid_amount, tendered_amount, change_amount, due_amount, due_date,
-        total_cost, note, source, device_id, client_created_at, needs_review,
-        review_reason, created_at
-      ) VALUES (
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-      ) RETURNING id;`,
-      [
-        input.saleId, input.tenantId, input.clientTxId, invoiceNumber, input.branchId,
-        input.warehouseId, input.cashierId, input.customerId ?? null, input.cashSessionId ?? null,
-        input.dueAmount === 0 ? "paid" : input.paidAmount === 0 ? "unpaid" : "partial",
-        input.priceTier, input.subtotal, input.itemDiscountTotal, input.transactionDiscount,
-        input.taxableAmount, input.taxRateBp, input.taxInclusive ? 1 : 0, input.taxAmount,
-        input.shippingFee, input.grandTotal, input.paidAmount, input.tenderedAmount,
-        input.changeAmount, input.dueAmount, input.dueDate ?? null, input.totalCost,
-        input.note ?? null, input.source, input.deviceId ?? null, input.clientCreatedAt ?? null,
-        input.needsReview ? 1 : 0, input.reviewReason ?? null, input.createdAt,
-      ],
-    );
 
     for (const item of input.items) {
       await database.query(
