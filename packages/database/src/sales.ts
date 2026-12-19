@@ -395,6 +395,40 @@ export async function commitLocalSale(
         [input.grandTotal, input.createdAt, input.tenantId, input.customerId],
       );
 
+      const customerRows = await database.query<{
+        points_balance: number; total_spent: number; is_member: number; membership_id: string | null;
+      }>(
+        "SELECT points_balance,total_spent,is_member,membership_id FROM customers WHERE tenant_id = ? AND id = ?;",
+        [input.tenantId, input.customerId],
+      );
+      const customerAfterSale = customerRows[0];
+      if (!customerAfterSale) throw new Error("Pelanggan tidak ditemukan setelah transaksi.");
+
+      let pointMultiplierBp = 10_000;
+      if (customerAfterSale.is_member === 1) {
+        const eligibleMemberships = await database.query<{ id: string; point_multiplier_bp: number }>(
+          `SELECT id,point_multiplier_bp FROM memberships
+           WHERE tenant_id=? AND min_total_spent<=?
+           ORDER BY min_total_spent DESC,sort_order ASC,name COLLATE NOCASE LIMIT 1;`,
+          [input.tenantId, Number(customerAfterSale.total_spent)],
+        );
+        if (eligibleMemberships[0]) {
+          pointMultiplierBp = Number(eligibleMemberships[0].point_multiplier_bp);
+          if (customerAfterSale.membership_id !== eligibleMemberships[0].id) {
+            await database.query(
+              "UPDATE customers SET membership_id=?,updated_at=? WHERE tenant_id=? AND id=?;",
+              [eligibleMemberships[0].id,input.createdAt,input.tenantId,input.customerId],
+            );
+          }
+        } else if (customerAfterSale.membership_id) {
+          const currentMembership = await database.query<{ point_multiplier_bp: number }>(
+            "SELECT point_multiplier_bp FROM memberships WHERE tenant_id=? AND id=?;",
+            [input.tenantId,customerAfterSale.membership_id],
+          );
+          if (currentMembership[0]) pointMultiplierBp = Number(currentMembership[0].point_multiplier_bp);
+        }
+      }
+
       const loyaltyRules = await database.query<{
         is_active: number;
         spend_per_point: number;
@@ -405,14 +439,12 @@ export async function commitLocalSale(
       );
       const rule = loyaltyRules[0];
       if (rule?.is_active === 1) {
-        const points = Math.floor(input.grandTotal / Number(rule.spend_per_point));
+        const pointsBig = (BigInt(input.grandTotal) * BigInt(pointMultiplierBp)) /
+          (BigInt(Number(rule.spend_per_point)) * 10_000n);
+        const points = Number(pointsBig);
+        if (!Number.isSafeInteger(points)) throw new Error("Perolehan poin tidak valid.");
         if (points > 0) {
-          if (!Number.isSafeInteger(points)) throw new Error("Perolehan poin tidak valid.");
-          const customerRows = await database.query<{ points_balance: number }>(
-            "SELECT points_balance FROM customers WHERE tenant_id = ? AND id = ?;",
-            [input.tenantId, input.customerId],
-          );
-          const balanceAfter = Number(customerRows[0]?.points_balance ?? 0) + points;
+          const balanceAfter = Number(customerAfterSale.points_balance) + points;
           if (!Number.isSafeInteger(balanceAfter) || balanceAfter < 0) {
             throw new Error("Saldo poin pelanggan tidak valid.");
           }
