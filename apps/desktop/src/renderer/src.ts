@@ -12,6 +12,7 @@ interface BizniUser { id: string; username: string; fullName: string }
 type BizniSession =
   | { authenticated: false }
   | { authenticated: true; user: BizniUser; businessName: string; branchName: string };
+interface PosSuspendedCart { id:string; label:string; lines:Array<{variantId:string;quantityMilli:number}>; customerId:string|null; note:string|null; createdAt:string; updatedAt:string }
 interface PosCatalogRow {
   variantId: string; productName: string; variantName: string; sku: string; barcode: string | null;
   sellPrice: number; branchPrice: number | null; costPrice: number; wholesalePrice: number | null;
@@ -132,6 +133,9 @@ declare global {
       closeCashSession(input: { cashSessionId: string; countedCash: number; note?: string | null }): Promise<{ id: string; expectedCash?: number; duplicate: boolean }>;
       recordCashMovement(input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }): Promise<{ id: string; duplicate: boolean }>;
       getPosCatalog(input: { search?: string }): Promise<PosCatalogRow[]>;
+      listSuspendedCarts(): Promise<PosSuspendedCart[]>;
+      saveSuspendedCart(input:{label:string;lines:Array<{variantId:string;quantityMilli:number}>;customerId?:string|null;note?:string|null}):Promise<PosSuspendedCart>;
+      deleteSuspendedCart(input:{cartId:string}):Promise<{deleted:true}>;
       getPosPaymentMethods(): Promise<PosPaymentMethod[]>;
       listPosCustomers(input: { search?: string }): Promise<PosCustomer[]>;
       listSales(input: { search?: string }): Promise<SaleHistoryRow[]>;
