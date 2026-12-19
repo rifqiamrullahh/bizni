@@ -24,3 +24,9 @@ The platform supplies a `SqliteMigrationAdapter`; this package does not bind the
 - The renderer must not import the Node adapter or receive a database connection. Expose narrow, permission-checked IPC commands from the main process.
 - Android must implement the same adapter contract using its native SQLite plugin; do not route Android database access through the Node adapter.
 - The full migration chain is exercised against the Node adapter in `src/full-migrations.test.ts`.
+
+## POS suspended carts
+
+- Migration `0015_suspended_pos_carts.sql` stores named cart snapshots scoped to tenant and branch.
+- Suspended carts do not create sales, reserve inventory, or change stock balances. Prices and availability are reloaded from the live catalog when a cart is resumed.
+- Cart lines are validated JSON and capped at 100 distinct variants; the UI exposes list, save, resume, and delete operations through allowlisted IPC.
