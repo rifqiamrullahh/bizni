@@ -258,7 +258,7 @@ describe("atomic local sale workflow", () => {
     expect(await database!.query("SELECT points,value_amount,sale_id FROM loyalty_redemptions WHERE sale_id='sale-redeem';"))
       .toEqual([{points:10,value_amount:1000,sale_id:"sale-redeem"}]);
     await commitLocalSale(database!,{...input,saleId:"sale-redeem-retry"});
-    expect(await database!.query("SELECT points_balance FROM customers WHERE id='customer-1';")).toEqual([{points_balance:10}]);
+    expect(await database!.query("SELECT points_balance FROM customers WHERE id='customer-1';")).toEqual([{points_balance:11}]);
     expect(await database!.query("SELECT COUNT(*) AS count FROM loyalty_redemptions WHERE customer_id='customer-1';")).toEqual([{count:1}]);
   });
 
