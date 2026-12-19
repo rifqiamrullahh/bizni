@@ -76,6 +76,9 @@ interface PurchaseDetail extends PurchaseRow {
     unitCost: number; discountAmount: number; lineTotal: number }>;
 }
 interface CustomerRow { id:string; name:string; whatsapp:string|null; email:string|null; address:string|null; memberNumber:string|null; membershipId:string|null; membershipName:string|null; isMember:boolean; pointsBalance:number; totalSpent:number; creditLimit:number|null; note:string|null; }
+interface MembershipRow { id:string; name:string; minTotalSpent:number; discountBp:number; pointMultiplierBp:number; sortOrder:number; customerCount:number; }
+interface LoyaltyRules { isActive:boolean; spendPerPoint:number; pointValue:number; minRedeemPoints:number; maxRedeemBp:number; expiryDays:number|null; }
+interface LoyaltyTransaction { id:string; type:"earn"|"redeem"|"expire"|"adjust"|"reverse"; points:number; balanceAfter:number; saleId:string|null; note:string|null; createdByName:string|null; createdAt:string; }
 interface ProductVariant {
   id?: string | null; sku: string; name: string; costPrice: number; sellPrice: number;
   wholesalePrice: number | null; wholesaleMinQtyMilli: number | null; memberPrice: number | null;
@@ -140,6 +143,11 @@ declare global {
       checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null }): Promise<PosCheckoutResult>;
       listCustomers(input: { search?: string }): Promise<CustomerRow[]>;
       saveCustomer(input: { customer: { id?: string|null; name:string; whatsapp?:string|null; email?:string|null; address?:string|null; memberNumber?:string|null; membershipId?:string|null; isMember?:boolean; creditLimit?:number|null; note?:string|null } }): Promise<{id:string;created:boolean}>;
+      listMemberships():Promise<MembershipRow[]>;
+      saveMembership(input:{membership:{id?:string|null;name:string;minTotalSpent:number;discountBp:number;pointMultiplierBp:number;sortOrder?:number}}):Promise<{id:string;created:boolean}>;
+      getLoyaltyRules():Promise<LoyaltyRules>;
+      saveLoyaltyRules(input:{rules:LoyaltyRules}):Promise<LoyaltyRules>;
+      getCustomerLoyaltyHistory(input:{customerId:string}):Promise<LoyaltyTransaction[]>;
       listProducts(input: { search?: string; status?: "active" | "inactive" | "all" }): Promise<ProductRow[]>;
       getProduct(input: { productId: string }): Promise<ProductRow | null>;
       getProductOptions(): Promise<ProductOptions>;
@@ -352,7 +360,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
     <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="receivables-button" class="secondary" type="button">Piutang</button><button id="reports-button" class="secondary" type="button">Laporan</button><button id="cash-history-button" class="secondary" type="button">Riwayat kas</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
+    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="loyalty-button" class="secondary" type="button">Member & poin</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="receivables-button" class="secondary" type="button">Piutang</button><button id="reports-button" class="secondary" type="button">Laporan</button><button id="cash-history-button" class="secondary" type="button">Riwayat kas</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
@@ -366,6 +374,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   document.querySelector<HTMLButtonElement>("#inventory-button")?.addEventListener("click", () => void renderInventory(session));
   document.querySelector<HTMLButtonElement>("#purchases-button")?.addEventListener("click", () => void renderPurchasing(session));
   document.querySelector<HTMLButtonElement>("#customers-button")?.addEventListener("click", () => void renderCustomers(session));
+  document.querySelector<HTMLButtonElement>("#loyalty-button")?.addEventListener("click", () => void renderLoyalty(session));
   document.querySelector<HTMLButtonElement>("#sales-button")?.addEventListener("click", () => void renderSales(session));
   document.querySelector<HTMLButtonElement>("#receivables-button")?.addEventListener("click", () => void renderReceivables(session));
   document.querySelector<HTMLButtonElement>("#reports-button")?.addEventListener("click", () => void renderReports(session));
