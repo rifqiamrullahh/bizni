@@ -50,8 +50,9 @@ The following must not become runtime dependencies for the offline product: Supa
 
 - Pengelolaan tingkat member lokal: nama, minimal belanja, diskon, pengali poin, urutan, dan jumlah pelanggan per tingkat.
 - Pengaturan program poin lokal: status aktif, belanja per poin, nilai poin, ambang penukaran, batas diskon penukaran, dan masa berlaku.
-- Penetapan tingkat member pada form pelanggan dan tampilan riwayat ledger poin per pelanggan; ledger tetap append-only dan saldo dipelihara oleh trigger SQLite.
-- Penukaran poin pada checkout, pembatalan/penyesuaian manual, dan proses kedaluwarsa otomatis masih memerlukan workflow tersendiri.
+- Penetapan tingkat member pada form pelanggan; transaksi penjualan otomatis menaikkan tingkat berdasarkan total belanja member dan menerapkan pengali poin tingkat tersebut.
+- Tampilan riwayat ledger poin per pelanggan serta pencatatan penukaran reward manual dengan validasi saldo, ambang minimum, nilai reward, izin `loyalty.manage`, dan idempotensi; ledger tetap append-only dan saldo dipelihara oleh trigger SQLite.
+- Penukaran poin langsung sebagai potongan harga saat checkout, kedaluwarsa otomatis, dan pembalikan manual selain void/retur masih memerlukan workflow tersendiri.
 
 ### P0 — restore reliable daily checkout
 1. Make insufficient-stock errors identify product, SKU, available quantity and requested quantity.
