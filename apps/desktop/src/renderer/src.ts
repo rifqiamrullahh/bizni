@@ -18,13 +18,13 @@ interface PosCatalogRow {
   wholesaleMinQtyMilli: number | null; memberPrice: number | null; quantityMilli: number;
   minStockMilli: number; trackStock: boolean; allowDecimal: boolean; available: boolean;
 }
-interface PosTaxConfig { enabled: boolean; rateBp: number; inclusive: boolean }
+interface PosTaxConfig { enabled: boolean; rateBp: number; inclusive: boolean; loyalty: {isActive:boolean;pointValue:number;minRedeemPoints:number;maxRedeemBp:number} }
 interface PosCashSession { id: string; openingCash: number; openedAt: string }
 interface CashMovementHistoryRow { id:string; type:"cash_in"|"cash_out"|"expense"; amount:number; reason:string; createdBy:string; createdByName:string; createdAt:string }
 interface CashSessionHistoryRow { id:string; branchId:string; branchName:string; cashierId:string; cashierName:string; openedAt:string; closedAt:string|null; openingCash:number; cashSales:number; cashIn:number; cashOut:number; expenses:number; expectedCash:number|null; countedCash:number|null; difference:number|null; note:string|null; reviewId:string|null; reviewedAt:string|null; reviewedBy:string|null; reviewerName:string|null; reviewNote:string|null }
 interface PosPaymentMethod { id: string; name: string; type: "cash" | "transfer" | "qris" | "ewallet" | "card" }
 interface PosCustomer { id: string; name: string; whatsapp: string | null; isMember: boolean }
-interface PosCheckoutResult { saleId: string; invoiceNumber: string; grandTotal: number; paidAmount: number; changeAmount: number; duplicate: boolean }
+interface PosCheckoutResult { saleId: string; invoiceNumber: string; grandTotal: number; paidAmount: number; changeAmount: number; duplicate: boolean; pointsRedeemed:number; loyaltyDiscount:number }
 interface SaleDetail extends SaleHistoryRow { branchName:string; note:string|null; subtotal:number; itemDiscountTotal:number; transactionDiscount:number; taxAmount:number; shippingFee:number; payments:Array<{id:string;methodName:string;type:string;amount:number;reference:string|null;createdAt:string}>; items:Array<{id:string;productName:string;variantName:string;sku:string;quantityMilli:number;unitPrice:number;discountAmount:number;lineTotal:number;returnedQuantityMilli:number}> }
 interface SaleHistoryRow { id:string; invoiceNumber:string; createdAt:string; customerName:string|null; cashierName:string; status:"completed"|"voided"|"partially_returned"|"returned"; paymentStatus:"paid"|"partial"|"unpaid"; grandTotal:number; paidAmount:number; dueAmount:number; itemCount:number }
 interface InventoryRow {
@@ -141,7 +141,7 @@ declare global {
       getPosTaxConfig(): Promise<PosTaxConfig>;
       listPrinters(): Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
       printReceipt(input: { paperWidth: 58 | 80; printerName?: string | null }): Promise<{ success: true }>;
-      checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null }): Promise<PosCheckoutResult>;
+      checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null; redeemPoints?:number }): Promise<PosCheckoutResult>;
       listCustomers(input: { search?: string }): Promise<CustomerRow[]>;
       saveCustomer(input: { customer: { id?: string|null; name:string; whatsapp?:string|null; email?:string|null; address?:string|null; memberNumber?:string|null; membershipId?:string|null; isMember?:boolean; creditLimit?:number|null; note?:string|null } }): Promise<{id:string;created:boolean}>;
       getCustomerSalesHistory(input:{customerId:string}):Promise<CustomerSaleHistoryRow[]>;
@@ -1998,6 +1998,8 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
               <button id="pos-payment-close" class="secondary small" type="button">Tutup</button></div>
             <div class="payment-total"><span>Total belanja</span><strong id="pos-payment-total">Rp0</strong></div>
             <label>Pelanggan (opsional)<select id="pos-customer"><option value="">Pelanggan umum</option></select></label>
+            <label>Tukar poin (opsional)<input id="pos-redeem-points" type="number" min="0" step="1" value="0" /></label>
+            <p id="pos-loyalty-hint" class="muted">Pilih pelanggan untuk menukar poin.</p>
             <label>Metode pembayaran<select id="pos-payment"></select></label>
             <label>Jumlah dibayarkan (Rp)<input id="pos-tendered" type="number" min="0" step="1" value="0" /></label>
             <div class="pos-change"><span>Kembalian</span><strong id="pos-change">Rp0</strong></div>
@@ -2034,6 +2036,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   const cartElement = document.getElementById("pos-cart");
   const paymentSelect = document.querySelector<HTMLSelectElement>("#pos-payment");
   const customerSelect = document.querySelector<HTMLSelectElement>("#pos-customer");
+  const redeemPointsInput = document.querySelector<HTMLInputElement>("#pos-redeem-points");
   const selectedCustomer = () => posCustomers.find(customer => customer.id === customerSelect?.value) ?? null;
   const tenderedInput = document.querySelector<HTMLInputElement>("#pos-tendered");
   const checkoutButton = document.querySelector<HTMLButtonElement>("#pos-checkout");
@@ -2054,8 +2057,19 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         wholesaleMinQty: item.wholesaleMinQtyMilli == null ? null : item.wholesaleMinQtyMilli / 1000,
         allowDecimal: item.allowDecimal,
       }]));
-      const totals = computeCart({lines: lines.map(line => ({variantId: line.item.variantId, quantity: line.quantityMilli / 1000}))},
+      const points = Number(redeemPointsInput?.value ?? 0);
+      const loyalty = taxConfig.loyalty;
+      const loyaltyDiscount = Number.isSafeInteger(points) && points > 0 && loyalty.isActive
+        ? points * loyalty.pointValue : 0;
+      const totals = computeCart({lines: lines.map(line => ({variantId: line.item.variantId, quantity: line.quantityMilli / 1000})),
+        transactionDiscount: loyaltyDiscount > 0 ? {kind:"amount",value:loyaltyDiscount} : null},
         priced, {isMember:selectedCustomer()?.isMember === true, tax:taxConfig});
+      const hint = document.getElementById("pos-loyalty-hint");
+      if (hint) hint.textContent = !selectedCustomer()
+        ? "Pilih pelanggan untuk menukar poin."
+        : !loyalty.isActive ? "Program poin belum aktif."
+        : loyaltyDiscount > 0 ? `Diskon poin: ${moneyFormat(loyaltyDiscount)} · batas program ${(loyalty.maxRedeemBp/100).toFixed(2)}%`
+        : `Saldo poin dapat ditukar sesuai aturan program. Minimal ${loyalty.minRedeemPoints} poin.`;
       quoteSubtotal = totals.subtotal; quoteTotal = totals.grandTotal;
     }
     const subtotalEl = document.getElementById("pos-subtotal");
@@ -2177,7 +2191,8 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     }
   });
   paymentSelect?.addEventListener("change", renderTotals);
-  customerSelect?.addEventListener("change", () => { renderCart(); renderTotals(); });
+  customerSelect?.addEventListener("change", () => { if(redeemPointsInput && !customerSelect.value) redeemPointsInput.value="0"; renderCart(); renderTotals(); });
+  redeemPointsInput?.addEventListener("input", renderTotals);
   const closePayment = () => { if (paymentModal) paymentModal.hidden = true; };
   openPaymentButton?.addEventListener("click", () => {
     if (!cart.size || !paymentModal) return;
@@ -2228,6 +2243,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         lines: [...cart.values()].map(line => ({variantId:line.item.variantId,quantityMilli:line.quantityMilli})),
         paymentMethodId: method.id, tendered, cashSessionId: cashSession.id, note,
         customerId: customer?.id ?? null,
+        redeemPoints: Number(redeemPointsInput?.value ?? 0),
       });
       const receiptTime = new Date().toLocaleString("id-ID");
       document.documentElement.style.setProperty("--receipt-width", readPrintSettings().paperWidth + "mm");
@@ -2237,6 +2253,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
           <h2>${escapeHtml(session.businessName)}</h2><p>${escapeHtml(session.branchName)}</p>
           <hr /><p>No. ${escapeHtml(result.invoiceNumber)}</p><p>${receiptTime}</p>${customer ? `<p>Pelanggan: ${escapeHtml(customer.name)}${customer.isMember ? " · Member" : ""}</p>` : ""}<hr />
           ${receiptLines.map(line => `<div class="receipt-line"><span>${escapeHtml(line.name)}<br />${quantityFormat(line.quantity)} × ${moneyFormat(line.price)}</span><strong>${moneyFormat(line.lineTotal)}</strong></div>`).join("")}
+          ${result.pointsRedeemed > 0 ? `<div class="receipt-line"><span>Penukaran ${result.pointsRedeemed} poin</span><strong>−${moneyFormat(result.loyaltyDiscount)}</strong></div>` : ""}
           <hr /><div class="receipt-line"><strong>Total</strong><strong>${moneyFormat(result.grandTotal)}</strong></div>
           <div class="receipt-line"><span>${escapeHtml(method.name)}</span><span>${moneyFormat(result.paidAmount)}</span></div>
           <div class="receipt-line"><span>Kembalian</span><strong>${moneyFormat(result.changeAmount)}</strong></div>

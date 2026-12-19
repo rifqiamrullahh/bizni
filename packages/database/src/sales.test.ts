@@ -238,6 +238,46 @@ describe("atomic local sale workflow", () => {
       .toEqual([{points:4}]);
   });
 
+  it("redeems customer points atomically with a POS sale and applies the configured discount", async () => {
+    const { ts } = await setup();
+    await database!.query("UPDATE customers SET points_balance=20 WHERE id='customer-1';");
+    await database!.query(
+      `INSERT INTO loyalty_rules(id,tenant_id,is_active,spend_per_point,point_value,min_redeem_points,max_redeem_bp,created_at,updated_at)
+       VALUES('rule-redeem','tenant-1',1,10000,100,5,5000,?,?);`,[ts,ts],
+    );
+    const input = sale(ts, {
+      saleId:"sale-redeem",clientTxId:"tx-redeem",customerId:"customer-1",
+      transactionDiscount:1000,taxableAmount:19000,grandTotal:19000,
+      paidAmount:19000,tenderedAmount:19000,loyaltyPointsRedeemed:10,loyaltyDiscount:1000,
+      payments:[{id:"payment-redeem",paymentMethodId:"cash-1",type:"cash",amount:19000,tendered:19000,createdAt:ts}],
+    });
+    await commitLocalSale(database!,input);
+    expect(await database!.query("SELECT points_balance FROM customers WHERE id='customer-1';")).toEqual([{points_balance:10}]);
+    expect(await database!.query("SELECT type,points,balance_after,sale_id FROM loyalty_transactions WHERE sale_id='sale-redeem' AND type='redeem';"))
+      .toEqual([{type:"redeem",points:-10,balance_after:10,sale_id:"sale-redeem"}]);
+    expect(await database!.query("SELECT points,value_amount,sale_id FROM loyalty_redemptions WHERE sale_id='sale-redeem';"))
+      .toEqual([{points:10,value_amount:1000,sale_id:"sale-redeem"}]);
+    await commitLocalSale(database!,{...input,saleId:"sale-redeem-retry"});
+    expect(await database!.query("SELECT points_balance FROM customers WHERE id='customer-1';")).toEqual([{points_balance:10}]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM loyalty_redemptions WHERE customer_id='customer-1';")).toEqual([{count:1}]);
+  });
+
+  it("rolls back a point redemption when the customer balance is insufficient", async () => {
+    const { ts } = await setup();
+    await database!.query(
+      `INSERT INTO loyalty_rules(id,tenant_id,is_active,spend_per_point,point_value,min_redeem_points,max_redeem_bp,created_at,updated_at)
+       VALUES('rule-low','tenant-1',1,10000,100,5,5000,?,?);`,[ts,ts],
+    );
+    await expect(commitLocalSale(database!,sale(ts,{
+      saleId:"sale-low-points",clientTxId:"tx-low-points",customerId:"customer-1",
+      transactionDiscount:1000,taxableAmount:19000,grandTotal:19000,paidAmount:19000,tenderedAmount:19000,
+      loyaltyPointsRedeemed:10,loyaltyDiscount:1000,
+      payments:[{id:"payment-low-points",paymentMethodId:"cash-1",type:"cash",amount:19000,tendered:19000,createdAt:ts}],
+    }))).rejects.toThrow("Saldo poin pelanggan tidak mencukupi.");
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sales WHERE id='sale-low-points';")).toEqual([{count:0}]);
+    expect(await database!.query("SELECT points_balance FROM customers WHERE id='customer-1';")).toEqual([{points_balance:0}]);
+  });
+
   it("creates a receivable for an authorized credit balance", async () => {
     const { ts } = await setup();
     const input = sale(ts, {

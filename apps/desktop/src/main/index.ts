@@ -523,6 +523,7 @@ function registerApplicationIpc(): void {
         lines, paymentMethodId, cashSessionId: requiredText(value.cashSessionId, "ID sesi kas", 1, 64),
         tendered: Number(value.tendered), note,
         customerId: value.customerId == null || value.customerId === "" ? null : requiredText(value.customerId, "ID pelanggan", 1, 64),
+        redeemPoints: value.redeemPoints === undefined ? 0 : Number(value.redeemPoints),
       });
     },
     "sales:list": async (raw) => {

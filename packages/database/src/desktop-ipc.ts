@@ -41,10 +41,10 @@ export interface DesktopCommandMap {
   "cash:record-movement": { input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }; output: CashSessionResult };
   "pos:get-catalog": { input: { search?: string }; output: LocalPosCatalogRow[] };
   "pos:get-payment-methods": { input: undefined; output: LocalPosPaymentMethod[] };
-  "pos:get-tax-config": { input: undefined; output: { enabled: boolean; rateBp: number; inclusive: boolean } };
+  "pos:get-tax-config": { input: undefined; output: { enabled: boolean; rateBp: number; inclusive: boolean; loyalty: { isActive:boolean; pointValue:number; minRedeemPoints:number; maxRedeemBp:number } } };
   "pos:list-printers": { input: undefined; output: Array<{ name: string; displayName: string; isDefault: boolean }> };
   "pos:print-receipt": { input: { paperWidth: 58 | 80; printerName?: string | null }; output: { success: true } };
-  "pos:checkout": { input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null }; output: LocalPosCheckoutResult };
+  "pos:checkout": { input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null; redeemPoints?: number }; output: LocalPosCheckoutResult };
   "pos:list-customers": { input: { search?: string }; output: LocalPosCustomer[] };
   "sales:list": { input: { search?: string }; output: LocalSaleHistoryRow[] };
   "sales:get": { input: { saleId:string }; output: LocalSaleDetail | null };

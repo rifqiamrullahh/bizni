@@ -35,6 +35,8 @@ export interface LocalSaleCommitInput {
   warehouseId: string;
   cashierId: string;
   customerId?: string | null;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscount?: number;
   cashSessionId?: string | null;
   createdAt: string;
   dueDate?: string | null;
@@ -120,8 +122,16 @@ function assertSaleTotals(input: LocalSaleCommitInput): void {
     changeAmount: input.changeAmount,
     dueAmount: input.dueAmount,
     totalCost: input.totalCost,
+    loyaltyPointsRedeemed: input.loyaltyPointsRedeemed ?? 0,
+    loyaltyDiscount: input.loyaltyDiscount ?? 0,
   })) assertNonNegativeInteger(value, field);
 
+  if ((input.loyaltyPointsRedeemed ?? 0) > 0 !== ((input.loyaltyDiscount ?? 0) > 0)) {
+    throw new Error("Penukaran poin dan nilai diskon harus diisi bersamaan.");
+  }
+  if ((input.loyaltyPointsRedeemed ?? 0) > 0 && !input.customerId) {
+    throw new Error("Penukaran poin harus terkait pelanggan.");
+  }
   if (input.items.length === 0) throw new Error("Penjualan harus memiliki minimal satu item.");
   if (input.grandTotal !== input.taxableAmount + (input.taxInclusive ? 0 : input.taxAmount) + input.shippingFee) {
     throw new Error("Komponen total penjualan tidak konsisten.");
@@ -231,6 +241,29 @@ export async function commitLocalSale(
       "SELECT id, invoice_number, branch_id FROM sales WHERE tenant_id = ? AND client_tx_id = ?;",
       [input.tenantId, input.clientTxId],
     );
+    if ((input.loyaltyPointsRedeemed ?? 0) > 0) {
+      const rules = await database.query<{is_active:number;point_value:number;min_redeem_points:number;max_redeem_bp:number}>(
+        "SELECT is_active,point_value,min_redeem_points,max_redeem_bp FROM loyalty_rules WHERE tenant_id=?;",
+        [input.tenantId],
+      );
+      const rule = rules[0];
+      const points = input.loyaltyPointsRedeemed!;
+      const discount = input.loyaltyDiscount!;
+      if (!rule || rule.is_active !== 1) throw new Error("Program poin belum aktif.");
+      if (points < Number(rule.min_redeem_points) || points * Number(rule.point_value) !== discount) {
+        throw new Error("Nilai penukaran poin tidak sesuai aturan program.");
+      }
+      const maxDiscount = Math.floor((input.subtotal - input.itemDiscountTotal) * Number(rule.max_redeem_bp) / 10_000);
+      if (discount > maxDiscount) throw new Error("Diskon poin melebihi batas program.");
+      const customer = await database.query<{points_balance:number;deleted_at:string|null}>(
+        "SELECT points_balance,deleted_at FROM customers WHERE tenant_id=? AND id=?;",
+        [input.tenantId,input.customerId!],
+      );
+      if (!customer[0] || customer[0].deleted_at || Number(customer[0].points_balance) < points) {
+        throw new Error("Saldo poin pelanggan tidak mencukupi.");
+      }
+      if (input.transactionDiscount < discount) throw new Error("Diskon transaksi tidak mencakup penukaran poin.");
+    }
     if (existing[0]) {
       if (existing[0].branch_id !== input.branchId) {
         throw new Error("ID transaksi ini sudah digunakan pada cabang lain.");
@@ -267,6 +300,28 @@ export async function commitLocalSale(
     );
     const variantMap = new Map(variants.map((variant) => [variant.id, variant]));
     if (variantMap.size !== variantIds.length) throw new Error("Satu atau lebih produk tidak aktif atau tidak ditemukan.");
+
+    if ((input.loyaltyPointsRedeemed ?? 0) > 0 && input.customerId) {
+      const points = input.loyaltyPointsRedeemed!;
+      const customer = await database.query<{points_balance:number}>(
+        "SELECT points_balance FROM customers WHERE tenant_id=? AND id=?;",
+        [input.tenantId,input.customerId],
+      );
+      const balanceAfter = Number(customer[0]?.points_balance ?? 0) - points;
+      const transactionId = "loyalty-sale-" + input.saleId;
+      await database.query(
+        `INSERT INTO loyalty_transactions(id,tenant_id,customer_id,type,points,balance_after,sale_id,expires_at,note,created_by,created_at)
+         VALUES(?,?,?,'redeem',?,?,?,NULL,?,?,?) RETURNING id;`,
+        [transactionId,input.tenantId,input.customerId,-points,balanceAfter,input.saleId,
+          "Penukaran poin untuk transaksi " + invoiceNumber,input.cashierId,input.createdAt],
+      );
+      await database.query(
+        `INSERT INTO loyalty_redemptions(id,tenant_id,customer_id,sale_id,loyalty_transaction_id,points,value_amount,created_at)
+         VALUES(?,?,?,?,?,?,?,?) RETURNING id;`,
+        ["loyalty-redemption-" + input.saleId,input.tenantId,input.customerId,input.saleId,
+          transactionId,points,input.loyaltyDiscount!,input.createdAt],
+      );
+    }
 
     for (const item of input.items) {
       const variant = variantMap.get(item.variantId)!;

@@ -39,6 +39,7 @@ export interface LocalPosCheckoutInput {
   tendered: number;
   note?: string | null;
   customerId?: string | null;
+  redeemPoints?: number;
 }
 export interface LocalPosCheckoutResult {
   saleId: string;
@@ -47,6 +48,8 @@ export interface LocalPosCheckoutResult {
   paidAmount: number;
   changeAmount: number;
   duplicate: boolean;
+  pointsRedeemed: number;
+  loyaltyDiscount: number;
 }
 function positiveInteger(value: unknown, label: string, max = 1_000_000_000): number {
   if (!Number.isSafeInteger(value) || Number(value) <= 0 || Number(value) > max) {
@@ -200,14 +203,43 @@ export async function checkoutLocalSale(
     [input.tenantId],
   );
   const setting = settings[0];
-  const totals = computeCart(
-    { lines: variantIds.map(variantId => ({ variantId, quantity: quantities.get(variantId)! / 1000 })) },
-    priced,
-    { isMember, tax: {
-      enabled: setting?.tax_enabled === 1, rateBp: Number(setting?.tax_rate_bp ?? 0),
-      inclusive: setting?.tax_inclusive === 1,
-    } },
-  );
+  const cartInput = { lines: variantIds.map(variantId => ({ variantId, quantity: quantities.get(variantId)! / 1000 })) };
+  const taxConfig = {
+    enabled: setting?.tax_enabled === 1, rateBp: Number(setting?.tax_rate_bp ?? 0),
+    inclusive: setting?.tax_inclusive === 1,
+  };
+  const baseTotals = computeCart(cartInput, priced, { isMember, tax: taxConfig });
+  const requestedPoints = input.redeemPoints ?? 0;
+  if (!Number.isSafeInteger(requestedPoints) || requestedPoints < 0 || requestedPoints > 1_000_000_000) {
+    throw new Error("Jumlah poin penukaran tidak valid.");
+  }
+  let loyaltyDiscount = 0;
+  if (requestedPoints > 0) {
+    if (!customerId) throw new Error("Pilih pelanggan sebelum menukar poin.");
+    const rules = await database.query<{is_active:number;point_value:number;min_redeem_points:number;max_redeem_bp:number}>(
+      "SELECT is_active,point_value,min_redeem_points,max_redeem_bp FROM loyalty_rules WHERE tenant_id=?;",
+      [input.tenantId],
+    );
+    const rule = rules[0];
+    if (!rule || rule.is_active !== 1) throw new Error("Program poin belum aktif.");
+    if (requestedPoints < Number(rule.min_redeem_points)) throw new Error("Jumlah poin belum mencapai minimal penukaran.");
+    loyaltyDiscount = requestedPoints * Number(rule.point_value);
+    if (!Number.isSafeInteger(loyaltyDiscount) || loyaltyDiscount <= 0) throw new Error("Nilai diskon poin tidak valid.");
+    const maxDiscount = Math.floor((baseTotals.subtotal - baseTotals.itemDiscountTotal) * Number(rule.max_redeem_bp) / 10_000);
+    if (loyaltyDiscount > maxDiscount || loyaltyDiscount > baseTotals.subtotal - baseTotals.itemDiscountTotal) {
+      throw new Error("Diskon poin melebihi batas program untuk transaksi ini.");
+    }
+    const balanceRows = await database.query<{points_balance:number}>(
+      "SELECT points_balance FROM customers WHERE tenant_id=? AND id=? AND deleted_at IS NULL;",
+      [input.tenantId, customerId],
+    );
+    if (!balanceRows[0] || Number(balanceRows[0].points_balance) < requestedPoints) {
+      throw new Error("Saldo poin pelanggan tidak mencukupi.");
+    }
+  }
+  const totals = requestedPoints > 0
+    ? computeCart({...cartInput, transactionDiscount:{kind:"amount",value:loyaltyDiscount}}, priced, {isMember,tax:taxConfig})
+    : baseTotals;
   if (totals.grandTotal <= 0) throw new Error("Total transaksi harus lebih dari Rp0.");
   if (typeof input.cashSessionId !== "string" || input.cashSessionId.length < 1 || input.cashSessionId.length > 64) {
     throw new Error("Sesi kas belum dibuka.");
@@ -250,7 +282,7 @@ export async function checkoutLocalSale(
     cashierId: input.userId, customerId, cashSessionId: input.cashSessionId, createdAt: now,
     source: "offline", priceTier: totals.priceTier,
     subtotal: totals.subtotal, itemDiscountTotal: totals.itemDiscountTotal,
-    transactionDiscount: totals.transactionDiscount, taxableAmount: totals.taxableAmount,
+    transactionDiscount: totals.transactionDiscount, loyaltyPointsRedeemed: requestedPoints, loyaltyDiscount, taxableAmount: totals.taxableAmount,
     taxRateBp: totals.taxRateBp, taxInclusive: totals.taxInclusive, taxAmount: totals.taxAmount,
     shippingFee: totals.shippingFee, grandTotal: totals.grandTotal,
     paidAmount: totals.grandTotal, tenderedAmount: tendered, changeAmount, dueAmount: 0,
@@ -280,13 +312,14 @@ export async function checkoutLocalSale(
   return {
     saleId: result.saleId, invoiceNumber: result.invoiceNumber, grandTotal: totals.grandTotal,
     paidAmount: totals.grandTotal, changeAmount, duplicate: result.duplicate,
+    pointsRedeemed: requestedPoints, loyaltyDiscount,
   };
 }
 
 export async function getLocalPosTaxConfig(
   database: SqliteMigrationAdapter,
   input: { userId: string; tenantId: string; branchId: string },
-): Promise<{ enabled: boolean; rateBp: number; inclusive: boolean }> {
+): Promise<{ enabled: boolean; rateBp: number; inclusive: boolean; loyalty: { isActive:boolean; pointValue:number; minRedeemPoints:number; maxRedeemBp:number } }> {
   await assertLocalAuthorization(database, {
     userId: input.userId, tenantId: input.tenantId, permission: "pos.access", branchId: input.branchId,
   });
@@ -294,9 +327,19 @@ export async function getLocalPosTaxConfig(
     "SELECT tax_enabled, tax_rate_bp, tax_inclusive FROM store_settings WHERE tenant_id = ?;",
     [input.tenantId],
   );
+  const loyaltyRows = await database.query<{is_active:number;point_value:number;min_redeem_points:number;max_redeem_bp:number}>(
+    "SELECT is_active,point_value,min_redeem_points,max_redeem_bp FROM loyalty_rules WHERE tenant_id=?;",
+    [input.tenantId],
+  );
   return {
     enabled: rows[0]?.tax_enabled === 1,
     rateBp: Number(rows[0]?.tax_rate_bp ?? 0),
     inclusive: rows[0]?.tax_inclusive === 1,
+    loyalty: {
+      isActive: loyaltyRows[0]?.is_active === 1,
+      pointValue: Number(loyaltyRows[0]?.point_value ?? 0),
+      minRedeemPoints: Number(loyaltyRows[0]?.min_redeem_points ?? 0),
+      maxRedeemBp: Number(loyaltyRows[0]?.max_redeem_bp ?? 0),
+    },
   };
 }
