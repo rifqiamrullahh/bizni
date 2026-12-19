@@ -1695,7 +1695,7 @@ async function renderLoyalty(session: Extract<BizniSession, { authenticated: tru
     try {
       const rows = await window.bizni.getCustomerLoyaltyHistory({ customerId: id });
       host.innerHTML = rows.length ? '<div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Jenis</th><th>Poin</th><th>Saldo</th><th>Catatan</th></tr></thead><tbody>' +
-        rows.map(x => '<tr><td>' + escapeHtml(new Date(x.createdAt).toLocaleString("id-ID")) + '</td><td>' + x.type + '</td><td>' + x.points + '</td><td>' + x.balanceAfter + '</td><td>' + escapeHtml(x.note ?? (x.saleId ?? '—')) + '</td></tr>').join("") + '</tbody></table></div>' : '<p class="muted">Belum ada riwayat poin.</p>';
+        rows.map(x => '<tr><td>' + escapeHtml(new Date(x.createdAt).toLocaleString("id-ID")) + '</td><td>' + ({earn:"Perolehan",redeem:"Penukaran",expire:"Kedaluwarsa",adjust:"Penyesuaian",reverse:"Pembalikan"}[x.type] ?? x.type) + '</td><td>' + x.points + '</td><td>' + x.balanceAfter + '</td><td>' + escapeHtml(x.note ?? (x.saleId ?? '—')) + '</td></tr>').join("") + '</tbody></table></div>' : '<p class="muted">Belum ada riwayat poin.</p>';
     } catch (error) { host.textContent = error instanceof Error ? error.message : "Riwayat poin gagal dimuat."; }
   });
 }
