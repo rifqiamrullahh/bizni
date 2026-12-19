@@ -156,7 +156,7 @@ export function registerDesktopIpc(
            channel === "setup:get-status" || channel === "dashboard:get-summary" ||
            channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" || channel === "cash:list-history" || channel === "cash:list-movements" ||
            channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "team:roles-list" || channel === "team:staff-list" || channel === "team:branches-list" || channel === "suppliers:list" ||
-           channel === "purchases:list" || channel === "loyalty:memberships-list" || channel === "loyalty:rules-get" || channel === "pos:get-payment-methods" ||
+           channel === "purchases:list" || channel === "loyalty:memberships-list" || channel === "loyalty:rules-get" || channel === "pos:get-payment-methods" || channel === "pos:suspended-list" ||
            channel === "pos:get-tax-config" || channel === "pos:list-printers" || channel === "receivables:payment-methods" || channel === "auth:logout" ||
            channel === "auth:get-session") && input !== undefined) {
         throw new Error("Permintaan IPC ditolak: payload tidak diizinkan.");
