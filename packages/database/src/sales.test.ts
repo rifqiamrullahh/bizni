@@ -4,6 +4,7 @@ import { applyMigrations } from "./migrations";
 import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
 import { commitLocalSale, getLocalSaleDetail, listLocalSales, processLocalSaleReturn, type LocalSaleCommitInput } from "./sales";
+import { checkoutLocalSale } from "./pos";
 
 describe("atomic local sale workflow", () => {
   let database: NodeSqliteAdapter | undefined;
@@ -374,4 +375,22 @@ describe("atomic local sale workflow", () => {
     expect(await database!.query("SELECT COUNT(*) AS count FROM invoice_sequences;"))
       .toEqual([{ count: 0 }]);
   });
+  it("replays an interrupted POS checkout before checking changed stock or cash-session state", async () => {
+    const { ts } = await setup();
+    const input = {
+      userId:"user-1",tenantId:"tenant-1",branchId:"branch-1",
+      lines:[{variantId:"variant-1",quantityMilli:1000}],
+      paymentMethodId:"cash-1",cashSessionId:"cash-session-1",tendered:10000,
+      clientTxId:"pos-retry-1",
+    };
+    const first = await checkoutLocalSale(database!,input);
+    expect(first.duplicate).toBe(false);
+    await database!.query("UPDATE cash_sessions SET closed_at=? WHERE id='cash-session-1';",[ts]);
+    await database!.query("UPDATE stock_balances SET quantity_milli=0 WHERE warehouse_id='warehouse-1' AND variant_id='variant-1';");
+    const replay = await checkoutLocalSale(database!,input);
+    expect(replay).toEqual({...first,duplicate:true});
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sales WHERE client_tx_id='pos-retry-1';"))
+      .toEqual([{count:1}]);
+  });
+
 });
