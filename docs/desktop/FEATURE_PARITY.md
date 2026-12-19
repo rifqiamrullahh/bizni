@@ -46,6 +46,13 @@ The following must not become runtime dependencies for the offline product: Supa
 
 ## Delivery order
 
+### Member & loyalitas (desktop)
+
+- Pengelolaan tingkat member lokal: nama, minimal belanja, diskon, pengali poin, urutan, dan jumlah pelanggan per tingkat.
+- Pengaturan program poin lokal: status aktif, belanja per poin, nilai poin, ambang penukaran, batas diskon penukaran, dan masa berlaku.
+- Penetapan tingkat member pada form pelanggan dan tampilan riwayat ledger poin per pelanggan; ledger tetap append-only dan saldo dipelihara oleh trigger SQLite.
+- Penukaran poin pada checkout, pembatalan/penyesuaian manual, dan proses kedaluwarsa otomatis masih memerlukan workflow tersendiri.
+
 ### P0 — restore reliable daily checkout
 1. Make insufficient-stock errors identify product, SKU, available quantity and requested quantity.
 2. Confirm opening stock and manual adjustment produce the same branch/default-warehouse balance used by POS.
