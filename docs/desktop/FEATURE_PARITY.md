@@ -1,6 +1,6 @@
 # Bizni Desktop — Feature Parity Register
 
-Updated: 18 December 2026  
+Updated: 19 December 2026  
 Target branch: `desktop-migration`  
 Reference: existing SaaS application on this repository  
 Product rule: operational features must work on local SQLite without internet. SaaS-only platform services are excluded from the offline runtime.
@@ -23,7 +23,7 @@ This register tracks parity by business workflow, not just by the presence of da
 | Inventory adjustment | inventory | Local adjustment service and validated form action exist | Add end-to-end permission, concurrency and reconciliation tests |
 | Stock opname | inventory/opname | Local draft/count/save/finalize workflow with snapshot, stale-stock guard, saved-session resume/cancel and append-only ledger adjustments; CI verified | Add review/difference report and multi-warehouse stocktake selection |
 | Stock transfer | inventory/transfers | Local warehouse list/create, draft, dispatch, partial receipt, complete and draft-cancel workflow; idempotent create/dispatch/receipt and append-only stock ledger; SQLite integration tests cover partial receipt, duplicate retries, over-receipt rollback and insufficient source stock | Add concurrency tests, receipt discrepancy handling and multi-warehouse stocktake selection |
-| Customers and members | customers | Local tables exist; no management screen/service | Customer CRUD/search/detail, member tiers, customer picker at POS, history |
+| Customers and members | customers | Offline customer create/edit/search screen with WhatsApp, email, address, member number/status, credit limit and notes; branch-independent tenant-scoped records; POS-safe customer lookup and optional customer selection at checkout; customer points and total-spend balances displayed | Membership tier/rules management UI, customer detail and transaction history, customer balance/statement view, merge/archive workflow |
 | Loyalty | customers / loyalty schema | Automatic point accrual/reversal logic exists | Rules UI, point history, redemption and customer balance screens |
 | Sales history and detail | sales | Not implemented locally | Filtered list, detail, payment history, return/void and receipt reprint |
 | Sales returns and voids | sales | Local services/schema/tests exist | Desktop workflow and detail screen |
