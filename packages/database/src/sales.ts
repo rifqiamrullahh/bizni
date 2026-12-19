@@ -311,6 +311,44 @@ export async function commitLocalSale(
       }
     }
 
+    // Aggregate repeated cart lines and validate against the authoritative
+    // warehouse balance while BEGIN IMMEDIATE holds the SQLite write lock.
+    // This prevents concurrent checkouts from overselling the same stock.
+    const requestedByVariant = new Map<string, number>();
+    for (const item of input.items) {
+      const next = (requestedByVariant.get(item.variantId) ?? 0) + item.quantityMilli;
+      if (!Number.isSafeInteger(next)) {
+        throw new Error("Total kuantitas penjualan melebihi batas yang didukung.");
+      }
+      requestedByVariant.set(item.variantId, next);
+    }
+    const stockTrackedIds = [...requestedByVariant.keys()].filter(
+      (id) => variantMap.get(id)?.track_stock === 1,
+    );
+    if (stockTrackedIds.length > 0) {
+      const stockRows = await database.query<{ variant_id: string; quantity_milli: number }>(
+        `SELECT variant_id, quantity_milli FROM stock_balances
+         WHERE tenant_id = ? AND warehouse_id = ?
+           AND variant_id IN (${stockTrackedIds.map(() => "?").join(",")});`,
+        [input.enantId, input.warehouseId, ...stockTrackedIds],
+      );
+      const availableByVariant = new Map(
+        stockRows.map((row) => [row.variant_id, Number(row.quantity_milli)]),
+      );
+      for (const id of stockTrackedIds) {
+        const variant = variantMap.get(id)!;
+        const available = availableByVariant.get(id) ?? 0;
+        const requested = requestedByVariant.get(id)!;
+        if (available < requested) {
+          const formatQuantity = (milli: number) =>
+            new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 }).format(milli / 1000);
+          throw new Error(
+            `Stok tidak mencukupi untuk ${variant.product_name} (SKU ${variant.sku}). ` +
+            `Tersedia ${formatQuantity(available)}, diminta ${formatQuantity(requested)}.`,
+          );
+        }
+      }
+    }
 
     const methods = await database.query<PaymentMethodRow>(
       `SELECT id, type, is_active FROM payment_methods
