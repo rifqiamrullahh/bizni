@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applyMigrations } from "./migrations";
 import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
-import { listLocalMemberships, saveLocalMembership, getLocalLoyaltyRules, saveLocalLoyaltyRules, listLocalCustomerLoyaltyHistory } from "./loyalty";
+import { listLocalMemberships, saveLocalMembership, getLocalLoyaltyRules, saveLocalLoyaltyRules, listLocalCustomerLoyaltyHistory, redeemLocalCustomerPoints } from "./loyalty";
 import { saveLocalCustomer } from "./customers";
 
 describe("offline membership and loyalty services", () => {
@@ -45,6 +45,19 @@ describe("offline membership and loyalty services", () => {
     await expect(database!.query("SELECT points_balance FROM customers WHERE id=?;",[customer.id])).resolves.toEqual([{points_balance:25}]);
     await expect(database!.query("UPDATE loyalty_transactions SET note='ubah' WHERE id='lt-1';")).rejects.toThrow(/append-only/);
     await expect(listLocalCustomerLoyaltyHistory(database!,{userId:"user-1",tenantId:"tenant-1",customerId:"missing"})).rejects.toThrow(/Pelanggan tidak ditemukan/);
+  });
+  it("redeems customer points atomically and makes retries idempotent", async () => {
+    const {ts} = await setup();
+    const customer = await saveLocalCustomer(database!,{userId:"user-1",tenantId:"tenant-1",customer:{name:"Rina",isMember:true}});
+    await database!.query("INSERT INTO loyalty_rules(id,tenant_id,is_active,spend_per_point,point_value,min_redeem_points,max_redeem_bp,created_at,updated_at) VALUES('rule-1','tenant-1',1,10000,100,10,5000,?,?);",[ts,ts]);
+    await database!.query("INSERT INTO loyalty_transactions(id,tenant_id,customer_id,type,points,balance_after,created_by,created_at) VALUES('earn-1','tenant-1',?,'earn',50,50,'user-1',?);",[customer.id,ts]);
+    const input = {id:"reward-001",userId:"user-1",tenantId:"tenant-1",customerId:customer.id,points:20,note:"Tukar voucher toko",createdAt:ts};
+    await expect(redeemLocalCustomerPoints(database!,input)).resolves.toMatchObject({id:"reward-001",duplicate:false,valueAmount:2000,balanceAfter:30});
+    await expect(redeemLocalCustomerPoints(database!,input)).resolves.toMatchObject({id:"reward-001",duplicate:true,valueAmount:2000});
+    await expect(database!.query("SELECT points_balance FROM customers WHERE id=?;",[customer.id])).resolves.toEqual([{points_balance:30}]);
+    await expect(database!.query("SELECT points,value_amount FROM loyalty_redemptions WHERE id='reward-001';")).resolves.toEqual([{points:20,value_amount:2000}]);
+    await expect(redeemLocalCustomerPoints(database!,{...input,id:"reward-002",points:40})).rejects.toThrow(/tidak mencukupi/);
+    await expect(redeemLocalCustomerPoints(database!,{...input,id:"reward-003",points:5})).rejects.toThrow(/minimal penukaran/);
   });
   it("requires loyalty.manage for membership and rules writes", async () => {
     await setup();
