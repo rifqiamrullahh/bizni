@@ -15,6 +15,7 @@ export * from "./products";
 export * from "./inventory";
 
 export * from "./pos";
+export * from "./suspended-carts";
 
 export * from "./customers";
 
