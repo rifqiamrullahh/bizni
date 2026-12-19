@@ -1,0 +1,55 @@
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { applyMigrations } from "./migrations";
+import { readSqliteMigrations } from "./migration-files";
+import { NodeSqliteAdapter } from "./node-sqlite";
+import { listLocalMemberships, saveLocalMembership, getLocalLoyaltyRules, saveLocalLoyaltyRules, listLocalCustomerLoyaltyHistory } from "./loyalty";
+import { saveLocalCustomer } from "./customers";
+
+describe("offline membership and loyalty services", () => {
+  let database: NodeSqliteAdapter | undefined;
+  afterEach(() => database?.close());
+  async function setup() {
+    database = new NodeSqliteAdapter(":memory:");
+    const directory = fileURLToPath(new URL("../sqlite/migrations/", import.meta.url));
+    await applyMigrations(database, await readSqliteMigrations(directory));
+    const ts = "2026-12-19T08:00:00.000Z";
+    await database.query("INSERT INTO tenants(id,name,created_at,updated_at) VALUES(?,?,?,?);", ["tenant-1","Toko",ts,ts]);
+    await database.query("INSERT INTO profiles(id,username,full_name,password_hash,created_at,updated_at) VALUES(?,?,?,?,?,?);", ["user-1","owner","Pemilik","hash",ts,ts]);
+    await database.query("INSERT INTO roles(id,tenant_id,code,name,is_owner,is_system,created_at,updated_at) VALUES(?,?,?,?,1,1,?,?);", ["role-1","tenant-1","owner","Pemilik",ts,ts]);
+    await database.query("INSERT INTO tenant_users(id,tenant_id,user_id,role_id,status,all_branches,created_at,updated_at) VALUES(?,?,?,?,'active',1,?,?);", ["tu-1","tenant-1","user-1","role-1",ts,ts]);
+    return {ts};
+  }
+  it("creates and updates membership tiers", async () => {
+    await setup();
+    const created = await saveLocalMembership(database!, {userId:"user-1",tenantId:"tenant-1",membership:{name:"Gold",minTotalSpent:1000000,discountBp:500,pointMultiplierBp:15000}});
+    expect(created.created).toBe(true);
+    await expect(listLocalMemberships(database!,{userId:"user-1",tenantId:"tenant-1"})).resolves.toMatchObject([{name:"Gold",customerCount:0}]);
+    await saveLocalMembership(database!,{userId:"user-1",tenantId:"tenant-1",membership:{id:created.id,name:"Platinum",minTotalSpent:2000000,discountBp:1000,pointMultiplierBp:20000}});
+    await expect(listLocalMemberships(database!,{userId:"user-1",tenantId:"tenant-1"})).resolves.toMatchObject([{name:"Platinum"}]);
+  });
+  it("validates and persists loyalty rules", async () => {
+    await setup();
+    await expect(getLocalLoyaltyRules(database!,{userId:"user-1",tenantId:"tenant-1"})).resolves.toMatchObject({isActive:false,spendPerPoint:10000,pointValue:100});
+    const rules = {isActive:true,spendPerPoint:5000,pointValue:200,minRedeemPoints:50,maxRedeemBp:2500,expiryDays:365};
+    await expect(saveLocalLoyaltyRules(database!,{userId:"user-1",tenantId:"tenant-1",rules})).resolves.toEqual(rules);
+    await expect(getLocalLoyaltyRules(database!,{userId:"user-1",tenantId:"tenant-1"})).resolves.toEqual(rules);
+    await expect(saveLocalLoyaltyRules(database!,{userId:"user-1",tenantId:"tenant-1",rules:{...rules,spendPerPoint:0}})).rejects.toThrow(/Belanja per poin/);
+  });
+  it("reads the append-only point ledger and preserves the customer balance", async () => {
+    const {ts} = await setup();
+    const customer = await saveLocalCustomer(database!,{userId:"user-1",tenantId:"tenant-1",customer:{name:"Rina",isMember:true}});
+    await database!.query("INSERT INTO loyalty_transactions(id,tenant_id,customer_id,type,points,balance_after,note,created_by,created_at) VALUES(?,?,?,'earn',25,25,?,?,?);",["lt-1","tenant-1",customer.id,"Bonus pembukaan","user-1",ts]);
+    const history = await listLocalCustomerLoyaltyHistory(database!,{userId:"user-1",tenantId:"tenant-1",customerId:customer.id});
+    expect(history).toMatchObject([{id:"lt-1",type:"earn",points:25,balanceAfter:25,note:"Bonus pembukaan",createdByName:"Pemilik"}]);
+    await expect(database!.query("SELECT points_balance FROM customers WHERE id=?;",[customer.id])).resolves.toEqual([{points_balance:25}]);
+    await expect(database!.query("UPDATE loyalty_transactions SET note='ubah' WHERE id='lt-1';")).rejects.toThrow(/append-only/);
+    await expect(listLocalCustomerLoyaltyHistory(database!,{userId:"user-1",tenantId:"tenant-1",customerId:"missing"})).rejects.toThrow(/Pelanggan tidak ditemukan/);
+  });
+  it("requires loyalty.manage for membership and rules writes", async () => {
+    await setup();
+    await database!.query("UPDATE roles SET is_owner=0 WHERE id='role-1';");
+    await expect(saveLocalMembership(database!,{userId:"user-1",tenantId:"tenant-1",membership:{name:"Silver",minTotalSpent:0,discountBp:0,pointMultiplierBp:10000}})).rejects.toThrow(/izin/);
+    await expect(saveLocalLoyaltyRules(database!,{userId:"user-1",tenantId:"tenant-1",rules:{isActive:true,spendPerPoint:10000,pointValue:100,minRedeemPoints:0,maxRedeemBp:5000,expiryDays:null}})).rejects.toThrow(/izin/);
+  });
+});
