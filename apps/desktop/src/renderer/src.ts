@@ -150,6 +150,7 @@ declare global {
       getLoyaltyRules():Promise<LoyaltyRules>;
       saveLoyaltyRules(input:{rules:LoyaltyRules}):Promise<LoyaltyRules>;
       getCustomerLoyaltyHistory(input:{customerId:string}):Promise<LoyaltyTransaction[]>;
+      redeemCustomerPoints(input:{id:string;customerId:string;points:number;note:string}):Promise<{id:string;duplicate:boolean;valueAmount:number;balanceAfter:number}>;
       listProducts(input: { search?: string; status?: "active" | "inactive" | "all" }): Promise<ProductRow[]>;
       getProduct(input: { productId: string }): Promise<ProductRow | null>;
       getProductOptions(): Promise<ProductOptions>;
@@ -1627,7 +1628,8 @@ async function renderLoyalty(session: Extract<BizniSession, { authenticated: tru
     '<label>Maksimal diskon penukaran (%)<input name="maximum" type="number" min="0" max="100" step="0.01" required value="' + rules.maxRedeemBp / 100 + '"></label>' +
     '<label>Masa berlaku (hari; kosong = tidak kedaluwarsa)<input name="expiry" type="number" min="1" max="36500" value="' + (rules.expiryDays ?? '') + '"></label>' +
     '<p id="rules-message" class="message full-width"></p><button type="submit">Simpan aturan</button></form></section>' +
-    '<section class="panel"><h2>Riwayat poin pelanggan</h2><form id="loyalty-customer" class="search-bar"><label>Pelanggan<select name="customerId" required><option value="">Pilih pelanggan…</option></select></label><button type="submit">Tampilkan</button></form><div id="loyalty-ledger"><p class="muted">Pilih pelanggan untuk melihat riwayat.</p></div></section>';
+    '<section class="panel"><h2>Riwayat poin pelanggan</h2><form id="loyalty-customer" class="search-bar"><label>Pelanggan<select name="customerId" required><option value="">Pilih pelanggan…</option></select></label><button type="submit">Tampilkan</button></form><div id="loyalty-ledger"><p class="muted">Pilih pelanggan untuk melihat riwayat.</p></div></section>' +
+    '<section class="panel"><h2>Catat penukaran reward</h2><p class="muted">Penukaran dicatat sebagai transaksi poin dan tidak otomatis menjadi diskon pada kasir.</p><form id="loyalty-redeem-form" class="form-grid"><label>Pelanggan<select name="customerId" required><option value="">Pilih pelanggan…</option></select></label><label>Jumlah poin<input name="points" type="number" min="1" step="1" required></label><label class="full-width">Reward / catatan<input name="note" minlength="5" maxlength="500" required placeholder="Contoh: Voucher belanja Rp20.000"></label><p id="loyalty-redeem-message" class="message full-width"></p><div class="full-width"><button type="submit">Catat penukaran</button></div></form></section>';
   document.getElementById("loyalty-back")?.addEventListener("click", () => void renderHome(session));
   const list = document.getElementById("tier-list")!;
   const editor = document.getElementById("tier-editor")!;
@@ -1665,7 +1667,29 @@ async function renderLoyalty(session: Extract<BizniSession, { authenticated: tru
   });
   const customers = await window.bizni.listCustomers({});
   const select = document.querySelector<HTMLSelectElement>('#loyalty-customer select[name="customerId"]');
-  if (select) select.innerHTML = '<option value="">Pilih pelanggan…</option>' + customers.map(x => '<option value="' + escapeHtml(x.id) + '">' + escapeHtml(x.name) + '</option>').join("");
+  const customerOptions = '<option value="">Pilih pelanggan…</option>' + customers.map(x => '<option value="' + escapeHtml(x.id) + '">' + escapeHtml(x.name) + '</option>').join("");
+  if (select) select.innerHTML = customerOptions;
+  const redeemSelect = document.querySelector<HTMLSelectElement>('#loyalty-redeem-form select[name="customerId"]');
+  if (redeemSelect) redeemSelect.innerHTML = customerOptions;
+  document.getElementById("loyalty-redeem-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget as HTMLFormElement);
+    const message = document.getElementById("loyalty-redeem-message")!;
+    const points = Number(data.get("points"));
+    try {
+      if (!Number.isSafeInteger(points) || points <= 0) throw new Error("Jumlah poin harus bilangan bulat positif.");
+      const result = await window.bizni.redeemCustomerPoints({
+        id: window.crypto.randomUUID(), customerId: String(data.get("customerId") ?? ""),
+        points, note: String(data.get("note") ?? "")
+      });
+      message.className = "message success";
+      message.textContent = "Penukaran tersimpan. Nilai reward " + moneyFormat(result.valueAmount) + "; saldo poin tersisa " + result.balanceAfter + ".";
+      (event.currentTarget as HTMLFormElement).reset();
+    } catch (error) {
+      message.className = "message error";
+      message.textContent = error instanceof Error ? error.message : "Penukaran poin gagal.";
+    }
+  });
   document.getElementById("loyalty-customer")?.addEventListener("submit", async event => {
     event.preventDefault(); const id = String(new FormData(event.currentTarget as HTMLFormElement).get("customerId") ?? ""); const host = document.getElementById("loyalty-ledger")!;
     try {
