@@ -79,6 +79,7 @@ interface CustomerRow { id:string; name:string; whatsapp:string|null; email:stri
 interface MembershipRow { id:string; name:string; minTotalSpent:number; discountBp:number; pointMultiplierBp:number; sortOrder:number; customerCount:number; }
 interface LoyaltyRules { isActive:boolean; spendPerPoint:number; pointValue:number; minRedeemPoints:number; maxRedeemBp:number; expiryDays:number|null; }
 interface LoyaltyTransaction { id:string; type:"earn"|"redeem"|"expire"|"adjust"|"reverse"; points:number; balanceAfter:number; saleId:string|null; note:string|null; createdByName:string|null; createdAt:string; }
+interface CustomerSaleHistoryRow { id:string; invoiceNumber:string; branchName:string; createdAt:string; status:"completed"|"voided"|"partially_returned"|"returned"; paymentStatus:"paid"|"partial"|"unpaid"; grandTotal:number; paidAmount:number; dueAmount:number; }
 interface ProductVariant {
   id?: string | null; sku: string; name: string; costPrice: number; sellPrice: number;
   wholesalePrice: number | null; wholesaleMinQtyMilli: number | null; memberPrice: number | null;
@@ -143,6 +144,7 @@ declare global {
       checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId: string; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null }): Promise<PosCheckoutResult>;
       listCustomers(input: { search?: string }): Promise<CustomerRow[]>;
       saveCustomer(input: { customer: { id?: string|null; name:string; whatsapp?:string|null; email?:string|null; address?:string|null; memberNumber?:string|null; membershipId?:string|null; isMember?:boolean; creditLimit?:number|null; note?:string|null } }): Promise<{id:string;created:boolean}>;
+      getCustomerSalesHistory(input:{customerId:string}):Promise<CustomerSaleHistoryRow[]>;
       listMemberships():Promise<MembershipRow[]>;
       saveMembership(input:{membership:{id?:string|null;name:string;minTotalSpent:number;discountBp:number;pointMultiplierBp:number;sortOrder?:number}}):Promise<{id:string;created:boolean}>;
       getLoyaltyRules():Promise<LoyaltyRules>;
@@ -1531,9 +1533,9 @@ async function renderCustomers(session: Extract<BizniSession, { authenticated: t
       '<div class="sale-row customer-row"><div><strong>' + escapeHtml(customer.name) + '</strong><span>' + escapeHtml(customer.whatsapp || "Tanpa WhatsApp") +
       (customer.memberNumber ? ' · Member ' + escapeHtml(customer.memberNumber) : '') + '</span><span>' +
       (customer.isMember ? 'Member' : 'Pelanggan') + ' · ' + customer.pointsBalance + ' poin · Belanja ' + moneyFormat(customer.totalSpent) +
-      '</span></div><button class="secondary small" type="button" data-customer-edit="' + escapeHtml(customer.id) + '">Ubah</button></div>'
+      '</span></div><div class="heading-actions"><button class="secondary small" type="button" data-customer-history="' + escapeHtml(customer.id) + '">Riwayat</button><button class="secondary small" type="button" data-customer-edit="' + escapeHtml(customer.id) + '">Ubah</button></div></div>'
     ).join("") + '</div>' : '<p class="muted">Belum ada pelanggan. Tambahkan pelanggan pertama.</p>') + '</section>' +
-    '<section id="customer-editor" class="panel" hidden></section>';
+    '<section id="customer-editor" class="panel" hidden></section><section id="customer-history" class="panel" hidden></section>';
   document.querySelector<HTMLButtonElement>("#customers-back")?.addEventListener("click", () => void renderHome(session));
   document.querySelector<HTMLFormElement>("#customer-search")?.addEventListener("submit", event => {
     event.preventDefault(); const data = new FormData(event.currentTarget as HTMLFormElement);
@@ -1582,6 +1584,21 @@ async function renderCustomers(session: Extract<BizniSession, { authenticated: t
     });
   };
   document.querySelector<HTMLButtonElement>("#customer-add")?.addEventListener("click", () => openEditor());
+  document.querySelectorAll<HTMLButtonElement>("[data-customer-history]").forEach(button => button.addEventListener("click", async () => {
+    const customer = customers.find(item => item.id === button.dataset.customerHistory);
+    const host = document.getElementById("customer-history");
+    if (!customer || !host) return;
+    host.hidden = false;
+    host.innerHTML = '<h2>Riwayat transaksi · ' + escapeHtml(customer.name) + '</h2><p class="muted">Menampilkan maksimal 100 transaksi pada cabang aktif.</p><p class="muted">Memuat riwayat…</p>';
+    try {
+      const rows = await window.bizni.getCustomerSalesHistory({ customerId: customer.id });
+      host.innerHTML = '<div class="section-heading"><div><h2>Riwayat transaksi · ' + escapeHtml(customer.name) + '</h2><span class="muted">' + rows.length + ' transaksi · ' + customer.pointsBalance + ' poin · Total belanja tercatat ' + moneyFormat(customer.totalSpent) + '</span></div><button id="customer-history-close" class="secondary small">Tutup</button></div>' +
+        (rows.length ? '<div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Invoice</th><th>Status</th><th>Total</th><th>Dibayar</th><th>Sisa</th></tr></thead><tbody>' +
+        rows.map(row => '<tr><td>' + escapeHtml(new Date(row.createdAt).toLocaleString("id-ID")) + '</td><td>' + escapeHtml(row.invoiceNumber) + '</td><td>' + row.status + ' · ' + row.paymentStatus + '</td><td>' + moneyFormat(row.grandTotal) + '</td><td>' + moneyFormat(row.paidAmount) + '</td><td>' + moneyFormat(row.dueAmount) + '</td></tr>').join("") +
+        '</tbody></table></div>' : '<p class="muted">Belum ada transaksi untuk pelanggan ini pada cabang aktif.</p>');
+      document.getElementById("customer-history-close")?.addEventListener("click", () => { host.hidden = true; });
+    } catch (error) { host.textContent = error instanceof Error ? error.message : "Riwayat transaksi gagal dimuat."; }
+  }));
   document.querySelectorAll<HTMLButtonElement>("[data-customer-edit]").forEach(button => button.addEventListener("click", () => {
     const customer = customers.find(item => item.id === button.dataset.customerEdit);
     if (customer) openEditor(customer);
