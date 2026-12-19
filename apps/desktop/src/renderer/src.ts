@@ -2030,7 +2030,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   let catalog: PosCatalogRow[] = [];
   let paymentMethods: PosPaymentMethod[] = [];
   let posCustomers: PosCustomer[] = [];
-  let taxConfig: PosTaxConfig = {enabled:false,rateBp:0,inclusive:false};
+  let taxConfig: PosTaxConfig = {enabled:false,rateBp:0,inclusive:false,loyalty:{isActive:false,pointValue:0,minRedeemPoints:0,maxRedeemBp:0}};
   const cart = new Map<string, { item: PosCatalogRow; quantityMilli: number }>();
   const itemsElement = document.getElementById("pos-items");
   const cartElement = document.getElementById("pos-cart");
@@ -2059,7 +2059,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       }]));
       const points = Number(redeemPointsInput?.value ?? 0);
       const loyalty = taxConfig.loyalty;
-      const loyaltyDiscount = Number.isSafeInteger(points) && points > 0 && loyalty.isActive
+      const loyaltyDiscount = selectedCustomer() && Number.isSafeInteger(points) && points > 0 && loyalty.isActive
         ? points * loyalty.pointValue : 0;
       const totals = computeCart({lines: lines.map(line => ({variantId: line.item.variantId, quantity: line.quantityMilli / 1000})),
         transactionDiscount: loyaltyDiscount > 0 ? {kind:"amount",value:loyaltyDiscount} : null},

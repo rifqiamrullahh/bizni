@@ -241,6 +241,22 @@ export async function commitLocalSale(
       "SELECT id, invoice_number, branch_id FROM sales WHERE tenant_id = ? AND client_tx_id = ?;",
       [input.tenantId, input.clientTxId],
     );
+    if (existing[0]) {
+      if (existing[0].branch_id !== input.branchId) {
+        throw new Error("ID transaksi ini sudah digunakan pada cabang lain.");
+      }
+      return { saleId: existing[0].id, invoiceNumber: existing[0].invoice_number, duplicate: true };
+    }
+
+    if (input.cashSessionId) {
+      const cashSessions = await database.query<{ id: string }>(
+        `SELECT id FROM cash_sessions
+         WHERE tenant_id = ? AND id = ? AND branch_id = ? AND cashier_id = ? AND closed_at IS NULL;`,
+        [input.tenantId, input.cashSessionId, input.branchId, input.cashierId],
+      );
+      if (!cashSessions[0]) throw new Error("Sesi kas tidak ditemukan atau sudah ditutup.");
+    }
+
     if ((input.loyaltyPointsRedeemed ?? 0) > 0) {
       const rules = await database.query<{is_active:number;point_value:number;min_redeem_points:number;max_redeem_bp:number}>(
         "SELECT is_active,point_value,min_redeem_points,max_redeem_bp FROM loyalty_rules WHERE tenant_id=?;",
@@ -263,21 +279,6 @@ export async function commitLocalSale(
         throw new Error("Saldo poin pelanggan tidak mencukupi.");
       }
       if (input.transactionDiscount < discount) throw new Error("Diskon transaksi tidak mencakup penukaran poin.");
-    }
-    if (existing[0]) {
-      if (existing[0].branch_id !== input.branchId) {
-        throw new Error("ID transaksi ini sudah digunakan pada cabang lain.");
-      }
-      return { saleId: existing[0].id, invoiceNumber: existing[0].invoice_number, duplicate: true };
-    }
-
-    if (input.cashSessionId) {
-      const cashSessions = await database.query<{ id: string }>(
-        `SELECT id FROM cash_sessions
-         WHERE tenant_id = ? AND id = ? AND branch_id = ? AND cashier_id = ? AND closed_at IS NULL;`,
-        [input.tenantId, input.cashSessionId, input.branchId, input.cashierId],
-      );
-      if (!cashSessions[0]) throw new Error("Sesi kas tidak ditemukan atau sudah ditutup.");
     }
 
     const branch = await database.query<BranchRow>(
