@@ -1587,6 +1587,77 @@ async function renderCustomers(session: Extract<BizniSession, { authenticated: t
   }));
 }
 
+
+async function renderLoyalty(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
+  if (!appRoot) return;
+  let tiers: MembershipRow[] = [];
+  let rules: LoyaltyRules;
+  try {
+    [tiers, rules] = await Promise.all([window.bizni.listMemberships(), window.bizni.getLoyaltyRules()]);
+  } catch (error) {
+    appRoot.innerHTML = '<h1>Member & poin</h1><p class="message error">' + escapeHtml(error instanceof Error ? error.message : "Gagal memuat loyalitas.") + '</p><button id="loyalty-back" class="secondary">Dashboard</button>';
+    document.getElementById("loyalty-back")?.addEventListener("click", () => void renderHome(session));
+    return;
+  }
+  appRoot.innerHTML = '<div class="page-heading"><div><p class="eyebrow">LOYALITAS</p><h1>Member & poin</h1><p class="description">Kelola tingkat member dan program poin secara offline.</p></div><button id="loyalty-back" class="secondary">Dashboard</button></div>' +
+    '<section class="panel"><div class="section-heading"><h2>Tingkat member</h2><button id="tier-add">+ Tambah tingkat</button></div><div id="tier-list" class="sales-list"></div><section id="tier-editor" class="panel" hidden></section></section>' +
+    '<section class="panel"><h2>Aturan poin</h2><form id="loyalty-rules" class="form-grid">' +
+    '<label class="checkbox-label"><input name="active" type="checkbox" ' + (rules.isActive ? 'checked' : '') + '> Aktifkan poin</label>' +
+    '<label>Belanja per poin (Rp)<input name="spend" type="number" min="1" required value="' + rules.spendPerPoint + '"></label>' +
+    '<label>Nilai poin (Rp)<input name="value" type="number" min="0" required value="' + rules.pointValue + '"></label>' +
+    '<label>Minimal penukaran poin<input name="minimum" type="number" min="0" required value="' + rules.minRedeemPoints + '"></label>' +
+    '<label>Maksimal diskon penukaran (%)<input name="maximum" type="number" min="0" max="100" step="0.01" required value="' + rules.maxRedeemBp / 100 + '"></label>' +
+    '<label>Masa berlaku (hari; kosong = tidak kedaluwarsa)<input name="expiry" type="number" min="1" max="36500" value="' + (rules.expiryDays ?? '') + '"></label>' +
+    '<p id="rules-message" class="message full-width"></p><button type="submit">Simpan aturan</button></form></section>' +
+    '<section class="panel"><h2>Riwayat poin pelanggan</h2><form id="loyalty-customer" class="search-bar"><label>Pelanggan<select name="customerId" required><option value="">Pilih pelanggan…</option></select></label><button type="submit">Tampilkan</button></form><div id="loyalty-ledger"><p class="muted">Pilih pelanggan untuk melihat riwayat.</p></div></section>';
+  document.getElementById("loyalty-back")?.addEventListener("click", () => void renderHome(session));
+  const list = document.getElementById("tier-list")!;
+  const editor = document.getElementById("tier-editor")!;
+  const renderTiers = () => {
+    list.innerHTML = tiers.length ? tiers.map(t => '<div class="sale-row"><div><strong>' + escapeHtml(t.name) + '</strong><span>Minimal belanja ' + moneyFormat(t.minTotalSpent) + ' · Diskon ' + (t.discountBp / 100) + '% · Poin ' + (t.pointMultiplierBp / 10000) + '× · ' + t.customerCount + ' pelanggan</span></div><button class="secondary" data-edit-tier="' + escapeHtml(t.id) + '">Ubah</button></div>').join("") : '<p class="muted">Belum ada tingkat member.</p>';
+    list.querySelectorAll<HTMLButtonElement>("[data-edit-tier]").forEach(b => b.addEventListener("click", () => { const t = tiers.find(x => x.id === b.dataset.editTier); if (t) editTier(t); }));
+  };
+  const editTier = (t?: MembershipRow) => {
+    editor.hidden = false;
+    editor.innerHTML = '<form id="tier-form" class="form-grid"><h3>' + (t ? 'Ubah tingkat' : 'Tambah tingkat') + '</h3>' +
+      '<label>Nama<input name="name" required maxlength="80" value="' + escapeHtml(t?.name ?? '') + '"></label>' +
+      '<label>Minimal belanja (Rp)<input name="spent" type="number" min="0" required value="' + (t?.minTotalSpent ?? 0) + '"></label>' +
+      '<label>Diskon (%)<input name="discount" type="number" min="0" max="100" step="0.01" required value="' + ((t?.discountBp ?? 0) / 100) + '"></label>' +
+      '<label>Pengali poin<input name="multiplier" type="number" min="0" max="10" step="0.01" required value="' + ((t?.pointMultiplierBp ?? 10000) / 10000) + '"></label>' +
+      '<label>Urutan<input name="order" type="number" min="0" required value="' + (t?.sortOrder ?? tiers.length) + '"></label>' +
+      '<p id="tier-message" class="message full-width"></p><div class="form-actions"><button type="submit">Simpan</button><button id="tier-cancel" type="button" class="secondary">Batal</button></div></form>';
+    document.getElementById("tier-cancel")?.addEventListener("click", () => { editor.hidden = true; });
+    document.getElementById("tier-form")?.addEventListener("submit", async event => {
+      event.preventDefault(); const data = new FormData(event.currentTarget as HTMLFormElement);
+      try {
+        await window.bizni.saveMembership({ membership: { id: t?.id ?? null, name: String(data.get("name") ?? ""), minTotalSpent: Number(data.get("spent")), discountBp: Math.round(Number(data.get("discount")) * 100), pointMultiplierBp: Math.round(Number(data.get("multiplier")) * 10000), sortOrder: Number(data.get("order")) } });
+        await renderLoyalty(session);
+      } catch (error) { const m = document.getElementById("tier-message"); if (m) { m.className = "message error"; m.textContent = error instanceof Error ? error.message : "Gagal menyimpan tingkat."; } }
+    });
+  };
+  renderTiers();
+  document.getElementById("tier-add")?.addEventListener("click", () => editTier());
+  document.getElementById("loyalty-rules")?.addEventListener("submit", async event => {
+    event.preventDefault(); const data = new FormData(event.currentTarget as HTMLFormElement); const message = document.getElementById("rules-message")!;
+    try {
+      const expiry = String(data.get("expiry") ?? "").trim(); const percent = Number(data.get("maximum"));
+      await window.bizni.saveLoyaltyRules({ rules: { isActive: data.get("active") === "on", spendPerPoint: Number(data.get("spend")), pointValue: Number(data.get("value")), minRedeemPoints: Number(data.get("minimum")), maxRedeemBp: Math.round(percent * 100), expiryDays: expiry ? Number(expiry) : null } });
+      message.className = "message success"; message.textContent = "Aturan poin tersimpan.";
+    } catch (error) { message.className = "message error"; message.textContent = error instanceof Error ? error.message : "Gagal menyimpan aturan."; }
+  });
+  const customers = await window.bizni.listCustomers({});
+  const select = document.querySelector<HTMLSelectElement>('#loyalty-customer select[name="customerId"]');
+  if (select) select.innerHTML = '<option value="">Pilih pelanggan…</option>' + customers.map(x => '<option value="' + escapeHtml(x.id) + '">' + escapeHtml(x.name) + '</option>').join("");
+  document.getElementById("loyalty-customer")?.addEventListener("submit", async event => {
+    event.preventDefault(); const id = String(new FormData(event.currentTarget as HTMLFormElement).get("customerId") ?? ""); const host = document.getElementById("loyalty-ledger")!;
+    try {
+      const rows = await window.bizni.getCustomerLoyaltyHistory({ customerId: id });
+      host.innerHTML = rows.length ? '<div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Jenis</th><th>Poin</th><th>Saldo</th><th>Catatan</th></tr></thead><tbody>' +
+        rows.map(x => '<tr><td>' + escapeHtml(new Date(x.createdAt).toLocaleString("id-ID")) + '</td><td>' + x.type + '</td><td>' + x.points + '</td><td>' + x.balanceAfter + '</td><td>' + escapeHtml(x.note ?? (x.saleId ?? '—')) + '</td></tr>').join("") + '</tbody></table></div>' : '<p class="muted">Belum ada riwayat poin.</p>';
+    } catch (error) { host.textContent = error instanceof Error ? error.message : "Riwayat poin gagal dimuat."; }
+  });
+}
+
 async function renderProducts(session: Extract<BizniSession, { authenticated: true }>, search = ""): Promise<void> {
   if (!appRoot) return;
   appRoot.innerHTML = `
