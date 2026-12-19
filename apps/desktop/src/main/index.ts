@@ -20,6 +20,7 @@ import { assertLocalAuthorization } from "../../../../packages/database/src/auth
 import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalProduct, archiveLocalProduct, type LocalProductInput } from "../../../../packages/database/src/products";
 import { previewProductImport, type ProductImportMapping, type ProductImportRecord } from "../../../../packages/database/src/product-import";
 import { getLocalPosCatalog, getLocalPosPaymentMethods, getLocalPosTaxConfig, checkoutLocalSale } from "../../../../packages/database/src/pos";
+import { listLocalSuspendedCarts, saveLocalSuspendedCart, deleteLocalSuspendedCart } from "../../../../packages/database/src/suspended-carts";
 import { getLocalCashSession, listLocalCashSessionHistory, listLocalCashSessionMovements, reviewLocalCashReconciliation, openLocalCashSession, closeLocalCashSession, recordLocalCashMovement } from "../../../../packages/database/src/cash";
 import { listLocalInventory, listLocalInventoryMovements, adjustLocalStock } from "../../../../packages/database/src/inventory";
 import { createLocalStocktake, getLocalStocktake, saveLocalStocktakeCounts, finalizeLocalStocktake, listLocalStocktakes, cancelLocalStocktake } from "../../../../packages/database/src/stocktake";
@@ -453,6 +454,33 @@ function registerApplicationIpc(): void {
       return getLocalPosCatalog(requireDatabase(), {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, search,
       });
+    },
+    "pos:suspended-list": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk melihat keranjang tersimpan.");
+      return listLocalSuspendedCarts(requireDatabase(), {userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId});
+    },
+    "pos:suspended-save": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk menyimpan keranjang.");
+      const value = inputObject(raw);
+      if (!Array.isArray(value.lines)) throw new Error("Daftar item keranjang tidak valid.");
+      const lines = value.lines.map((entry) => {
+        const line = inputObject(entry);
+        return {variantId:requiredText(line.variantId,"ID varian",1,64),quantityMilli:line.quantityMilli as number};
+      });
+      return saveLocalSuspendedCart(requireDatabase(), {
+        userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,
+        label:requiredText(value.label,"Nama keranjang",1,100),lines,
+        customerId:value.customerId==null||value.customerId===""?null:requiredText(value.customerId,"ID pelanggan",1,64),
+        note:value.note==null?null:requiredText(value.note,"Catatan",0,500),
+      });
+    },
+    "pos:suspended-delete": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk menghapus keranjang tersimpan.");
+      const value = inputObject(raw);
+      return deleteLocalSuspendedCart(requireDatabase(),{userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,cartId:requiredText(value.cartId,"ID keranjang",1,64)});
     },
     "pos:list-customers": async (raw) => {
       const session = localSession;
