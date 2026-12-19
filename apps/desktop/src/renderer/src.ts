@@ -1989,7 +1989,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         <div id="pos-items" class="pos-items"><p class="muted">Memuat katalog…</p></div>
       </section>
       <aside class="pos-checkout panel">
-        <div class="section-heading"><div><p class="eyebrow">TRANSAKSI BARU</p><h2>Keranjang</h2><p class="muted">Sesi kas dibuka · modal ${moneyFormat(cashSession.openingCash)}</p></div><div class="row-actions"><button id="pos-suspend" class="secondary small" type="button">Simpan</button><button id="pos-resume" class="secondary small" type="button">Ambil tersimpan</button><button id="pos-cash-movement" class="secondary small" type="button">Kas masuk/keluar</button><button id="pos-close-cash" class="secondary small" type="button">Tutup kas</button><button id="pos-clear" class="secondary small" type="button">Kosongkan</button></div></div>
+        <div class="section-heading"><div><p class="eyebrow">TRANSAKSI BARU</p><h2>Keranjang</h2><p class="muted">Sesi kas dibuka · modal ${moneyFormat(cashSession.openingCash)}</p></div><div class="row-actions"><button id="pos-suspend" class="secondary small" type="button">Simpan</button><button id="pos-resume" class="secondary small" type="button">Ambil tersimpan</button><button id="pos-delete-suspended" class="secondary small" type="button">Hapus tersimpan</button><button id="pos-cash-movement" class="secondary small" type="button">Kas masuk/keluar</button><button id="pos-close-cash" class="secondary small" type="button">Tutup kas</button><button id="pos-clear" class="secondary small" type="button">Kosongkan</button></div></div>
         <div id="pos-cart" class="pos-cart"><p class="muted">Belum ada barang.</p></div>
         <div class="pos-total"><span>Subtotal</span><strong id="pos-subtotal">Rp0</strong></div>
         <div class="pos-total grand"><span>Total belanja</span><strong id="pos-total">Rp0</strong></div>
@@ -2204,6 +2204,21 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       renderCart(); renderTotals();
       if(message){message.className="message success";message.textContent="Keranjang berhasil disimpan. Stok belum berkurang dan transaksi belum tercatat.";}
     } catch(error) { window.alert(error instanceof Error?error.message:"Gagal menyimpan keranjang."); }
+  });
+  document.querySelector<HTMLButtonElement>("#pos-delete-suspended")?.addEventListener("click", async () => {
+    try {
+      const saved=await window.bizni.listSuspendedCarts();
+      if(!saved.length){window.alert("Belum ada keranjang tersimpan.");return;}
+      const menu=saved.map((item,index)=>(index+1)+". "+item.label+" · "+item.lines.length+" item").join("\n");
+      const raw=window.prompt("Pilih nomor keranjang yang akan dihapus:\n"+menu,"1");
+      if(raw===null)return;
+      const index=Number(raw)-1;
+      if(!Number.isInteger(index)||index<0||index>=saved.length){window.alert("Pilihan keranjang tidak valid.");return;}
+      const selected=saved[index]!;
+      if(!window.confirm("Hapus keranjang "+selected.label+"? Tindakan ini tidak dapat dibatalkan."))return;
+      await window.bizni.deleteSuspendedCart({cartId:selected.id});
+      if(message){message.className="message success";message.textContent="Keranjang tersimpan berhasil dihapus.";}
+    } catch(error) {window.alert(error instanceof Error?error.message:"Gagal menghapus keranjang tersimpan.");}
   });
   document.querySelector<HTMLButtonElement>("#pos-resume")?.addEventListener("click", async () => {
     try {
