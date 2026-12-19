@@ -43,4 +43,29 @@ describe("local inventory adjustment validation", () => {
     expect(db.transaction).not.toHaveBeenCalled();
     expect(db.query).not.toHaveBeenCalled();
   });
+
+  it("rejects reuse of an adjustment transaction ID with different stock data", async () => {
+    const db = databaseStub();
+    const query = db.query as ReturnType<typeof vi.fn>;
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM profiles p")) return [{
+        user_id: "user", tenant_id: "tenant", tenant_user_id: "membership",
+        role_id: "owner", tenant_status: "active", user_status: "active",
+        membership_status: "active", all_branches: 1, is_owner: 1,
+      }];
+      if (sql.includes("FROM branches")) return [{ id: "branch" }];
+      if (sql.includes("FROM stock_movements")) return [{
+        id: "movement-1", branch_id: "branch", warehouse_id: "warehouse",
+        variant_id: "variant", movement_type: "adjustment_in",
+        quantity_milli: 1000, unit_cost: 1000, note: "Koreksi stok", created_by: "user",
+      }];
+      return [];
+    });
+
+    await expect(adjustLocalStock(db, {
+      userId: "user", tenantId: "tenant", branchId: "branch",
+      variantId: "variant", deltaMilli: 2000, unitCost: 1000,
+      reason: "Koreksi stok", clientTxId: "tx-reused",
+    })).rejects.toThrow(/ID transaksi penyesuaian sudah digunakan/);
+  });
 });
