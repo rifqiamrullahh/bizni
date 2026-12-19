@@ -41,6 +41,7 @@ export interface LocalPosCheckoutInput {
   note?: string | null;
   customerId?: string | null;
   redeemPoints?: number;
+  clientTxId?: string;
 }
 export interface LocalPosCheckoutResult {
   saleId: string;
@@ -132,6 +133,33 @@ export async function checkoutLocalSale(
   await assertLocalAuthorization(database, {
     userId: input.userId, tenantId: input.tenantId, permission: "pos.access", branchId: input.branchId,
   });
+  const clientTxId = input.clientTxId ?? randomUUID();
+  if (typeof clientTxId !== "string" || clientTxId.length < 1 || clientTxId.length > 64) {
+    throw new Error("ID transaksi tidak valid.");
+  }
+  // Resolve a retry before checking mutable state such as stock, customer points,
+  // payment-method status, or cash-session status. A committed checkout must
+  // remain safely replayable even after those values have changed.
+  const priorSales = await database.query<{
+    id:string; invoice_number:string; branch_id:string; grand_total:number;
+    paid_amount:number; change_amount:number; points:number|null; value_amount:number|null;
+  }>(
+    `SELECT s.id,s.invoice_number,s.branch_id,s.grand_total,s.paid_amount,s.change_amount,
+       r.points,r.value_amount
+     FROM sales s
+     LEFT JOIN loyalty_redemptions r ON r.tenant_id=s.tenant_id AND r.sale_id=s.id
+     WHERE s.tenant_id=? AND s.client_tx_id=? LIMIT 1;`,
+    [input.tenantId, clientTxId],
+  );
+  if (priorSales[0]) {
+    const prior = priorSales[0];
+    if (prior.branch_id !== input.branchId) throw new Error("ID transaksi ini sudah digunakan pada cabang lain.");
+    return {
+      saleId:prior.id, invoiceNumber:prior.invoice_number, grandTotal:Number(prior.grand_total),
+      paidAmount:Number(prior.paid_amount), changeAmount:Number(prior.change_amount), duplicate:true,
+      pointsRedeemed:Number(prior.points ?? 0), loyaltyDiscount:Number(prior.value_amount ?? 0),
+    };
+  }
   if (!Array.isArray(input.lines) || input.lines.length < 1 || input.lines.length > 100) {
     throw new Error("Keranjang harus berisi 1–100 item.");
   }
@@ -296,7 +324,7 @@ export async function checkoutLocalSale(
   const now = new Date().toISOString();
   const saleId = randomUUID();
   const saleInput: LocalSaleCommitInput = {
-    tenantId: input.tenantId, saleId, clientTxId: randomUUID(),
+    tenantId: input.tenantId, saleId, clientTxId,
     branchId: input.branchId,
     warehouseId: warehouseRows[0].id,
     cashierId: input.userId, customerId, cashSessionId: input.cashSessionId, createdAt: now,
