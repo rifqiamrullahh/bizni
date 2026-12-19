@@ -513,15 +513,26 @@ function registerApplicationIpc(): void {
           quantityMilli: line.quantityMilli as number,
         };
       });
-      const paymentMethodId = requiredText(value.paymentMethodId, "Metode pembayaran", 1, 64);
-      if (!Number.isSafeInteger(value.tendered) || Number(value.tendered) < 0 || Number(value.tendered) > 1_000_000_000_000) {
+      const payments = value.payments === undefined ? undefined : (() => {
+        if (!Array.isArray(value.payments)) throw new Error("Rincian pembayaran tidak valid.");
+        return value.payments.map((entry) => {
+          const payment = inputObject(entry);
+          return {
+            paymentMethodId: requiredText(payment.paymentMethodId, "Metode pembayaran", 1, 64),
+            amount: payment.amount as number, tendered: payment.tendered as number,
+            reference: payment.reference == null ? null : requiredText(payment.reference, "Referensi pembayaran", 0, 120),
+          };
+        });
+      })();
+      const paymentMethodId = value.paymentMethodId == null ? undefined : requiredText(value.paymentMethodId, "Metode pembayaran", 1, 64);
+      if (!Number.isSafeInteger(value.tendered ?? 0) || Number(value.tendered ?? 0) < 0 || Number(value.tendered ?? 0) > 1_000_000_000_000) {
         throw new Error("Uang diterima tidak valid.");
       }
       const note = value.note == null ? null : requiredText(value.note, "Catatan", 0, 500);
       return checkoutLocalSale(requireDatabase(), {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
-        lines, paymentMethodId, cashSessionId: requiredText(value.cashSessionId, "ID sesi kas", 1, 64),
-        tendered: Number(value.tendered), note,
+        lines, paymentMethodId, payments, cashSessionId: requiredText(value.cashSessionId, "ID sesi kas", 1, 64),
+        tendered: Number(value.tendered ?? 0), note,
         customerId: value.customerId == null || value.customerId === "" ? null : requiredText(value.customerId, "ID pelanggan", 1, 64),
         redeemPoints: value.redeemPoints === undefined ? 0 : Number(value.redeemPoints),
       });
