@@ -148,4 +148,55 @@ describe("local cash-session workflows", () => {
       id:"cs2",tenantId:"t1",branchId:"b1",cashierId:"u1",openedAt:ts,openingCash:0,
     })).rejects.toThrow();
   });
+
+  it("requires cash.manage permission before recording a reconciliation review", async () => {
+    const ts = await setup();
+    await database!.query(
+      "INSERT INTO profiles(id,username,full_name,password_hash,created_at,updated_at) VALUES(?,?,?,?,?,?) RETURNING id;",
+      ["u2","staff","Staff","hash",ts,ts],
+    );
+    await database!.query(
+      "INSERT INTO roles(id,tenant_id,code,name,is_owner,is_system,created_at,updated_at) VALUES(?,?,?,?,0,0,?,?) RETURNING id;",
+      ["r2","t1","staff","Staff",ts,ts],
+    );
+    await database!.query(
+      "INSERT INTO tenant_users(id,tenant_id,user_id,role_id,status,all_branches,created_at,updated_at) VALUES(?,?,?,?, 'active',1,?,?) RETURNING id;",
+      ["tu2","t1","u2","r2",ts,ts],
+    );
+    await openLocalCashSession(database!, {
+      id:"cs-permission",tenantId:"t1",branchId:"b1",cashierId:"u1",openedAt:ts,openingCash:1000,
+    });
+    await closeLocalCashSession(database!, {
+      tenantId:"t1",cashSessionId:"cs-permission",closedAt:ts,closedBy:"u1",countedCash:1000,
+    });
+
+    await expect(reviewLocalCashReconciliation(database!, {
+      id:"cr-forbidden",tenantId:"t1",userId:"u2",branchId:"b1",
+      cashSessionId:"cs-permission",reviewedAt:ts,note:"Tidak punya izin kas",
+    })).rejects.toThrow();
+    await expect(database!.query("SELECT id FROM cash_reconciliation_reviews WHERE cash_session_id='cs-permission';"))
+      .resolves.toEqual([]);
+  });
+
+  it("does not allow a reconciliation review from a different branch context", async () => {
+    const ts = await setup();
+    await database!.query(
+      "INSERT INTO branches(id,tenant_id,code,name,created_at,updated_at) VALUES(?,?,?,?,?,?) RETURNING id;",
+      ["b2","t1","CAB2","Cabang Dua",ts,ts],
+    );
+    await openLocalCashSession(database!, {
+      id:"cs-branch",tenantId:"t1",branchId:"b1",cashierId:"u1",openedAt:ts,openingCash:1000,
+    });
+    await closeLocalCashSession(database!, {
+      tenantId:"t1",cashSessionId:"cs-branch",closedAt:ts,closedBy:"u1",countedCash:1000,
+    });
+
+    await expect(reviewLocalCashReconciliation(database!, {
+      id:"cr-wrong-branch",tenantId:"t1",userId:"u1",branchId:"b2",
+      cashSessionId:"cs-branch",reviewedAt:ts,note:"Pemeriksaan cabang lain",
+    })).rejects.toThrow(/tidak ditemukan/);
+    await expect(database!.query("SELECT id FROM cash_reconciliation_reviews WHERE cash_session_id='cs-branch';"))
+      .resolves.toEqual([]);
+  });
+
 });
