@@ -1989,7 +1989,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         <div id="pos-items" class="pos-items"><p class="muted">Memuat katalog…</p></div>
       </section>
       <aside class="pos-checkout panel">
-        <div class="section-heading"><div><p class="eyebrow">TRANSAKSI BARU</p><h2>Keranjang</h2><p class="muted">Sesi kas dibuka · modal ${moneyFormat(cashSession.openingCash)}</p></div><div class="row-actions"><button id="pos-cash-movement" class="secondary small" type="button">Kas masuk/keluar</button><button id="pos-close-cash" class="secondary small" type="button">Tutup kas</button><button id="pos-clear" class="secondary small" type="button">Kosongkan</button></div></div>
+        <div class="section-heading"><div><p class="eyebrow">TRANSAKSI BARU</p><h2>Keranjang</h2><p class="muted">Sesi kas dibuka · modal ${moneyFormat(cashSession.openingCash)}</p></div><div class="row-actions"><button id="pos-suspend" class="secondary small" type="button">Simpan</button><button id="pos-resume" class="secondary small" type="button">Ambil tersimpan</button><button id="pos-cash-movement" class="secondary small" type="button">Kas masuk/keluar</button><button id="pos-close-cash" class="secondary small" type="button">Tutup kas</button><button id="pos-clear" class="secondary small" type="button">Kosongkan</button></div></div>
         <div id="pos-cart" class="pos-cart"><p class="muted">Belum ada barang.</p></div>
         <div class="pos-total"><span>Subtotal</span><strong id="pos-subtotal">Rp0</strong></div>
         <div class="pos-total grand"><span>Total belanja</span><strong id="pos-total">Rp0</strong></div>
@@ -2039,6 +2039,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   let posCustomers: PosCustomer[] = [];
   let taxConfig: PosTaxConfig = {enabled:false,rateBp:0,inclusive:false,loyalty:{isActive:false,pointValue:0,minRedeemPoints:0,maxRedeemBp:0}};
   const cart = new Map<string, { item: PosCatalogRow; quantityMilli: number }>();
+  let activeSuspendedCartId: string | null = null;
   const itemsElement = document.getElementById("pos-items");
   const cartElement = document.getElementById("pos-cart");
   const paymentSelect = document.querySelector<HTMLSelectElement>("#pos-payment");
@@ -2186,6 +2187,54 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     catch(error) { if(itemsElement) itemsElement.textContent = error instanceof Error ? error.message : "Katalog gagal dimuat."; }
   });
   document.querySelector<HTMLButtonElement>("#pos-clear")?.addEventListener("click", () => { cart.clear(); renderCart(); renderTotals(); });
+  document.querySelector<HTMLButtonElement>("#pos-suspend")?.addEventListener("click", async () => {
+    if (!cart.size) { window.alert("Keranjang masih kosong."); return; }
+    const label = window.prompt("Nama keranjang / nama pelanggan:", "Pesanan tertunda");
+    if (label === null) return;
+    try {
+      await window.bizni.saveSuspendedCart({
+        label,
+        lines:[...cart.values()].map(line=>({variantId:line.item.variantId,quantityMilli:line.quantityMilli})),
+        customerId:customerSelect?.value || null,
+        note:document.querySelector<HTMLInputElement>("#pos-note")?.value || null,
+      });
+      cart.clear(); activeSuspendedCartId=null;
+      if(customerSelect) customerSelect.value="";
+      if(redeemPointsInput) redeemPointsInput.value="0";
+      const noteInput=document.querySelector<HTMLInputElement>("#pos-note"); if(noteInput) noteInput.value="";
+      renderCart(); renderTotals();
+      if(message){message.className="message success";message.textContent="Keranjang berhasil disimpan. Stok belum berkurang dan transaksi belum tercatat.";}
+    } catch(error) { window.alert(error instanceof Error?error.message:"Gagal menyimpan keranjang."); }
+  });
+  document.querySelector<HTMLButtonElement>("#pos-resume")?.addEventListener("click", async () => {
+    try {
+      const saved=await window.bizni.listSuspendedCarts();
+      if(!saved.length){window.alert("Belum ada keranjang tersimpan.");return;}
+      const menu=saved.map((item,index)=>(index+1)+". "+item.label+" · "+item.lines.length+" item · "+new Date(item.updatedAt).toLocaleString("id-ID")).join("\n");
+      const raw=window.prompt("Pilih nomor keranjang yang akan diambil:\n"+menu,"1");
+      if(raw===null)return;
+      const index=Number(raw)-1;
+      if(!Number.isInteger(index)||index<0||index>=saved.length){window.alert("Pilihan keranjang tidak valid.");return;}
+      if(cart.size&&!window.confirm("Keranjang aktif akan diganti. Simpan dahulu jika masih diperlukan. Lanjutkan?"))return;
+      const selected=saved[index]!;
+      const loaded=await Promise.all(selected.lines.map(line=>window.bizni.getPosCatalog({search:line.variantId})));
+      const byId=new Map(loaded.flat().map(item=>[item.variantId,item]));
+      const restored=new Map<string,{item:PosCatalogRow;quantityMilli:number}>();
+      for(const line of selected.lines){
+        const item=byId.get(line.variantId);
+        if(!item)throw new Error("Salah satu produk pada keranjang tersimpan sudah tidak aktif atau tidak ditemukan. Keranjang tidak diubah.");
+        restored.set(line.variantId,{item,quantityMilli:line.quantityMilli});
+      }
+      cart.clear(); for(const [id,line] of restored)cart.set(id,line);
+      activeSuspendedCartId=selected.id;
+      if(customerSelect)customerSelect.value=selected.customerId&&posCustomers.some(c=>c.id===selected.customerId)?selected.customerId:"";
+      if(redeemPointsInput)redeemPointsInput.value="0";
+      const noteInput=document.querySelector<HTMLInputElement>("#pos-note");if(noteInput)noteInput.value=selected.note??"";
+      renderCart();renderTotals();
+      if(message){message.className="message";message.textContent="Keranjang "+selected.label+" berhasil diambil. Periksa kembali harga dan stok sebelum pembayaran.";}
+    } catch(error) { window.alert(error instanceof Error?error.message:"Gagal mengambil keranjang tersimpan."); }
+  });
+
   document.querySelector<HTMLButtonElement>("#pos-close-cash")?.addEventListener("click", async () => {
     if (cart.size > 0) {
       if (message) message.textContent = "Kosongkan keranjang sebelum menutup sesi kas.";
