@@ -144,13 +144,28 @@ export async function adjustLocalStock(
       userId: input.userId, tenantId: input.tenantId,
       permission: "inventory.manage", branchId: input.branchId,
     });
-    const duplicate = await database.query<{ id: string }>(
-      `SELECT id FROM stock_movements
+    const duplicate = await database.query<{
+      id: string; branch_id: string; warehouse_id: string; variant_id: string;
+      movement_type: string; quantity_milli: number; unit_cost: number;
+      note: string | null; created_by: string;
+    }>(
+      `SELECT id, branch_id, warehouse_id, variant_id, movement_type,
+         quantity_milli, unit_cost, note, created_by
+       FROM stock_movements
        WHERE tenant_id = ? AND reference_type = 'manual_adjustment'
          AND reference_id = ? LIMIT 1;`,
       [input.tenantId, input.clientTxId],
     );
     if (duplicate[0]) {
+      const existing = duplicate[0];
+      const expectedMovementType = input.deltaMilli > 0 ? "adjustment_in" : "adjustment_out";
+      if (existing.branch_id !== input.branchId || existing.variant_id !== input.variantId ||
+          Number(existing.quantity_milli) !== input.deltaMilli ||
+          Number(existing.unit_cost) !== input.unitCost ||
+          existing.movement_type !== expectedMovementType ||
+          existing.note !== reason || existing.created_by !== input.userId) {
+        throw new Error("ID transaksi penyesuaian sudah digunakan untuk data yang berbeda.");
+      }
       const current = await database.query<{ quantity_milli: number }>(
         `SELECT COALESCE(sb.quantity_milli, 0) AS quantity_milli
          FROM warehouses w LEFT JOIN stock_balances sb
