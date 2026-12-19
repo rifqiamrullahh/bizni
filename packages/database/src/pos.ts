@@ -91,11 +91,11 @@ export async function getLocalPosCatalog(
        AND sb.warehouse_id = w.id AND sb.variant_id = pv.id
      WHERE pv.tenant_id = ? AND p.status = 'active' AND p.deleted_at IS NULL
        AND pv.status = 'active' AND pv.deleted_at IS NULL AND COALESCE(bp.is_available, 1) = 1
-       AND (? = '' OR p.name LIKE '%' || ? || '%' OR pv.sku LIKE '%' || ? || '%'
+       AND (? = '' OR p.name LIKE '%' || ? || '%' OR pv.sku LIKE '%' || ? || '%' OR pv.id = ?
          OR EXISTS (SELECT 1 FROM product_barcodes pb2 WHERE pb2.tenant_id = pv.tenant_id
            AND pb2.variant_id = pv.id AND pb2.barcode LIKE '%' || ? || '%'))
      ORDER BY p.name COLLATE NOCASE, pv.is_default DESC, pv.created_at LIMIT 300;`,
-    [input.branchId, input.branchId, input.tenantId, term, term, term, term],
+    [input.branchId, input.branchId, input.tenantId, term, term, term, term, term],
   );
   return rows.map(row => ({
     variantId: row.variant_id, productName: row.product_name, variantName: row.variant_name,
