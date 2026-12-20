@@ -118,8 +118,8 @@ The desktop local database is authoritative for the current offline-only desktop
 - [x] Connect app-version and local schema-status commands from the main process through the isolated preload bridge.
 - [x] Upgrade Electron to patched release `45.8.1` after CI's dependency audit identified high-severity advisories in the previous version.
 - [ ] Validate typecheck, production build, and Electron Vite build in GitHub Actions.
-- [ ] Add business use-case IPC/API commands and replace the diagnostic-only renderer with the actual POS UI.
+- [x] Add permission-checked business IPC commands and the local POS, inventory, sales, purchasing, cash, and settings workflows.
 
 ### Current implementation boundary
 
-The Electron shell is an initial technical foundation, not a usable POS application. It opens and migrates a local database and exposes only version/schema diagnostics through a typed, sender-checked IPC bridge. No Windows installer has been generated, no Android shell exists yet, and no LAN host/client service has been implemented. The security audit is now passing after the Electron upgrade; the full CI pipeline and desktop bundle still need to pass.
+The Electron shell now contains a functional local-business workflow with permission-checked IPC, POS checkout, local sales and payment ledgers, inventory adjustments, stocktakes, warehouse transfers, purchasing, cash sessions, and backup/restore. The database remains local to one Windows installation. No Windows installer has been verified yet, no Android shell exists, and no LAN host/client or desktop-to-cloud synchronization service has been implemented.
