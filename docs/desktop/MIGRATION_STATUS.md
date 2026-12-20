@@ -49,7 +49,7 @@ Production and SaaS staging: untouched
 - [x] Add atomic local purchasing services for purchase orders, staged receiving, supplier payments, and purchase returns.
 - [x] Add purchasing workflow tests for partial/full receipt, stock projection, supplier balance, returns, idempotency, and rollback.
 
-- [x] Add first-run local business setup with owner role, all default permissions, branch, warehouse, store settings, and initial payment methods.
+- [x] Add first-run local business setup with owner role, all default permissions, branch, warehouse, store settings, and initial payment methods.\n- [x] Add an offline registration-to-login integration test using only local SQLite and PBKDF2 credentials.
 - [x] Add portable PBKDF2-SHA-256 password hashing and local profile authentication.
 - [x] Add local cash-session open, cash movement, and close/reconciliation workflows.
 - [x] Export local persistence services through the database package entry point.
@@ -70,7 +70,7 @@ CI run `50019848232` passed on commit `d4ed5fd`; CI run `50020962785` passed on 
 
 ## Current commit scope
 
-The work adds a separate domain package, six local SQLite migrations, a Node/Electron adapter, migration loader, atomic sales/purchasing/settlement services, first-run setup, local credentials/authentication, and cash-session reconciliation. The existing Next.js/Supabase app is not switched to this service yet; the new local flow is tested in isolation first.
+The work adds a separate domain package, 17 local SQLite migrations, a Node/Electron adapter, migration loader, atomic sales/purchasing/settlement services, offline first-run business registration, local credentials/authentication, and cash-session reconciliation. The Windows desktop first-run flow creates the owner, tenant, branch, warehouse, permissions, payment methods, and recovery material locally; login and account recovery use local credentials and SQLite, not Supabase Auth. A new integration test covers owner registration followed by successful and failed local authentication. The existing Next.js/Supabase app remains separate and is not required by the desktop runtime.
 
 ## Next milestones
 
@@ -123,3 +123,8 @@ The desktop local database is authoritative for the current offline-only desktop
 ### Current implementation boundary
 
 The Electron shell now contains a functional local-business workflow with permission-checked IPC, POS checkout, local sales and payment ledgers, inventory adjustments, stocktakes, warehouse transfers, purchasing, cash sessions, and backup/restore. The database remains local to one Windows installation. No Windows installer has been verified yet, no Android shell exists, and no LAN host/client or desktop-to-cloud synchronization service has been implemented.
+
+
+## Offline-first acceptance target
+
+The desktop runtime must not call Supabase, a remote authentication provider, or any network endpoint to start, register the first owner, log in, open the POS, commit sales, manage inventory, close cash sessions, view reports, print locally, or back up/restore data. Registration creates a local tenant and owner account. Cloud/LAN sync, if added later, is optional and must never block local writes or checkout. This target still requires an end-to-end Windows test with the network adapter disabled; passing unit tests alone is not proof of full offline operation.
