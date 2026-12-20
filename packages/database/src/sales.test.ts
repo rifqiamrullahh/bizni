@@ -348,6 +348,25 @@ describe("atomic local sale workflow", () => {
       .toEqual([{ count: 0 }]);
   });
 
+  it("rejects committing a sale against another branch's warehouse", async () => {
+    const { ts } = await setup();
+    await database!.query(
+      "INSERT INTO branches(id, tenant_id, code, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;",
+      ["branch-2", "tenant-1", "CB2", "Cabang Dua", ts, ts],
+    );
+    await database!.query(
+      "INSERT INTO warehouses(id, tenant_id, branch_id, code, name, is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?) RETURNING id;",
+      ["warehouse-2", "tenant-1", "branch-2", "UTAMA2", "Gudang Cabang Dua", ts, ts],
+    );
+
+    await expect(commitLocalSale(database!, sale(ts, {
+      warehouseId: "warehouse-2",
+    }))).rejects.toThrow("Gudang transaksi tidak aktif atau bukan milik cabang ini.");
+
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sales;")).toEqual([{ count: 0 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM invoice_sequences;")).toEqual([{ count: 0 }]);
+  });
+
   it("rejects insufficient stock with product, SKU, available and requested quantities without writing a sale", async () => {
     const { ts } = await setup();
     await expect(commitLocalSale(database!, sale(ts, {
