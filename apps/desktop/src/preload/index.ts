@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld("bizni", {
   backupDatabase: () => invoke("database:backup"),
   restoreDatabase: () => invoke("database:restore"),
   getSetupStatus: () => invoke("setup:get-status"),
+  getBusinessSettings: () => invoke("settings:business-get"),
+  saveBusinessSettings: (input: DesktopCommandMap["settings:business-save"]["input"]) => invoke("settings:business-save", input),
   getDashboardSummary: () => invoke("dashboard:get-summary"),
   getCashSession: () => invoke("cash:get-session"),
   listCashSessionHistory: (input: DesktopCommandMap["cash:list-history"]["input"]) => invoke("cash:list-history", input),
