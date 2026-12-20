@@ -2297,7 +2297,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       if (control === checkoutButton) continue;
       control.disabled = true;
     }
-    if (checkoutButton) checkoutButton.textContent = "Ulangi konfirmasi transaksi";
+    if (checkoutButton) { checkoutButton.disabled = false; checkoutButton.textContent = "Ulangi konfirmasi transaksi"; }
     if (paymentMessage) {
       paymentMessage.className = "message error";
       paymentMessage.textContent = "Status transaksi belum dapat dipastikan. Keranjang dikunci agar tidak berubah. Tekan ulangi konfirmasi untuk memeriksa transaksi yang sama.";
@@ -2310,7 +2310,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     const secondAmount = secondMethod ? Number(secondAmountInput?.value ?? 0) : 0;
     const firstAmount = quoteTotal - secondAmount;
     if (checkoutInProgress || (!pendingCheckoutPayload && (!method || cart.size === 0))) return;
-    if (secondMethod && (secondMethod.id === method.id || !Number.isSafeInteger(secondAmount) || secondAmount <= 0 || secondAmount >= quoteTotal)) {
+    if (!pendingCheckoutPayload && secondMethod && (secondMethod.id === method?.id || !Number.isSafeInteger(secondAmount) || secondAmount <= 0 || secondAmount >= quoteTotal)) {
       const targetMessage = paymentMessage ?? message;
       if (targetMessage) { targetMessage.className = "message error"; targetMessage.textContent = "Pilih metode kedua yang berbeda dan nominalnya harus lebih kecil dari total transaksi."; }
       secondAmountInput?.focus(); return;
