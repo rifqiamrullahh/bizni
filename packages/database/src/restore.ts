@@ -34,8 +34,8 @@ export async function restoreDatabaseFile(
     await copyFile(resolvedSource, temporary);
     await options.validate(temporary);
 
-    closeAttempted = true;
     await options.closeDatabase();
+    closeAttempted = true;
 
     await rename(resolvedTarget, rollback);
     movedOriginal = true;
