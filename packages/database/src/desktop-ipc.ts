@@ -1,5 +1,5 @@
 import type { LocalProductInput, LocalProductListRow, LocalProductOptions } from "./products";
-import type { LocalPosCatalogRow, LocalPosPaymentMethod, LocalPosCheckoutResult } from "./pos";
+import type { LocalPosCatalogRow, LocalPosPaymentMethod, LocalPosCheckoutInput, LocalPosCheckoutResult } from "./pos";
 import type { LocalSuspendedCart, LocalSuspendedCartLine } from "./suspended-carts";
 import type { LocalCashSessionSummary, CashSessionResult } from "./cash";
 import type { LocalInventoryRow, LocalInventoryMovement } from "./inventory";
@@ -48,7 +48,7 @@ export interface DesktopCommandMap {
   "pos:get-tax-config": { input: undefined; output: { enabled: boolean; rateBp: number; inclusive: boolean; loyalty: { isActive:boolean; pointValue:number; minRedeemPoints:number; maxRedeemBp:number } } };
   "pos:list-printers": { input: undefined; output: Array<{ name: string; displayName: string; isDefault: boolean }> };
   "pos:print-receipt": { input: { paperWidth: 58 | 80; printerName?: string | null }; output: { success: true } };
-  "pos:checkout-intent-save": { input: { clientTxId: string; payload: import("./pos").LocalPosCheckoutInput }; output: { saved: true } };\n  "pos:checkout-intent-get": { input: undefined; output: { clientTxId: string; payload: import("./pos").LocalPosCheckoutInput } | null };\n  "pos:checkout-intent-clear": { input: { clientTxId: string }; output: { cleared: true } };\n  "pos:checkout": { input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; payments?: Array<{ paymentMethodId: string; amount: number; tendered: number; reference?: string | null }>; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null; redeemPoints?: number; clientTxId?: string }; output: LocalPosCheckoutResult };
+  "pos:checkout-intent-save": { input: { clientTxId: string; payload: Omit<LocalPosCheckoutInput, "userId" | "tenantId" | "branchId"> }; output: { saved: true } };\n  "pos:checkout-intent-get": { input: undefined; output: { clientTxId: string; payload: Omit<LocalPosCheckoutInput, "userId" | "tenantId" | "branchId"> } | null };\n  "pos:checkout-intent-clear": { input: { clientTxId: string }; output: { cleared: true } };\n  "pos:checkout": { input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; payments?: Array<{ paymentMethodId: string; amount: number; tendered: number; reference?: string | null }>; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null; redeemPoints?: number; clientTxId?: string }; output: LocalPosCheckoutResult };
   "pos:list-customers": { input: { search?: string }; output: LocalPosCustomer[] };
   "sales:list": { input: { search?: string }; output: LocalSaleHistoryRow[] };
   "sales:get": { input: { saleId:string }; output: LocalSaleDetail | null };
