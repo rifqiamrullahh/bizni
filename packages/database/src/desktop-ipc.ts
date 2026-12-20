@@ -25,6 +25,8 @@ export interface DesktopCommandMap {
   "database:backup": { input: undefined; output: { saved: boolean; schemaVersion: number } };
   "database:restore": { input: undefined; output: { restored: boolean; schemaVersion: number } };
   "setup:get-status": { input: undefined; output: { initialized: boolean } };
+  "settings:business-get": { input: undefined; output: import("./business-settings").LocalBusinessSettings };
+  "settings:business-save": { input: { settings: import("./business-settings").LocalBusinessSettingsInput }; output: import("./business-settings").LocalBusinessSettings };
   "dashboard:get-summary": {
     input: undefined;
     output: {
@@ -157,7 +159,7 @@ export function registerDesktopIpc(
     ipc.handle(channel, async (event, input) => {
       if (!isTrustedSender(event.sender)) throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
       if ((channel === "app:get-version" || channel === "database:get-status" || channel === "database:backup" || channel === "database:restore" ||
-           channel === "setup:get-status" || channel === "dashboard:get-summary" ||
+           channel === "setup:get-status" || channel === "dashboard:get-summary" || channel === "settings:business-get" ||
            channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" || channel === "cash:list-history" || channel === "cash:list-movements" ||
            channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "team:roles-list" || channel === "team:staff-list" || channel === "team:branches-list" || channel === "suppliers:list" ||
            channel === "purchases:list" || channel === "loyalty:memberships-list" || channel === "loyalty:rules-get" || channel === "pos:get-payment-methods" || channel === "pos:suspended-list" ||
