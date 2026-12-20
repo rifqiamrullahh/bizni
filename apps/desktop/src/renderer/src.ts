@@ -593,35 +593,54 @@ async function renderSales(session: Extract<BizniSession, { authenticated: true 
       <p class="description">Maksimal 200 transaksi terbaru pada cabang aktif. Data tersimpan lokal.</p></div>
       <div class="heading-actions"><button id="sales-back" class="secondary" type="button">Dashboard</button><button id="sales-pos" type="button">Buka kasir</button></div></div>
     <section class="panel recent-panel">
-      <form id="sales-search" class="search-bar"><input name="search" value="${escapeHtml(search)}" maxlength="100" placeholder="Cari nomor nota atau nama pelanggan…" /><button type="submit">Cari</button></form>
+      <form id="sales-search" class="search-bar"><input name="search" value="${escapeHtml(search)}" maxlength="100" placeholder="Cari nomor nota atau nama pelanggan…" /><select name="status"><option value="all">Semua status</option><option value="completed">Selesai</option><option value="voided">Dibatalkan</option><option value="partially_returned">Retur sebagian</option><option value="returned">Diretur</option></select><label>Dari tanggal<input name="startDate" type="date" /></label><label>Sampai tanggal<input name="endDate" type="date" /></label><button type="submit">Terapkan</button></form>
+      <p id="sales-filter-summary" class="muted"></p>
       <div id="sales-history"><p class="muted">Memuat riwayat…</p></div>
     </section>`;
   document.querySelector<HTMLButtonElement>("#sales-back")?.addEventListener("click", () => void renderHome(session));
   document.querySelector<HTMLButtonElement>("#sales-pos")?.addEventListener("click", () => void renderPos(session));
-  document.querySelector<HTMLFormElement>("#sales-search")?.addEventListener("submit", event => {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget as HTMLFormElement);
-    void renderSales(session, String(data.get("search") ?? "").trim());
-  });
+  const form = document.querySelector<HTMLFormElement>("#sales-search");
   const target = document.getElementById("sales-history");
-  try {
-    const rows = await window.bizni.listSales({search});
-    if (!target) return;
-    const status: Record<SaleHistoryRow["status"], string> = {
-      completed:"Selesai", voided:"Dibatalkan", partially_returned:"Retur sebagian", returned:"Diretur",
-    };
-    target.innerHTML = rows.length ? `<div class="sales-list">${rows.map(sale => `
+  const summary = document.getElementById("sales-filter-summary");
+  const status: Record<SaleHistoryRow["status"], string> = {
+    completed:"Selesai", voided:"Dibatalkan", partially_returned:"Retur sebagian", returned:"Diretur",
+  };
+  let allRows: SaleHistoryRow[] = [];
+  const renderRows = () => {
+    if (!target || !form) return;
+    const data = new FormData(form);
+    const selectedStatus = String(data.get("status") ?? "all");
+    const startDate = String(data.get("startDate") ?? "");
+    const endDate = String(data.get("endDate") ?? "");
+    const filtered = allRows.filter(sale => {
+      const day = sale.createdAt.slice(0, 10);
+      return (selectedStatus === "all" || sale.status === selectedStatus) &&
+        (!startDate || day >= startDate) && (!endDate || day <= endDate);
+    });
+    if (summary) summary.textContent = "Menampilkan " + filtered.length + " dari " + allRows.length + " transaksi terbaru pada cabang aktif. Filter tanggal berlaku pada data maksimal 200 transaksi yang dimuat.";
+    target.innerHTML = filtered.length ? `<div class="sales-list">${filtered.map(sale => `
       <article class="sale-row"><div><strong>${escapeHtml(sale.invoiceNumber)}</strong>
         <span>${escapeHtml(new Date(sale.createdAt).toLocaleString("id-ID"))} · ${escapeHtml(sale.customerName || "Pelanggan umum")}</span>
         <span>${escapeHtml(status[sale.status])} · ${sale.itemCount} item · Kasir: ${escapeHtml(sale.cashierName)}</span>
         ${sale.dueAmount > 0 ? `<span class="stock-negative">Sisa tagihan: ${moneyFormat(sale.dueAmount)}</span>` : ""}
       </div><div class="sale-actions"><strong>${moneyFormat(sale.grandTotal)}</strong><button type="button" class="secondary small" data-sale-detail="${escapeHtml(sale.id)}">Detail</button></div></article>`).join("")}</div>`
-      : '<p class="muted">Transaksi tidak ditemukan.</p>';
+      : '<p class="muted">Tidak ada transaksi yang sesuai filter.</p>';
+    target.querySelectorAll<HTMLButtonElement>("[data-sale-detail]").forEach(button=>button.addEventListener("click",()=>void renderSaleDetail(session,button.dataset.saleDetail||"",search)));
+  };
+  form?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const nextSearch = String(data.get("search") ?? "").trim();
+    if (nextSearch !== search) { void renderSales(session, nextSearch); return; }
+    renderRows();
+  });
+  try {
+    allRows = await window.bizni.listSales({search});
+    renderRows();
   } catch (error) {
     if (target) target.textContent = error instanceof Error ? error.message : "Riwayat penjualan gagal dimuat.";
   }
-
-  target?.querySelectorAll<HTMLButtonElement>("[data-sale-detail]").forEach(button=>button.addEventListener("click",()=>void renderSaleDetail(session,button.dataset.saleDetail||"",search)));}
+}
 async function renderSaleDetail(session: Extract<BizniSession, { authenticated: true }>, saleId:string, search:string):Promise<void>{
   if(!appRoot)return;
   appRoot.innerHTML='<div class="page-heading"><div><p class="eyebrow">PENJUALAN</p><h1>Detail transaksi</h1></div><div class="heading-actions"><button id="detail-back" class="secondary">Kembali</button></div></div><section id="sale-detail" class="panel"><p class="muted">Memuat detail…</p></section>';
