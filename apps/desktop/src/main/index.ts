@@ -260,6 +260,9 @@ function registerApplicationIpc(): void {
       });
       if (result.canceled || !result.filePath) throw new Error("Pembuatan backup dibatalkan.");
       const destination = resolve(result.filePath);
+      if (destination === resolve(localDatabasePath())) {
+        throw new Error("Lokasi backup tidak boleh menimpa database Bizni yang sedang digunakan.");
+      }
       const temporary = destination + "." + randomUUID() + ".tmp";
       const previous = destination + "." + randomUUID() + ".previous";
       let movedPrevious = false;
