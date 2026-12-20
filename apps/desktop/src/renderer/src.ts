@@ -145,7 +145,10 @@ declare global {
       getPosTaxConfig(): Promise<PosTaxConfig>;
       listPrinters(): Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
       printReceipt(input: { paperWidth: 58 | 80; printerName?: string | null }): Promise<{ success: true }>;
-      savePendingCheckout(input:{clientTxId:string;payload:Parameters<typeof window.bizni.checkoutPos>[0]}):Promise<{saved:true}>;\n      getPendingCheckout():Promise<{clientTxId:string;payload:Parameters<typeof window.bizni.checkoutPos>[0]}|null>;\n      clearPendingCheckout(input:{clientTxId:string}):Promise<{cleared:true}>;\n      checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; cashSessionId: string; tendered?: number; payments?: Array<{paymentMethodId:string;amount:number;tendered:number}>; note?: string | null; customerId?: string | null; redeemPoints?:number; clientTxId?:string }): Promise<PosCheckoutResult>;
+      savePendingCheckout(input:{clientTxId:string;payload:Parameters<typeof window.bizni.checkoutPos>[0]}):Promise<{saved:true}>;
+      getPendingCheckout():Promise<{clientTxId:string;payload:Parameters<typeof window.bizni.checkoutPos>[0]}|null>;
+      clearPendingCheckout(input:{clientTxId:string}):Promise<{cleared:true}>;
+      checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; cashSessionId: string; tendered?: number; payments?: Array<{paymentMethodId:string;amount:number;tendered:number}>; note?: string | null; customerId?: string | null; redeemPoints?:number; clientTxId?:string }): Promise<PosCheckoutResult>;
       listCustomers(input: { search?: string }): Promise<CustomerRow[]>;
       saveCustomer(input: { customer: { id?: string|null; name:string; whatsapp?:string|null; email?:string|null; address?:string|null; memberNumber?:string|null; membershipId?:string|null; isMember?:boolean; creditLimit?:number|null; note?:string|null } }): Promise<{id:string;created:boolean}>;
       getCustomerSalesHistory(input:{customerId:string}):Promise<CustomerSaleHistoryRow[]>;
@@ -1376,7 +1379,8 @@ async function renderInventory(session: Extract<BizniSession, { authenticated: t
     <div class="page-heading"><div><p class="eyebrow">PERSEDIAAN</p><h1>Stok barang</h1><p class="description">Pantau saldo stok dan catat penyesuaian masuk atau keluar. Semua perubahan tersimpan di buku pergerakan stok.</p></div>
     <div class="heading-actions"><button id="open-stock-transfers" class="secondary" type="button">Transfer antar-gudang</button><button id="start-stocktake" type="button">Mulai stok opname</button><button id="back-dashboard" class="secondary" type="button">Dashboard</button><button id="inventory-products" class="secondary" type="button">Kelola produk</button></div></div>
     <form id="inventory-search" class="search-bar"><input name="search" value="${escapeHtml(search)}" placeholder="Cari produk, SKU, atau barcode…" /><button type="submit">Cari</button></form>
-    <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">SESI OPNAME</p><h2>Stok opname tersimpan</h2></div></div><div id="stocktake-sessions"><p class="muted">Memuat sesi opname…</p></div></section>\n    <div id="inventory-list" class="product-list"><p class="muted">Memuat stok…</p></div>
+    <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">SESI OPNAME</p><h2>Stok opname tersimpan</h2></div></div><div id="stocktake-sessions"><p class="muted">Memuat sesi opname…</p></div></section>
+    <div id="inventory-list" class="product-list"><p class="muted">Memuat stok…</p></div>
     <section class="panel recent-panel inventory-history"><div class="section-heading"><div><p class="eyebrow">BUKU STOK</p><h2>Pergerakan terbaru</h2></div></div><div id="inventory-movements"><p class="muted">Memuat riwayat…</p></div></section>`;
   document.querySelector<HTMLButtonElement>("#back-dashboard")?.addEventListener("click", () => void renderHome(session));
   document.querySelector<HTMLButtonElement>("#open-stock-transfers")?.addEventListener("click", () => void renderStockTransfers(session));
@@ -2356,7 +2360,12 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       pendingCheckoutClientTxId = null;
       pendingCheckoutPayload = null;
       checkoutRecoveryRequired = false;
-      if (recoveringPersistedCheckout) {\n        appRoot.innerHTML = `<section class="panel"><h2>Transaksi berhasil dipastikan</h2><p>No. invoice: <strong>${escapeHtml(result.invoiceNumber)}</strong></p><p>Total: <strong>${moneyFormat(result.grandTotal)}</strong></p><p class="message success">Transaksi sudah tersimpan. Silakan periksa riwayat penjualan atau cetak nota dari detail transaksi.</p><button id="receipt-return" type="button">Kembali ke kasir</button></section>`;\n        document.querySelector<HTMLButtonElement>("#receipt-return")?.addEventListener("click", () => void renderPos(session));\n        return;\n      }\n      const receiptTime = new Date().toLocaleString("id-ID");
+      if (recoveringPersistedCheckout) {
+        appRoot.innerHTML = `<section class="panel"><h2>Transaksi berhasil dipastikan</h2><p>No. invoice: <strong>${escapeHtml(result.invoiceNumber)}</strong></p><p>Total: <strong>${moneyFormat(result.grandTotal)}</strong></p><p class="message success">Transaksi sudah tersimpan. Silakan periksa riwayat penjualan atau cetak nota dari detail transaksi.</p><button id="receipt-return" type="button">Kembali ke kasir</button></section>`;
+        document.querySelector<HTMLButtonElement>("#receipt-return")?.addEventListener("click", () => void renderPos(session));
+        return;
+      }
+      const receiptTime = new Date().toLocaleString("id-ID");
       document.documentElement.style.setProperty("--receipt-width", readPrintSettings().paperWidth + "mm");
       appRoot.innerHTML = `
         <section class="receipt-print">
