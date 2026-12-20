@@ -1,9 +1,30 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { NodeSqliteAdapter } from "./node-sqlite";
 
 describe("NodeSqliteAdapter", () => {
   let database: NodeSqliteAdapter | undefined;
   afterEach(() => database?.close());
+
+  it("uses WAL journaling and FULL synchronous durability for file databases", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bizni-sqlite-"));
+    const db = new NodeSqliteAdapter(join(directory, "bizni.sqlite"));
+    database = db;
+    try {
+      const journal = await db.query<{ journal_mode: string }>("PRAGMA journal_mode;");
+      const synchronous = await db.query<{ synchronous: number }>("PRAGMA synchronous;");
+      const checkpoint = await db.query<{ wal_autocheckpoint: number }>("PRAGMA wal_autocheckpoint;");
+      expect(journal[0]?.journal_mode).toBe("wal");
+      expect(Number(synchronous[0]?.synchronous)).toBe(2);
+      expect(Number(checkpoint[0]?.wal_autocheckpoint)).toBe(1000);
+    } finally {
+      db.close();
+      database = undefined;
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 
   it("enables foreign keys and executes parameterized queries", async () => {
     const db = new NodeSqliteAdapter(":memory:");
