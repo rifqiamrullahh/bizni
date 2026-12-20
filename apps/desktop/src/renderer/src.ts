@@ -2293,6 +2293,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   let pendingCheckoutClientTxId: string | null = null;
   let pendingCheckoutPayload: Parameters<typeof window.bizni.checkoutPos>[0] | null = null;
   let checkoutRecoveryRequired = false;
+  let recoveringPersistedCheckout = false;
   const lockCheckoutAttempt = () => {
     checkoutRecoveryRequired = true;
     for (const control of appRoot.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(
@@ -2319,7 +2320,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       if (targetMessage) { targetMessage.className = "message error"; targetMessage.textContent = "Pilih metode kedua yang berbeda dan nominalnya harus lebih kecil dari total transaksi."; }
       secondAmountInput?.focus(); return;
     }
-    const firstTendered = method.type === "cash" ? Number(tenderedInput?.value ?? 0) : firstAmount;
+    const firstTendered = method?.type === "cash" ? Number(tenderedInput?.value ?? 0) : firstAmount;
     if (!Number.isSafeInteger(firstTendered) || firstTendered < firstAmount) {
       const targetMessage = paymentMessage ?? message;
       if (targetMessage) { targetMessage.className = "message error"; targetMessage.textContent = "Uang diterima metode pertama belum mencukupi nominal pembayaran."; }
@@ -2348,8 +2349,8 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (!pendingCheckoutPayload) {
       pendingCheckoutPayload = {
         lines: [...cart.values()].map(line => ({variantId:line.item.variantId,quantityMilli:line.quantityMilli})),
-        paymentMethodId: method.id, tendered: firstTendered, cashSessionId: cashSession.id, note,
-        ...(secondMethod ? {payments:[{paymentMethodId:method.id,amount:firstAmount,tendered:firstTendered},{paymentMethodId:secondMethod.id,amount:secondAmount,tendered:secondAmount}]} : {}),
+        paymentMethodId: method!.id, tendered: firstTendered, cashSessionId: cashSession.id, note,
+        ...(secondMethod ? {payments:[{paymentMethodId:method!.id,amount:firstAmount,tendered:firstTendered},{paymentMethodId:secondMethod.id,amount:secondAmount,tendered:secondAmount}]} : {}),
         customerId: customer?.id ?? null,
         redeemPoints: Number(redeemPointsInput?.value ?? 0),
         clientTxId: pendingCheckoutClientTxId!,
@@ -2361,6 +2362,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       pendingCheckoutPayload = null;
       checkoutRecoveryRequired = false;
       if (recoveringPersistedCheckout) {
+        recoveringPersistedCheckout = false;
         appRoot.innerHTML = `<section class="panel"><h2>Transaksi berhasil dipastikan</h2><p>No. invoice: <strong>${escapeHtml(result.invoiceNumber)}</strong></p><p>Total: <strong>${moneyFormat(result.grandTotal)}</strong></p><p class="message success">Transaksi sudah tersimpan. Silakan periksa riwayat penjualan atau cetak nota dari detail transaksi.</p><button id="receipt-return" type="button">Kembali ke kasir</button></section>`;
         document.querySelector<HTMLButtonElement>("#receipt-return")?.addEventListener("click", () => void renderPos(session));
         return;
@@ -2375,7 +2377,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
           ${receiptLines.map(line => `<div class="receipt-line"><span>${escapeHtml(line.name)}<br />${quantityFormat(line.quantity)} × ${moneyFormat(line.price)}</span><strong>${moneyFormat(line.lineTotal)}</strong></div>`).join("")}
           ${result.pointsRedeemed > 0 ? `<div class="receipt-line"><span>Penukaran ${result.pointsRedeemed} poin</span><strong>−${moneyFormat(result.loyaltyDiscount)}</strong></div>` : ""}
           <hr /><div class="receipt-line"><strong>Total</strong><strong>${moneyFormat(result.grandTotal)}</strong></div>
-          ${(secondMethod ? [{name:method.name,amount:firstAmount},{name:secondMethod.name,amount:secondAmount}] : [{name:method.name,amount:result.paidAmount}]).map(payment => `<div class="receipt-line"><span>${escapeHtml(payment.name)}</span><span>${moneyFormat(payment.amount)}</span></div>`).join("")}
+          ${(secondMethod ? [{name:method.name,amount:firstAmount},{name:secondMethod.name,amount:secondAmount}] : [{name:method!.name,amount:result.paidAmount}]).map(payment => `<div class="receipt-line"><span>${escapeHtml(payment.name)}</span><span>${moneyFormat(payment.amount)}</span></div>`).join("")}
           <div class="receipt-line"><span>Kembalian</span><strong>${moneyFormat(result.changeAmount)}</strong></div>
           ${note ? `<p>Catatan: ${escapeHtml(note)}</p>` : ""}
           <hr /><p class="receipt-thanks">Terima kasih telah berbelanja.</p>
@@ -2451,7 +2453,17 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (customerSelect) customerSelect.innerHTML = `<option value="">Pelanggan umum</option>` + customers.map(customer => `<option value="${customer.id}">${escapeHtml(customer.name)}${customer.isMember ? " · Member" : ""}${customer.whatsapp ? " · " + escapeHtml(customer.whatsapp) : ""}</option>`).join("");
     if (!methods.length && message) message.textContent = "Belum ada metode pembayaran aktif.";
     renderCatalog(); renderCart(); renderTotals();
-    const searchInput = document.querySelector<HTMLInputElement>('#pos-search input[name="search"]'); searchInput?.focus();
+    const pending = await window.bizni.getPendingCheckout();
+    if (pending) {
+      pendingCheckoutClientTxId = pending.clientTxId;
+      pendingCheckoutPayload = { ...pending.payload, clientTxId: pending.clientTxId };
+      recoveringPersistedCheckout = true;
+      if (paymentModal) paymentModal.hidden = false;
+      lockCheckoutAttempt();
+      if (paymentMessage) paymentMessage.textContent = "Ditemukan transaksi yang belum mendapat konfirmasi. Tekan ulangi konfirmasi untuk memeriksa transaksi yang sama.";
+    } else {
+      const searchInput = document.querySelector<HTMLInputElement>('#pos-search input[name="search"]'); searchInput?.focus();
+    }
   } catch(error) {
     if (itemsElement) itemsElement.textContent = error instanceof Error ? error.message : "Kasir gagal dimuat.";
   }
