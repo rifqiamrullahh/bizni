@@ -2321,7 +2321,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       secondAmountInput?.focus(); return;
     }
     const firstTendered = method?.type === "cash" ? Number(tenderedInput?.value ?? 0) : firstAmount;
-    if (!Number.isSafeInteger(firstTendered) || firstTendered < firstAmount) {
+    if (!pendingCheckoutPayload && (!Number.isSafeInteger(firstTendered) || firstTendered < firstAmount)) {
       const targetMessage = paymentMessage ?? message;
       if (targetMessage) { targetMessage.className = "message error"; targetMessage.textContent = "Uang diterima metode pertama belum mencukupi nominal pembayaran."; }
       tenderedInput?.focus(); tenderedInput?.select(); return;
