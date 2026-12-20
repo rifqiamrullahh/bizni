@@ -24,3 +24,5 @@ export * from "./stock-transfer";
 export * from "./team";
 export * from "./reports";
 export * from "./receivables";
+
+export * from "./business-settings";
