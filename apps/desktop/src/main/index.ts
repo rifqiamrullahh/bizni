@@ -16,6 +16,7 @@ import { hashLocalPassword, hashLocalPin, verifyLocalPin } from "../../../../pac
 import { getLocalRecoveryRecord, recordLocalRecoveryFailure, resetLocalCredentials } from "../../../../packages/database/src/recovery";
 import { authenticateLocalUser } from "../../../../packages/database/src/auth";
 import { isBizniInitialized, setupLocalBusiness } from "../../../../packages/database/src/setup";
+import { getLocalBusinessSettings, saveLocalBusinessSettings } from "../../../../packages/database/src/business-settings";
 import { assertLocalAuthorization } from "../../../../packages/database/src/authorization";
 import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalProduct, archiveLocalProduct, type LocalProductInput } from "../../../../packages/database/src/products";
 import { previewProductImport, type ProductImportMapping, type ProductImportRecord } from "../../../../packages/database/src/product-import";
@@ -307,6 +308,32 @@ function registerApplicationIpc(): void {
     "setup:get-status": async () => ({
       initialized: await isBizniInitialized(requireDatabase()),
     }),
+    "settings:business-get": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membuka pengaturan usaha.");
+      return getLocalBusinessSettings(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId });
+    },
+    "settings:business-save": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk mengubah pengaturan usaha.");
+      const value = inputObject(raw);
+      const settings = inputObject(value.settings);
+      return saveLocalBusinessSettings(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId,
+        settings: {
+          businessName: requiredText(settings.businessName, "Nama usaha", 2, 120),
+          storeName: requiredText(settings.storeName, "Nama toko", 1, 120),
+          address: settings.address == null ? null : requiredText(settings.address, "Alamat", 0, 500),
+          whatsapp: settings.whatsapp == null ? null : requiredText(settings.whatsapp, "WhatsApp", 0, 20),
+          email: settings.email == null ? null : requiredText(settings.email, "Email", 0, 254),
+          taxEnabled: settings.taxEnabled === true, taxRateBp: Number(settings.taxRateBp),
+          taxInclusive: settings.taxInclusive === true, taxLabel: requiredText(settings.taxLabel, "Label pajak", 1, 24),
+          invoicePrefix: requiredText(settings.invoicePrefix, "Awalan nota", 1, 10),
+          invoiceReset: settings.invoiceReset as "daily" | "monthly" | "yearly" | "never",
+          allowCreditSales: settings.allowCreditSales === true, maxCashierDiscountBp: Number(settings.maxCashierDiscountBp),
+        },
+      });
+    },
     "dashboard:get-summary": async () => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk membuka dashboard.");
