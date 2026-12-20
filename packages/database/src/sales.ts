@@ -287,6 +287,12 @@ export async function commitLocalSale(
     );
     if (!branch[0]) throw new Error("Cabang tidak ditemukan.");
 
+    const warehouses = await database.query<{ id: string }>(
+      "SELECT id FROM warehouses WHERE tenant_id = ? AND id = ? AND branch_id = ? AND status = 'active';",
+      [input.tenantId, input.warehouseId, input.branchId],
+    );
+    if (!warehouses[0]) throw new Error("Gudang transaksi tidak aktif atau bukan milik cabang ini.");
+
     const variantIds = [...new Set(input.items.map((item) => item.variantId))];
     const variants = await database.query<VariantRow>(
       `SELECT pv.id, p.name AS product_name, pv.sku, p.track_stock, p.status, p.deleted_at,
