@@ -529,6 +529,64 @@ function registerApplicationIpc(): void {
       });
       return { success: true as const };
     },
+    "pos:checkout-intent-save": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk menyimpan pemulihan transaksi.");
+      const value = inputObject(raw);
+      const clientTxId = requiredText(value.clientTxId, "ID transaksi", 1, 64);
+      const payload = inputObject(value.payload);
+      if (payload.clientTxId !== clientTxId || !Array.isArray(payload.lines) || payload.lines.length < 1 || payload.lines.length > 100) {
+        throw new Error("Data pemulihan transaksi tidak valid.");
+      }
+      await assertLocalAuthorization(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, permission: "pos.access", branchId: session.branchId,
+      });
+      const payloadJson = JSON.stringify(payload);
+      if (payloadJson.length > 100_000) throw new Error("Data transaksi terlalu besar untuk disimpan.");
+      const db = requireDatabase();
+      const existing = await db.query<{payload_json:string}>(
+        "SELECT payload_json FROM pos_checkout_intents WHERE tenant_id=? AND client_tx_id=? LIMIT 1;",
+        [session.tenantId, clientTxId],
+      );
+      if (existing[0]) {
+        if (existing[0].payload_json !== payloadJson) throw new Error("ID transaksi sudah terikat pada rincian checkout lain.");
+        return { saved: true as const };
+      }
+      const now = new Date().toISOString();
+      await db.exec(
+        "INSERT INTO pos_checkout_intents (id,tenant_id,branch_id,user_id,client_tx_id,payload_json,created_at,updated_at) VALUES (" +
+        [randomUUID(),session.tenantId,session.branchId,session.user.id,clientTxId,payloadJson,now,now].map(v => "'" + String(v).replaceAll("'","''") + "'").join(",") + ");"
+      );
+      return { saved: true as const };
+    },
+    "pos:checkout-intent-get": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk memulihkan transaksi.");
+      await assertLocalAuthorization(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, permission: "pos.access", branchId: session.branchId,
+      });
+      const rows = await requireDatabase().query<{client_tx_id:string;payload_json:string}>(
+        "SELECT client_tx_id,payload_json FROM pos_checkout_intents WHERE tenant_id=? AND branch_id=? AND user_id=? ORDER BY created_at LIMIT 1;",
+        [session.tenantId,session.branchId,session.user.id],
+      );
+      if (!rows[0]) return null;
+      return { clientTxId: rows[0].client_tx_id, payload: JSON.parse(rows[0].payload_json) };
+    },
+    "pos:checkout-intent-clear": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk menghapus status pemulihan transaksi.");
+      const value = inputObject(raw);
+      const clientTxId = requiredText(value.clientTxId, "ID transaksi", 1, 64);
+      await assertLocalAuthorization(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId, permission: "pos.access", branchId: session.branchId,
+      });
+      await requireDatabase().exec(
+        "DELETE FROM pos_checkout_intents WHERE tenant_id='" + session.tenantId.replaceAll("'","''") +
+        "' AND branch_id='" + session.branchId.replaceAll("'","''") + "' AND user_id='" +
+        session.user.id.replaceAll("'","''") + "' AND client_tx_id='" + clientTxId.replaceAll("'","''") + "';"
+      );
+      return { cleared: true as const };
+    },
     "pos:checkout": async (raw) => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk membuat transaksi.");
