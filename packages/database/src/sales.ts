@@ -386,7 +386,7 @@ export async function commitLocalSale(
     }
 
     const period = input.createdAt.slice(0, 10);
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(period)) throw new Error("Tanggal transaksi tidak valid.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(period)) throw new Error("Tanggal transaksi tidak valid.");
     const businessSettings = await database.query<{invoice_prefix:string;invoice_reset:string;allow_credit_sales:number}>(
       "SELECT invoice_prefix,invoice_reset,allow_credit_sales FROM store_settings WHERE tenant_id=? LIMIT 1;",
       [input.tenantId],
