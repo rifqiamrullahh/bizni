@@ -1,6 +1,6 @@
 # Bizni Desktop & Android — Migration Status
 
-Last updated: 2026-12-17  
+Last updated: 2026-12-20  
 Working branch: `desktop-migration`  
 Production and SaaS staging: untouched
 
@@ -80,6 +80,20 @@ The work adds a separate domain package, six local SQLite migrations, a Node/Ele
 4. Add the Android SQLite adapter and Capacitor shell.
 5. Implement Windows-hosted LAN API, Android client outbox, idempotency, and reconciliation.
 6. Add backup/restore, signed offline licensing, installers, and release verification.
+
+## Milestone 4 — Desktop transaction and stock reliability
+
+- [x] Persist desktop sales atomically in SQLite with client transaction idempotency.
+- [x] Persist prepared checkout intents before commit and recover ambiguous checkouts after renderer/app restart.
+- [x] Keep sale, payment, receivable, loyalty, stock movement, and invoice-sequence writes within SQLite transactions.
+- [x] Enable WAL journaling, FULL synchronous durability, automatic checkpoints, foreign keys, and bounded busy timeout in the Node/Electron adapter.
+- [x] Prevent manual stock-out adjustments from creating a negative warehouse balance.
+- [x] Enforce append-only stock movement history while allowing the projection trigger's one-time balance snapshot update.
+- [x] Add integration coverage for SQLite journal settings, stock adjustment guard, migration chain, and stock-ledger immutability.
+- [ ] Complete full CI verification for the latest reliability changes.
+- [ ] Implement and test desktop-to-server/LAN synchronization. The Windows desktop currently operates against its local SQLite database; the existing Dexie/Supabase web outbox is a separate implementation and is not connected to this desktop database.
+
+The desktop local database is authoritative for the current offline-only desktop workflow. A future sync layer must not copy database files between devices. It should replay immutable business events/commands with stable idempotency keys, explicit conflict states, and server-side reconciliation. Stock must be reconciled from stock movements rather than overwriting stock balance snapshots.
 
 ## Safety rules
 
