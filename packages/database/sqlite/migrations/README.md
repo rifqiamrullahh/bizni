@@ -10,6 +10,7 @@
 - Use `INTEGER` for Rupiah and milli-quantity values; never SQLite REAL for business arithmetic.
 - Use `TEXT` for UUIDs and ISO-8601 UTC timestamps.
 - Store JSON as validated JSON text, with `json_valid` checks where SQLite JSON support is guaranteed by the minimum supported SQLite build.
+- Stock movements are append-only. Only the insert trigger may set `balance_after_milli` once after applying a movement; all other updates and deletes must be rejected.
 
 
 ## Runtime contract
