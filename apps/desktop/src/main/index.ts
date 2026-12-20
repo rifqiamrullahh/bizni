@@ -590,6 +590,27 @@ function registerApplicationIpc(): void {
       );
       return { cleared: true as const };
     },
+    "pos:checkout-intent-cancel": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membatalkan pemulihan transaksi.");
+      const value = inputObject(raw);
+      const clientTxId = requiredText(value.clientTxId, "ID transaksi", 1, 64);
+      const db = requireDatabase();
+      await assertLocalAuthorization(db, {
+        userId: session.user.id, tenantId: session.tenantId, permission: "pos.access", branchId: session.branchId,
+      });
+      const committed = await db.query<{id:string}>(
+        "SELECT id FROM sales WHERE tenant_id=? AND branch_id=? AND client_tx_id=? LIMIT 1;",
+        [session.tenantId, session.branchId, clientTxId],
+      );
+      if (committed[0]) throw new Error("Transaksi sudah tersimpan. Ulangi konfirmasi untuk memulihkan hasilnya; jangan batalkan.");
+      await db.exec(
+        "DELETE FROM pos_checkout_intents WHERE tenant_id='" + session.tenantId.replaceAll("'","''") +
+        "' AND branch_id='" + session.branchId.replaceAll("'","''") + "' AND user_id='" +
+        session.user.id.replaceAll("'","''") + "' AND client_tx_id='" + clientTxId.replaceAll("'","''") + "';"
+      );
+      return { cancelled: true as const };
+    },
     "pos:checkout": async (raw) => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk membuat transaksi.");
