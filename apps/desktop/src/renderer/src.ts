@@ -148,6 +148,7 @@ declare global {
       savePendingCheckout(input:{clientTxId:string;payload:Parameters<typeof window.bizni.checkoutPos>[0]}):Promise<{saved:true}>;
       getPendingCheckout():Promise<{clientTxId:string;payload:Parameters<typeof window.bizni.checkoutPos>[0]}|null>;
       clearPendingCheckout(input:{clientTxId:string}):Promise<{cleared:true}>;
+      cancelPendingCheckout(input:{clientTxId:string}):Promise<{cancelled:true}>;
       checkoutPos(input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; cashSessionId: string; tendered?: number; payments?: Array<{paymentMethodId:string;amount:number;tendered:number}>; note?: string | null; customerId?: string | null; redeemPoints?:number; clientTxId?:string }): Promise<PosCheckoutResult>;
       listCustomers(input: { search?: string }): Promise<CustomerRow[]>;
       saveCustomer(input: { customer: { id?: string|null; name:string; whatsapp?:string|null; email?:string|null; address?:string|null; memberNumber?:string|null; membershipId?:string|null; isMember?:boolean; creditLimit?:number|null; note?:string|null } }): Promise<{id:string;created:boolean}>;
@@ -2017,6 +2018,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
             <label>Catatan (opsional)<input id="pos-note" maxlength="500" placeholder="Catatan transaksi" /></label>
             <p id="pos-payment-message" class="message" role="alert"></p>
             <button id="pos-checkout" class="pos-submit" type="button" disabled>Selesaikan Transaksi & Cetak Nota</button>
+            <button id="pos-cancel-recovery" class="secondary" type="button" hidden>Batalkan transaksi tertahan</button>
           </section>
         </div>
       </aside>
@@ -2054,6 +2056,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   const selectedCustomer = () => posCustomers.find(customer => customer.id === customerSelect?.value) ?? null;
   const tenderedInput = document.querySelector<HTMLInputElement>("#pos-tendered");
   const checkoutButton = document.querySelector<HTMLButtonElement>("#pos-checkout");
+  const cancelRecoveryButton = document.querySelector<HTMLButtonElement>("#pos-cancel-recovery");
   const openPaymentButton = document.querySelector<HTMLButtonElement>("#pos-open-payment");
   const paymentModal = document.getElementById("pos-payment-modal");
   const paymentMessage = document.getElementById("pos-payment-message");
@@ -2299,15 +2302,32 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     for (const control of appRoot.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(
       "input,select,textarea,button"
     )) {
-      if (control === checkoutButton) continue;
+      if (control === checkoutButton || control === cancelRecoveryButton) continue;
       control.disabled = true;
     }
     if (checkoutButton) { checkoutButton.disabled = false; checkoutButton.textContent = "Ulangi konfirmasi transaksi"; }
+    if (cancelRecoveryButton) cancelRecoveryButton.disabled = false;
     if (paymentMessage) {
       paymentMessage.className = "message error";
       paymentMessage.textContent = "Status transaksi belum dapat dipastikan. Keranjang dikunci agar tidak berubah. Tekan ulangi konfirmasi untuk memeriksa transaksi yang sama.";
     }
   };
+  cancelRecoveryButton?.addEventListener("click", async () => {
+    if (!pendingCheckoutClientTxId || !checkoutRecoveryRequired) return;
+    if (!window.confirm("Batalkan pemulihan ini? Bizni akan memeriksa database terlebih dahulu. Jika transaksi sudah tersimpan, pembatalan akan ditolak.")) return;
+    cancelRecoveryButton.disabled = true;
+    try {
+      await window.bizni.cancelPendingCheckout({clientTxId:pendingCheckoutClientTxId});
+      pendingCheckoutClientTxId = null;
+      pendingCheckoutPayload = null;
+      checkoutRecoveryRequired = false;
+      recoveringPersistedCheckout = false;
+      await renderPos(session);
+    } catch (error) {
+      if (paymentMessage) { paymentMessage.className = "message error"; paymentMessage.textContent = error instanceof Error ? error.message : "Pemulihan tidak dapat dibatalkan."; }
+      cancelRecoveryButton.disabled = false;
+    }
+  });
   const completeCheckout = async () => {
     if (checkoutRecoveryRequired && !pendingCheckoutPayload) return;
     const method = selectedMethod();
@@ -2465,6 +2485,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       pendingCheckoutClientTxId = pending.clientTxId;
       pendingCheckoutPayload = { ...pending.payload, clientTxId: pending.clientTxId };
       recoveringPersistedCheckout = true;
+      if (cancelRecoveryButton) cancelRecoveryButton.hidden = false;
       if (paymentModal) paymentModal.hidden = false;
       lockCheckoutAttempt();
       if (paymentMessage) paymentMessage.textContent = "Ditemukan transaksi yang belum mendapat konfirmasi. Tekan ulangi konfirmasi untuk memeriksa transaksi yang sama.";
