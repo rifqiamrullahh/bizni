@@ -108,10 +108,21 @@ function migrationDirectory(): string {
 }
 
 async function initializeLocalDatabase(): Promise<void> {
-  database = new NodeSqliteAdapter(localDatabasePath());
-  const migrations = await readSqliteMigrations(migrationDirectory());
-  await applyMigrations(database, migrations);
-  databaseStatus = "ready";
+  const candidate = new NodeSqliteAdapter(localDatabasePath());
+  database = candidate;
+  databaseStatus = "starting";
+  try {
+    const migrations = await readSqliteMigrations(migrationDirectory());
+    await applyMigrations(candidate, migrations);
+    databaseStatus = "ready";
+  } catch (error) {
+    // A failed migration must not leave an open SQLite handle behind. This is
+    // especially important on Windows, where the handle can block restore/rollback.
+    try { candidate.close(); } catch { /* preserve the initialization error */ }
+    if (database === candidate) database = undefined;
+    databaseStatus = "error";
+    throw error;
+  }
 }
 
 async function validateLocalBackup(path: string): Promise<number> {
