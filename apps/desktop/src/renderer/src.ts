@@ -4,6 +4,7 @@ export {};
 
 interface BizniAppVersion { version: string; platform: string }
 interface BizniDatabaseStatus { ready: boolean; schemaVersion: number }
+interface BusinessSettings { businessName:string; storeName:string; address:string|null; whatsapp:string|null; email:string|null; taxEnabled:boolean; taxRateBp:number; taxInclusive:boolean; taxLabel:string; invoicePrefix:string; invoiceReset:"daily"|"monthly"|"yearly"|"never"; allowCreditSales:boolean; maxCashierDiscountBp:number }
 interface BizniDashboardSummary {
   todaySales: number; todayTransactions: number; activeProducts: number; lowStockVariants: number;
   recentSales: Array<{ invoiceNumber: string; grandTotal: number; createdAt: string; status: string }>;
@@ -124,6 +125,8 @@ declare global {
       backupDatabase(): Promise<{ saved: boolean; schemaVersion: number }>;
       restoreDatabase(): Promise<{ restored: boolean; schemaVersion: number }>;
       getSetupStatus(): Promise<{ initialized: boolean }>;
+      getBusinessSettings(): Promise<BusinessSettings>;
+      saveBusinessSettings(input:{settings:BusinessSettings}):Promise<BusinessSettings>;
       getDashboardSummary(): Promise<BizniDashboardSummary>;
       getCashSession(): Promise<PosCashSession | null>;
       listCashSessionHistory(input?: { startDate?: string; endDate?: string }): Promise<CashSessionHistoryRow[]>;
@@ -914,6 +917,7 @@ async function renderTeam(session:Extract<BizniSession,{authenticated:true}>):Pr
 }
 async function renderSettings(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
   if (!appRoot) return;
+  const business = await window.bizni.getBusinessSettings();
   const branding = readBranding();
   const printSettings = readPrintSettings();
   let printers: Array<{ name: string; displayName: string; isDefault: boolean }> = [];
@@ -922,6 +926,27 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
     <div class="page-heading"><div><p class="eyebrow">PERSONALISASI</p><h1>Tampilan usaha & printer</h1>
       <p class="description">Atur identitas visual Bizni di perangkat ini. Pengaturan tetap tersimpan meski aplikasi offline.</p></div>
       <div class="heading-actions"><button id="settings-back" class="secondary" type="button">Dashboard</button></div></div>
+    <form id="business-settings-form" class="panel branding-panel">
+      <h2 class="settings-section-title">Profil & operasional usaha</h2>
+      <div class="form-grid">
+        <label>Nama usaha<input name="businessName" maxlength="120" required value="\${escapeHtml(business.businessName)}" /></label>
+        <label>Nama toko/nota<input name="storeName" maxlength="120" required value="\${escapeHtml(business.storeName)}" /></label>
+        <label>WhatsApp<input name="whatsapp" maxlength="20" value="\${escapeHtml(business.whatsapp ?? "")}" /></label>
+        <label>Email<input name="email" type="email" maxlength="254" value="\${escapeHtml(business.email ?? "")}" /></label>
+      </div>
+      <label>Alamat usaha<textarea name="address" maxlength="500" rows="2">\${escapeHtml(business.address ?? "")}</textarea></label>
+      <h2 class="settings-section-title">Pajak & transaksi</h2>
+      <div class="form-grid">
+        <label>Label pajak<input name="taxLabel" maxlength="24" required value="\${escapeHtml(business.taxLabel)}" /></label>
+        <label>Tarif pajak (%)<input name="taxRate" type="number" min="0" max="100" step="0.01" value="\${(business.taxRateBp/100).toFixed(2)}" /></label>
+        <label>Awalan nomor nota<input name="invoicePrefix" maxlength="10" required value="\${escapeHtml(business.invoicePrefix)}" /></label>
+        <label>Reset nomor nota<select name="invoiceReset"><option value="daily" \${business.invoiceReset==="daily"?"selected":""}>Harian</option><option value="monthly" \${business.invoiceReset==="monthly"?"selected":""}>Bulanan</option><option value="yearly" \${business.invoiceReset==="yearly"?"selected":""}>Tahunan</option><option value="never" \${business.invoiceReset==="never"?"selected":""}>Tidak pernah</option></select></label>
+        <label>Batas diskon kasir (%)<input name="maxDiscount" type="number" min="0" max="100" step="0.01" value="\${(business.maxCashierDiscountBp/100).toFixed(2)}" /></label>
+      </div>
+      <div class="form-grid"><label><input name="taxEnabled" type="checkbox" \${business.taxEnabled?"checked":""} /> Aktifkan pajak</label><label><input name="taxInclusive" type="checkbox" \${business.taxInclusive?"checked":""} /> Harga sudah termasuk pajak</label><label><input name="allowCreditSales" type="checkbox" \${business.allowCreditSales?"checked":""} /> Izinkan penjualan kredit</label></div>
+      <p id="business-settings-message" class="message" role="status"></p>
+      <div class="form-actions"><button type="submit">Simpan profil & operasional</button></div>
+    </form>
     <form id="branding-form" class="panel branding-panel">
       <div class="branding-preview"><div class="branding-logo" id="branding-preview-logo">${branding.logo ? `<img src="${branding.logo}" alt="Logo usaha" />` : "B"}</div>
         <div><strong>Identitas usaha</strong><p class="muted">Logo akan tampil di header aplikasi.</p></div></div>
@@ -946,6 +971,24 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
       <p id="database-backup-message" class="message" role="status"></p>
     </section>`;
   document.querySelector<HTMLButtonElement>("#settings-back")?.addEventListener("click", () => void renderHome(session));
+  document.querySelector<HTMLFormElement>("#business-settings-form")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement; const data = new FormData(form);
+    const message = document.querySelector<HTMLElement>("#business-settings-message");
+    const button = form.querySelector<HTMLButtonElement>('button[type="submit"]'); if (button) button.disabled = true;
+    try {
+      await window.bizni.saveBusinessSettings({settings:{
+        businessName:String(data.get("businessName")),storeName:String(data.get("storeName")),
+        address:String(data.get("address")??"")||null,whatsapp:String(data.get("whatsapp")??"")||null,email:String(data.get("email")??"")||null,
+        taxEnabled:data.get("taxEnabled")==="on",taxRateBp:Math.round(Number(data.get("taxRate"))*100),taxInclusive:data.get("taxInclusive")==="on",
+        taxLabel:String(data.get("taxLabel")),invoicePrefix:String(data.get("invoicePrefix")),invoiceReset:String(data.get("invoiceReset")) as BusinessSettings["invoiceReset"],
+        allowCreditSales:data.get("allowCreditSales")==="on",maxCashierDiscountBp:Math.round(Number(data.get("maxDiscount"))*100),
+      }});
+      if(message){message.className="message success";message.textContent="Profil dan pengaturan operasional berhasil disimpan ke database lokal."}
+    } catch(error) { if(message){message.className="message error";message.textContent=error instanceof Error?error.message:"Pengaturan gagal disimpan."} }
+    finally {if(button)button.disabled=false;}
+  });
+
   const logoInput = document.querySelector<HTMLInputElement>("#brand-logo");
   logoInput?.addEventListener("change", () => {
     const file = logoInput.files?.[0]; if (!file) return;
