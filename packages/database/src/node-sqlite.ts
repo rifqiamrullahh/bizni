@@ -13,7 +13,7 @@ export class NodeSqliteAdapter implements SqliteMigrationAdapter {
   private savepointSequence = 0;
 
   constructor(path: string, options: { readOnly?: boolean } = {}) {
-    this.database = new DatabaseSync(path, options.readOnly ? { readOnly: true } : undefined);
+    this.database = new DatabaseSync(path, options.readOnly ? { readOnly: true } : {});
     // Backup validation must never modify the source file or create WAL sidecars.
     // Writable operational connections use WAL + FULL durability.
     if (!options.readOnly) {
