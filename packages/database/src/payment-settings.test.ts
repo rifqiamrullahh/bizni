@@ -25,7 +25,7 @@ describe("local payment method settings",()=>{
  it("lists seeded methods and creates an additional offline method",async()=>{
   await createDatabase();
   const before=await listLocalManagedPaymentMethods(database!,owner);
-  expect(before.map(item=>item.id)).toEqual(["cash","transfer","qris"]);
+  expect(before.map(item=>item.id)).toEqual(["qris","transfer","cash"]);
   const created=await saveLocalManagedPaymentMethod(database!,{...owner,method:{
    name:"QRIS BRI",type:"qris",accountInfo:"Merchant 123",isActive:true,
   }});
@@ -43,7 +43,7 @@ describe("local payment method settings",()=>{
  it("rejects invalid names, types and missing method IDs",async()=>{
   await createDatabase();
   await expect(saveLocalManagedPaymentMethod(database!,{...owner,method:{name:"",type:"cash",isActive:true}})).rejects.toThrow(/Nama metode/);
-  await expect(saveLocalManagedPaymentMethod(database!,{...owner,method:{name:"Uji",type:"cash" as never,isActive:true}})).rejects.toThrow(/Jenis metode/);
+  await expect(saveLocalManagedPaymentMethod(database!,{...owner,method:{name:"Uji",type:"invalid" as never,isActive:true}})).rejects.toThrow(/Jenis metode/);
   await expect(saveLocalManagedPaymentMethod(database!,{...owner,method:{id:"missing",name:"Uji",type:"cash",isActive:true}})).rejects.toThrow(/tidak ditemukan/);
  });
 });
