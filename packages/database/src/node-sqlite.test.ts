@@ -116,4 +116,25 @@ describe("NodeSqliteAdapter", () => {
       { id: "outer-before" },
     ]);
   });
+  it("opens backup inspection connections read-only without allowing writes", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bizni-sqlite-readonly-"));
+    const path = join(directory, "backup.sqlite");
+    const writable = new NodeSqliteAdapter(path);
+    await writable.exec("CREATE TABLE sample (id TEXT PRIMARY KEY) STRICT;");
+    writable.close();
+
+    const readonly = new NodeSqliteAdapter(path, { readOnly: true });
+    database = readonly;
+    try {
+      expect(await readonly.query("SELECT name FROM sqlite_master WHERE type='table' AND name='sample';"))
+        .toEqual([{ name: "sample" }]);
+      await expect(readonly.exec("INSERT INTO sample (id) VALUES ('blocked');"))
+        .rejects.toThrow();
+    } finally {
+      readonly.close();
+      database = undefined;
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
 });
