@@ -133,6 +133,8 @@ describe("restoreDatabaseFile", () => {
 
   it("does not reopen a database when closing the active handle fails", async () => {
     const { source, target } = await setup();
+    await writeFile(target + "-wal", "original wal");
+    await writeFile(target + "-shm", "original shm");
     const reopenDatabase = vi.fn(async () => undefined);
 
     await expect(restoreDatabaseFile(source, target, {
@@ -142,6 +144,8 @@ describe("restoreDatabaseFile", () => {
     })).rejects.toThrow("database masih digunakan");
 
     expect(await readFile(target, "utf8")).toBe("original");
+    expect(await readFile(target + "-wal", "utf8")).toBe("original wal");
+    expect(await readFile(target + "-shm", "utf8")).toBe("original shm");
     expect(reopenDatabase).not.toHaveBeenCalled();
   });
 
