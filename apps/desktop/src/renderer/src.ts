@@ -2313,7 +2313,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     }
   };
   cancelRecoveryButton?.addEventListener("click", async () => {
-    if (!pendingCheckoutClientTxId || !checkoutRecoveryRequired) return;
+    if (checkoutInProgress || !pendingCheckoutClientTxId || !checkoutRecoveryRequired) return;
     if (!window.confirm("Batalkan pemulihan ini? Bizni akan memeriksa database terlebih dahulu. Jika transaksi sudah tersimpan, pembatalan akan ditolak.")) return;
     cancelRecoveryButton.disabled = true;
     try {
@@ -2347,6 +2347,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       tenderedInput?.focus(); tenderedInput?.select(); return;
     }
     checkoutInProgress = true;
+    if (cancelRecoveryButton) cancelRecoveryButton.disabled = true;
     pendingCheckoutClientTxId ??= crypto.randomUUID();
     if (checkoutButton) { checkoutButton.disabled = true; checkoutButton.textContent = "Menyimpan transaksi…"; }
     if (message) { message.className = "message"; message.textContent = ""; }
