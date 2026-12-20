@@ -89,5 +89,26 @@ jobs:
       - name: Build Windows desktop shell
         run: npm run desktop:build
 
-# Installer packaging is intentionally disabled until feature parity,
-# offline integration, security, and regression testing are formally complete.
+  package-windows:
+    name: Package Windows installer (validation artifact)
+    needs: test
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Build Windows NSIS installer
+        run: npm run desktop:package:win
+      - name: Upload unsigned installer for acceptance testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: bizni-windows-installer-validation
+          path: apps/desktop/release/*.exe
+          if-no-files-found: error
+          retention-days: 7
