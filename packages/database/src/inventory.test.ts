@@ -44,6 +44,31 @@ describe("local inventory adjustment validation", () => {
     expect(db.query).not.toHaveBeenCalled();
   });
 
+  it("rejects stock-out adjustments that would make the warehouse balance negative", async () => {
+    const db = databaseStub();
+    const query = db.query as ReturnType<typeof vi.fn>;
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM profiles p")) return [{
+        user_id: "user", tenant_id: "tenant", tenant_user_id: "membership",
+        role_id: "owner", tenant_status: "active", user_status: "active",
+        membership_status: "active", all_branches: 1, is_owner: 1,
+      }];
+      if (sql.includes("FROM branches")) return [{ id: "branch" }];
+      if (sql.includes("FROM stock_movements")) return [];
+      if (sql.includes("FROM warehouses w") && sql.includes("current_stock")) return [{
+        warehouse_id: "warehouse", track_stock: 1, current_stock: 500,
+      }];
+      return [];
+    });
+
+    await expect(adjustLocalStock(db, {
+      userId: "user", tenantId: "tenant", branchId: "branch",
+      variantId: "variant", deltaMilli: -1000, unitCost: 1000,
+      reason: "Stok rusak", clientTxId: "tx-negative",
+    })).rejects.toThrow(/Stok tidak mencukupi/);
+    expect(query.mock.calls.some(([sql]) => String(sql).includes("INSERT INTO stock_movements"))).toBe(false);
+  });
+
   it("rejects reuse of an adjustment transaction ID with different stock data", async () => {
     const db = databaseStub();
     const query = db.query as ReturnType<typeof vi.fn>;
