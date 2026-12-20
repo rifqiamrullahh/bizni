@@ -64,7 +64,7 @@ export async function restoreDatabaseFile(
       if (installedReplacement) await rm(resolvedTarget, { force: true });
       // Remove sidecars possibly created while opening the replacement before
       // restoring the original database's own WAL/SHM files.
-      if (movedOriginal || installedReplacement) {
+      if (installedReplacement) {
         await rm(resolvedTarget + "-wal", { force: true });
         await rm(resolvedTarget + "-shm", { force: true });
       }
