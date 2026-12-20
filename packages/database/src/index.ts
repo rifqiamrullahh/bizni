@@ -26,3 +26,5 @@ export * from "./reports";
 export * from "./receivables";
 
 export * from "./business-settings";
+
+export * from "./payment-settings";
