@@ -5,6 +5,7 @@ export {};
 interface BizniAppVersion { version: string; platform: string }
 interface BizniDatabaseStatus { ready: boolean; schemaVersion: number }
 interface BusinessSettings { businessName:string; storeName:string; address:string|null; whatsapp:string|null; email:string|null; taxEnabled:boolean; taxRateBp:number; taxInclusive:boolean; taxLabel:string; invoicePrefix:string; invoiceReset:"daily"|"monthly"|"yearly"|"never"; allowCreditSales:boolean; maxCashierDiscountBp:number }
+interface ManagedPaymentMethod {id:string;name:string;type:"cash"|"transfer"|"qris"|"ewallet"|"card";accountInfo:string|null;isActive:boolean;sortOrder:number}
 interface BizniDashboardSummary {
   todaySales: number; todayTransactions: number; activeProducts: number; lowStockVariants: number;
   recentSales: Array<{ invoiceNumber: string; grandTotal: number; createdAt: string; status: string }>;
@@ -127,6 +128,8 @@ declare global {
       getSetupStatus(): Promise<{ initialized: boolean }>;
       getBusinessSettings(): Promise<BusinessSettings>;
       saveBusinessSettings(input:{settings:BusinessSettings}):Promise<BusinessSettings>;
+      listManagedPaymentMethods():Promise<ManagedPaymentMethod[]>;
+      saveManagedPaymentMethod(input:{method:{id?:string|null;name:string;type:ManagedPaymentMethod["type"];accountInfo?:string|null;isActive:boolean}}):Promise<ManagedPaymentMethod>;
       getDashboardSummary(): Promise<BizniDashboardSummary>;
       getCashSession(): Promise<PosCashSession | null>;
       listCashSessionHistory(input?: { startDate?: string; endDate?: string }): Promise<CashSessionHistoryRow[]>;
@@ -918,6 +921,7 @@ async function renderTeam(session:Extract<BizniSession,{authenticated:true}>):Pr
 async function renderSettings(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
   if (!appRoot) return;
   const business = await window.bizni.getBusinessSettings();
+  const paymentMethods = await window.bizni.listManagedPaymentMethods();
   const branding = readBranding();
   const printSettings = readPrintSettings();
   let printers: Array<{ name: string; displayName: string; isDefault: boolean }> = [];
@@ -947,6 +951,24 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
       <p id="business-settings-message" class="message" role="status"></p>
       <div class="form-actions"><button type="submit">Simpan profil & operasional</button></div>
     </form>
+    <section class="panel branding-panel">
+      <h2 class="settings-section-title">Metode pembayaran</h2>
+      <p class="muted">Atur metode yang tersedia pada kasir offline. Metode nonaktif tidak muncul saat checkout.</p>
+      <div class="table-wrap"><table><thead><tr><th>Metode</th><th>Jenis</th><th>Info rekening</th><th>Status</th><th></th></tr></thead><tbody>
+        \${paymentMethods.map(method => \`<tr><td>\${escapeHtml(method.name)}</td><td>\${escapeHtml(method.type.toUpperCase())}</td><td>\${escapeHtml(method.accountInfo ?? "—")}</td><td>\${method.isActive?"Aktif":"Nonaktif"}</td><td><button type="button" class="secondary payment-method-edit" data-method-id="\${escapeHtml(method.id)}">Ubah</button></td></tr>\`).join("") || \`<tr><td colspan="5">Belum ada metode pembayaran.</td></tr>\`}
+      </tbody></table></div>
+      <form id="payment-method-form">
+        <input type="hidden" name="id" />
+        <div class="form-grid">
+          <label>Nama metode<input name="name" maxlength="80" required placeholder="Contoh: QRIS BRI" /></label>
+          <label>Jenis<select name="type"><option value="cash">Tunai</option><option value="transfer">Transfer bank</option><option value="qris">QRIS</option><option value="ewallet">Dompet digital</option><option value="card">Kartu</option></select></label>
+          <label>Informasi rekening/nomor<input name="accountInfo" maxlength="160" placeholder="Opsional" /></label>
+          <label><input name="isActive" type="checkbox" checked /> Aktif di kasir</label>
+        </div>
+        <p id="payment-method-message" class="message" role="status"></p>
+        <div class="form-actions"><button type="submit">Simpan metode pembayaran</button><button id="payment-method-reset" class="secondary" type="button">Metode baru</button></div>
+      </form>
+    </section>
     <form id="branding-form" class="panel branding-panel">
       <div class="branding-preview"><div class="branding-logo" id="branding-preview-logo">${branding.logo ? `<img src="${branding.logo}" alt="Logo usaha" />` : "B"}</div>
         <div><strong>Identitas usaha</strong><p class="muted">Logo akan tampil di header aplikasi.</p></div></div>
@@ -971,6 +993,33 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
       <p id="database-backup-message" class="message" role="status"></p>
     </section>`;
   document.querySelector<HTMLButtonElement>("#settings-back")?.addEventListener("click", () => void renderHome(session));
+  const paymentForm = document.querySelector<HTMLFormElement>("#payment-method-form");
+  paymentForm?.addEventListener("submit", async event => {
+    event.preventDefault(); const data = new FormData(paymentForm);
+    const message = document.querySelector<HTMLElement>("#payment-method-message");
+    const button = paymentForm.querySelector<HTMLButtonElement>('button[type="submit"]'); if(button)button.disabled=true;
+    try {
+      await window.bizni.saveManagedPaymentMethod({method:{
+        id:String(data.get("id")||"")||null,name:String(data.get("name")),type:String(data.get("type")) as ManagedPaymentMethod["type"],
+        accountInfo:String(data.get("accountInfo")||"")||null,isActive:data.get("isActive")==="on",
+      }});
+      void renderSettings(session);
+    } catch(error) {if(message){message.className="message error";message.textContent=error instanceof Error?error.message:"Metode pembayaran gagal disimpan."}}
+    finally {if(button)button.disabled=false;}
+  });
+  document.querySelector<HTMLButtonElement>("#payment-method-reset")?.addEventListener("click",()=>{
+    paymentForm?.reset(); if(paymentForm){(paymentForm.elements.namedItem("id") as HTMLInputElement).value="";(paymentForm.elements.namedItem("isActive") as HTMLInputElement).checked=true;}
+  });
+  document.querySelectorAll<HTMLButtonElement>(".payment-method-edit").forEach(button=>button.addEventListener("click",()=>{
+    const method=paymentMethods.find(item=>item.id===button.dataset.methodId);if(!method||!paymentForm)return;
+    (paymentForm.elements.namedItem("id") as HTMLInputElement).value=method.id;
+    (paymentForm.elements.namedItem("name") as HTMLInputElement).value=method.name;
+    (paymentForm.elements.namedItem("type") as HTMLSelectElement).value=method.type;
+    (paymentForm.elements.namedItem("accountInfo") as HTMLInputElement).value=method.accountInfo??"";
+    (paymentForm.elements.namedItem("isActive") as HTMLInputElement).checked=method.isActive;
+    paymentForm.scrollIntoView({behavior:"smooth",block:"center"});
+  }));
+
   document.querySelector<HTMLFormElement>("#business-settings-form")?.addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement; const data = new FormData(form);
