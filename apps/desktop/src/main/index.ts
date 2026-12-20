@@ -126,7 +126,7 @@ async function initializeLocalDatabase(): Promise<void> {
 }
 
 async function validateLocalBackup(path: string): Promise<number> {
-  const candidate = new NodeSqliteAdapter(path);
+  const candidate = new NodeSqliteAdapter(path, { readOnly: true });
   try {
     const integrity = await candidate.query<{ integrity_check: string }>("PRAGMA integrity_check;");
     if (integrity.length !== 1 || integrity[0]?.integrity_check !== "ok") {
