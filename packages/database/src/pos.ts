@@ -142,10 +142,11 @@ export async function checkoutLocalSale(
   // remain safely replayable even after those values have changed.
   const priorSales = await database.query<{
     id:string; invoice_number:string; branch_id:string; grand_total:number;
-    paid_amount:number; change_amount:number; points:number|null; value_amount:number|null;
+    paid_amount:number; change_amount:number; item_discount_total:number;
+    transaction_discount:number; due_amount:number; points:number|null; value_amount:number|null;
   }>(
     `SELECT s.id,s.invoice_number,s.branch_id,s.grand_total,s.paid_amount,s.change_amount,
-       r.points,r.value_amount
+       s.item_discount_total,s.transaction_discount,s.due_amount,r.points,r.value_amount
      FROM sales s
      LEFT JOIN loyalty_redemptions r ON r.tenant_id=s.tenant_id AND r.sale_id=s.id
      WHERE s.tenant_id=? AND s.client_tx_id=? LIMIT 1;`,
@@ -154,6 +155,21 @@ export async function checkoutLocalSale(
   if (priorSales[0]) {
     const prior = priorSales[0];
     if (prior.branch_id !== input.branchId) throw new Error("ID transaksi ini sudah digunakan pada cabang lain.");
+    // Replays must enforce the same permissions as a new sale. Otherwise a user
+    // who lost sales permissions after checkout could still retrieve its result.
+    await assertLocalAuthorization(database, {
+      userId: input.userId, tenantId: input.tenantId, permission: "sales.create", branchId: input.branchId,
+    });
+    if (Number(prior.item_discount_total) > 0 || Number(prior.transaction_discount) > 0) {
+      await assertLocalAuthorization(database, {
+        userId: input.userId, tenantId: input.tenantId, permission: "sales.discount", branchId: input.branchId,
+      });
+    }
+    if (Number(prior.due_amount) > 0) {
+      await assertLocalAuthorization(database, {
+        userId: input.userId, tenantId: input.tenantId, permission: "sales.credit", branchId: input.branchId,
+      });
+    }
     return {
       saleId:prior.id, invoiceNumber:prior.invoice_number, grandTotal:Number(prior.grand_total),
       paidAmount:Number(prior.paid_amount), changeAmount:Number(prior.change_amount), duplicate:true,
