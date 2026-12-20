@@ -955,7 +955,7 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
       <h2 class="settings-section-title">Metode pembayaran</h2>
       <p class="muted">Atur metode yang tersedia pada kasir offline. Metode nonaktif tidak muncul saat checkout.</p>
       <div class="table-wrap"><table><thead><tr><th>Metode</th><th>Jenis</th><th>Info rekening</th><th>Status</th><th></th></tr></thead><tbody>
-        \${paymentMethods.map(method => \`<tr><td>\${escapeHtml(method.name)}</td><td>\${escapeHtml(method.type.toUpperCase())}</td><td>\${escapeHtml(method.accountInfo ?? "—")}</td><td>\${method.isActive?"Aktif":"Nonaktif"}</td><td><button type="button" class="secondary payment-method-edit" data-method-id="\${escapeHtml(method.id)}">Ubah</button></td></tr>\`).join("") || \`<tr><td colspan="5">Belum ada metode pembayaran.</td></tr>\`}
+        ${paymentMethods.map(method => \`<tr><td>${escapeHtml(method.name)}</td><td>${escapeHtml(method.type.toUpperCase())}</td><td>${escapeHtml(method.accountInfo ?? "—")}</td><td>${method.isActive?"Aktif":"Nonaktif"}</td><td><button type="button" class="secondary payment-method-edit" data-method-id="${escapeHtml(method.id)}">Ubah</button></td></tr>\`).join("") || \`<tr><td colspan="5">Belum ada metode pembayaran.</td></tr>\`}
       </tbody></table></div>
       <form id="payment-method-form">
         <input type="hidden" name="id" />
