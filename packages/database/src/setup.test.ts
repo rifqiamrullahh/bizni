@@ -4,6 +4,8 @@ import { applyMigrations } from "./migrations";
 import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
 import { isBizniInitialized, setupLocalBusiness, type LocalBusinessSetupInput } from "./setup";
+import { authenticateLocalUser } from "./auth";
+import { hashLocalPassword } from "./credentials";
 
 describe("first-run local business setup", () => {
   let database: NodeSqliteAdapter | undefined;
@@ -61,6 +63,22 @@ describe("first-run local business setup", () => {
       .toEqual([{ user_id: "owner-1", secret_hash: "a".repeat(64), failed_attempts: 0 }]);
     expect(await database!.query("SELECT type, name FROM payment_methods WHERE tenant_id = 'tenant-1' ORDER BY type;"))
       .toEqual([{ type: "cash", name: "Tunai" }, { type: "qris", name: "QRIS" }, { type: "transfer", name: "Transfer" }]);
+  });
+
+  it("registers an owner and authenticates the account using only the local SQLite database", async () => {
+    await createDatabase();
+    const passwordHash = await hashLocalPassword("BizniOffline#2026");
+    await setupLocalBusiness(database!, input({ passwordHash }));
+
+    await expect(authenticateLocalUser(database!, "PEMILIK", "BizniOffline#2026"))
+      .resolves.toMatchObject({ id: "owner-1", username: "pemilik", fullName: "Pemilik Toko" });
+    await expect(authenticateLocalUser(database!, "pemilik", "password-salah"))
+      .resolves.toBeNull();
+
+    expect(await database!.query("SELECT COUNT(*) AS count FROM tenant_users WHERE user_id = 'owner-1' AND status = 'active';"))
+      .toEqual([{ count: 1 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM branches WHERE tenant_id = 'tenant-1' AND status = 'active';"))
+      .toEqual([{ count: 1 }]);
   });
 
   it("prevents repeated setup and rolls back all data on failure", async () => {
