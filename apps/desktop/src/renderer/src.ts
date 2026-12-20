@@ -929,21 +929,21 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
     <form id="business-settings-form" class="panel branding-panel">
       <h2 class="settings-section-title">Profil & operasional usaha</h2>
       <div class="form-grid">
-        <label>Nama usaha<input name="businessName" maxlength="120" required value="\${escapeHtml(business.businessName)}" /></label>
-        <label>Nama toko/nota<input name="storeName" maxlength="120" required value="\${escapeHtml(business.storeName)}" /></label>
-        <label>WhatsApp<input name="whatsapp" maxlength="20" value="\${escapeHtml(business.whatsapp ?? "")}" /></label>
-        <label>Email<input name="email" type="email" maxlength="254" value="\${escapeHtml(business.email ?? "")}" /></label>
+        <label>Nama usaha<input name="businessName" maxlength="120" required value="${escapeHtml(business.businessName)}" /></label>
+        <label>Nama toko/nota<input name="storeName" maxlength="120" required value="${escapeHtml(business.storeName)}" /></label>
+        <label>WhatsApp<input name="whatsapp" maxlength="20" value="${escapeHtml(business.whatsapp ?? "")}" /></label>
+        <label>Email<input name="email" type="email" maxlength="254" value="${escapeHtml(business.email ?? "")}" /></label>
       </div>
-      <label>Alamat usaha<textarea name="address" maxlength="500" rows="2">\${escapeHtml(business.address ?? "")}</textarea></label>
+      <label>Alamat usaha<textarea name="address" maxlength="500" rows="2">${escapeHtml(business.address ?? "")}</textarea></label>
       <h2 class="settings-section-title">Pajak & transaksi</h2>
       <div class="form-grid">
-        <label>Label pajak<input name="taxLabel" maxlength="24" required value="\${escapeHtml(business.taxLabel)}" /></label>
-        <label>Tarif pajak (%)<input name="taxRate" type="number" min="0" max="100" step="0.01" value="\${(business.taxRateBp/100).toFixed(2)}" /></label>
-        <label>Awalan nomor nota<input name="invoicePrefix" maxlength="10" required value="\${escapeHtml(business.invoicePrefix)}" /></label>
-        <label>Reset nomor nota<select name="invoiceReset"><option value="daily" \${business.invoiceReset==="daily"?"selected":""}>Harian</option><option value="monthly" \${business.invoiceReset==="monthly"?"selected":""}>Bulanan</option><option value="yearly" \${business.invoiceReset==="yearly"?"selected":""}>Tahunan</option><option value="never" \${business.invoiceReset==="never"?"selected":""}>Tidak pernah</option></select></label>
-        <label>Batas diskon kasir (%)<input name="maxDiscount" type="number" min="0" max="100" step="0.01" value="\${(business.maxCashierDiscountBp/100).toFixed(2)}" /></label>
+        <label>Label pajak<input name="taxLabel" maxlength="24" required value="${escapeHtml(business.taxLabel)}" /></label>
+        <label>Tarif pajak (%)<input name="taxRate" type="number" min="0" max="100" step="0.01" value="${(business.taxRateBp/100).toFixed(2)}" /></label>
+        <label>Awalan nomor nota<input name="invoicePrefix" maxlength="10" required value="${escapeHtml(business.invoicePrefix)}" /></label>
+        <label>Reset nomor nota<select name="invoiceReset"><option value="daily" ${business.invoiceReset==="daily"?"selected":""}>Harian</option><option value="monthly" ${business.invoiceReset==="monthly"?"selected":""}>Bulanan</option><option value="yearly" ${business.invoiceReset==="yearly"?"selected":""}>Tahunan</option><option value="never" ${business.invoiceReset==="never"?"selected":""}>Tidak pernah</option></select></label>
+        <label>Batas diskon kasir (%)<input name="maxDiscount" type="number" min="0" max="100" step="0.01" value="${(business.maxCashierDiscountBp/100).toFixed(2)}" /></label>
       </div>
-      <div class="form-grid"><label><input name="taxEnabled" type="checkbox" \${business.taxEnabled?"checked":""} /> Aktifkan pajak</label><label><input name="taxInclusive" type="checkbox" \${business.taxInclusive?"checked":""} /> Harga sudah termasuk pajak</label><label><input name="allowCreditSales" type="checkbox" \${business.allowCreditSales?"checked":""} /> Izinkan penjualan kredit</label></div>
+      <div class="form-grid"><label><input name="taxEnabled" type="checkbox" ${business.taxEnabled?"checked":""} /> Aktifkan pajak</label><label><input name="taxInclusive" type="checkbox" ${business.taxInclusive?"checked":""} /> Harga sudah termasuk pajak</label><label><input name="allowCreditSales" type="checkbox" ${business.allowCreditSales?"checked":""} /> Izinkan penjualan kredit</label></div>
       <p id="business-settings-message" class="message" role="status"></p>
       <div class="form-actions"><button type="submit">Simpan profil & operasional</button></div>
     </form>
