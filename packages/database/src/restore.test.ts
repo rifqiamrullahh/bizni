@@ -96,6 +96,41 @@ describe("restoreDatabaseFile", () => {
     })).rejects.toThrow("database yang sedang digunakan");
     expect(validate).not.toHaveBeenCalled();
   });
+  it("moves old SQLite sidecars away from the restored database", async () => {
+    const { source, target } = await setup();
+    await writeFile(target + "-wal", "old wal");
+    await writeFile(target + "-shm", "old shm");
+
+    await restoreDatabaseFile(source, target, {
+      validate: async () => undefined,
+      closeDatabase: () => undefined,
+      reopenDatabase: async () => undefined,
+    });
+
+    expect(await readFile(target, "utf8")).toBe("backup");
+    await expect(readFile(target + "-wal", "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(target + "-shm", "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("restores the original SQLite sidecars when replacement reopen fails", async () => {
+    const { source, target } = await setup();
+    await writeFile(target + "-wal", "original wal");
+    await writeFile(target + "-shm", "original shm");
+    const reopenDatabase = vi.fn()
+      .mockRejectedValueOnce(new Error("replacement gagal dibuka"))
+      .mockResolvedValueOnce(undefined);
+
+    await expect(restoreDatabaseFile(source, target, {
+      validate: async () => undefined,
+      closeDatabase: () => undefined,
+      reopenDatabase,
+    })).rejects.toThrow("replacement gagal dibuka");
+
+    expect(await readFile(target, "utf8")).toBe("original");
+    expect(await readFile(target + "-wal", "utf8")).toBe("original wal");
+    expect(await readFile(target + "-shm", "utf8")).toBe("original shm");
+  });
+
   it("does not reopen a database when closing the active handle fails", async () => {
     const { source, target } = await setup();
     const reopenDatabase = vi.fn(async () => undefined);
