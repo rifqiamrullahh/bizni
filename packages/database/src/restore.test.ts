@@ -96,4 +96,18 @@ describe("restoreDatabaseFile", () => {
     })).rejects.toThrow("database yang sedang digunakan");
     expect(validate).not.toHaveBeenCalled();
   });
+  it("does not reopen a database when closing the active handle fails", async () => {
+    const { source, target } = await setup();
+    const reopenDatabase = vi.fn(async () => undefined);
+
+    await expect(restoreDatabaseFile(source, target, {
+      validate: async () => undefined,
+      closeDatabase: async () => { throw new Error("database masih digunakan"); },
+      reopenDatabase,
+    })).rejects.toThrow("database masih digunakan");
+
+    expect(await readFile(target, "utf8")).toBe("original");
+    expect(reopenDatabase).not.toHaveBeenCalled();
+  });
+
 });
