@@ -753,6 +753,7 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
    ["Pengeluaran",moneyFormat(summary.expenses)]
   ];
   host.innerHTML=`
+   <div class="section-heading"><div><p class="eyebrow">EKSPOR DATA</p><h2>Unduh laporan</h2></div><button id="export-report-csv" class="secondary" type="button">Ekspor CSV</button></div>
    <section class="stats-grid report-stats">${cards.map(([label,value])=>`<article class="stat-card"><span>${label}</span><strong>${value}</strong></article>`).join("")}</section>
    <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">TREN HARIAN</p><h2>Penjualan per hari</h2></div></div>
     ${report.daily.length?`<div class="report-table-wrap"><table class="report-table"><thead><tr><th>Tanggal</th><th>Transaksi</th><th>Penjualan kotor</th><th>Retur</th><th>Penjualan bersih</th><th>Dibayar saat transaksi</th></tr></thead><tbody>${report.daily.map(row=>`<tr><td>${escapeHtml(new Date(row.date+"T00:00:00+07:00").toLocaleDateString("id-ID"))}</td><td>${number.format(row.transactions)}</td><td>${moneyFormat(row.grossSales)}</td><td>${moneyFormat(row.refunds)}</td><td>${moneyFormat(row.netSales)}</td><td>${moneyFormat(row.paid)}</td></tr>`).join("")}</tbody></table></div>`:'<p class="muted">Belum ada transaksi pada periode ini.</p>'}
@@ -763,6 +764,34 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
    <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">PRODUK TERLARIS</p><h2>Penjualan per produk</h2></div></div>
     ${report.topProducts.length?`<div class="report-table-wrap"><table class="report-table"><thead><tr><th>Produk</th><th>SKU</th><th>Qty bersih</th><th>Penjualan bersih item</th></tr></thead><tbody>${report.topProducts.map(row=>`<tr><td>${escapeHtml(row.productName)} · ${escapeHtml(row.variantName)}</td><td>${escapeHtml(row.sku)}</td><td>${quantityFormat(row.quantityMilli)}</td><td>${moneyFormat(row.netSales)}</td></tr>`).join("")}</tbody></table></div>`:'<p class="muted">Belum ada penjualan produk pada periode ini.</p>'}
    </section>`;
+  document.querySelector<HTMLButtonElement>("#export-report-csv")?.addEventListener("click",()=>{
+   const cell=(v:string|number)=>String.fromCharCode(34)+String(v).replace(/"/g,String.fromCharCode(34,34))+String.fromCharCode(34);
+   const rows:string[][]=[
+    ["Bagian","Tanggal/Produk/Metode","Rincian","Jumlah","Nominal"],
+    ["Periode",from,to,"",""],
+    ["Ringkasan","Transaksi","","",String(summary.transactions)],
+    ["Ringkasan","Penjualan kotor","","",String(summary.grossSales)],
+    ["Ringkasan","Retur","","",String(summary.refunds)],
+    ["Ringkasan","Penjualan bersih","","",String(summary.netSales)],
+    ["Ringkasan","Diskon","","",String(summary.discounts)],
+    ["Ringkasan","Pajak","","",String(summary.tax)],
+    ["Ringkasan","Dibayar saat transaksi","","",String(summary.paidAtSale)],
+    ["Ringkasan","Sisa tagihan saat penjualan","","",String(summary.outstandingAtSale)],
+    ["Ringkasan","Piutang baru","","",String(summary.receivablesCreated)],
+    ["Ringkasan","Pembayaran piutang","","",String(summary.receivablesCollected)],
+    ["Ringkasan","Kas masuk","","",String(summary.cashIn)],
+    ["Ringkasan","Kas keluar","","",String(summary.cashOut)],
+    ["Ringkasan","Pengeluaran","","",String(summary.expenses)],
+    ...report.daily.map(row=>["Harian",row.date,String(row.transactions)+" transaksi",String(row.netSales),String(row.paid)]),
+    ...report.payments.map(row=>["Pembayaran",row.methodName,row.type,String(row.transactionCount),String(row.amount)]),
+    ...report.topProducts.map(row=>["Produk",row.productName,row.variantName+" · "+row.sku,String(row.quantityMilli/1000),String(row.netSales)])
+   ];
+   const content=String.fromCharCode(0xfeff)+rows.map(row=>row.map(cell).join(",")).join(String.fromCharCode(13,10));
+   const blob=new Blob([content],{type:"text/csv;charset=utf-8"});
+   const url=URL.createObjectURL(blob),link=document.createElement("a");
+   link.href=url;link.download="bizni-laporan-"+from+"-"+to+".csv";
+   document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+  });
  }catch(error){if(host)host.innerHTML=`<p class="message error">${escapeHtml(error instanceof Error?error.message:"Laporan gagal dimuat.")}</p>`;}
 }
 const PERMISSION_LABELS:Record<Permission,string>={
