@@ -2,6 +2,8 @@
 
 Code: `src/features/sync/*`, `src/features/pos/checkout-client.ts`, `src/features/pos/use-pos-data.ts`.
 
+> **Platform boundary:** This document describes the existing Next.js/Supabase POS offline engine (Dexie/IndexedDB). The separate Windows Bizni Desktop app uses local SQLite and does **not yet** synchronize its SQLite database or queued sales with Supabase or another device. Do not assume the web outbox behavior described below is active in the desktop app. Desktop-to-server/LAN synchronization requires a separate, explicitly implemented protocol with idempotent event replay and conflict handling.
+
 ## Local store (Dexie / IndexedDB, database `kasirpro`)
 
 > The IndexedDB database name and the `kasirpro-outbox` Web Lock are **intentionally unchanged**
