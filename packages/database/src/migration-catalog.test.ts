@@ -9,15 +9,15 @@ describe("Bizni SQLite migration catalog", () => {
   it("loads all ordered migration files and applies them idempotently", async () => {
     database = new NodeSqliteAdapter(":memory:");
     const migrations = loadSqliteMigrations();
-    expect(migrations.map((migration) => migration.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+    expect(migrations.map((migration) => migration.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
 
     const first = await initializeBizniDatabase(database, () => "2026-12-17T00:00:00.000Z");
     const second = await initializeBizniDatabase(database);
 
-    expect(first).toEqual({ currentVersion: 15, applied: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] });
+    expect(first).toEqual({ currentVersion: 16, applied: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] });
     expect(second).toEqual({ currentVersion: 15, applied: [] });
     expect(await database.query<{ count: number }>("SELECT COUNT(*) AS count FROM schema_migrations;"))
-      .toEqual([{ count: 15 }]);
+      .toEqual([{ count: 16 }]);
     expect(await database.query<{ foreign_keys: number }>("PRAGMA foreign_keys;"))
       .toEqual([{ foreign_keys: 1 }]);
   });
