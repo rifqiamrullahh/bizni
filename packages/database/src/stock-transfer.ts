@@ -164,10 +164,11 @@ export async function createLocalStockTransfer(
   const requestHash=createHash("sha256").update(JSON.stringify({sourceWarehouseId:input.sourceWarehouseId,destinationWarehouseId:input.destinationWarehouseId,note,items:normalizedItems})).digest("hex");
   return database.transaction(async()=>{
     await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"inventory.manage",branchId:input.branchId});
-    const duplicates=await database.query<{id:string;request_hash:string}>(
-      "SELECT id,request_hash FROM stock_transfers WHERE tenant_id=? AND client_tx_id=? LIMIT 1;",
+    const duplicates=await database.query<{id:string;request_hash:string;branch_id:string}>(
+      "SELECT id,request_hash,branch_id FROM stock_transfers WHERE tenant_id=? AND client_tx_id=? LIMIT 1;",
       [input.tenantId,input.clientTxId]);
     if(duplicates[0]){
+      if(duplicates[0].branch_id!==input.branchId)throw new Error("ID transaksi transfer sudah digunakan pada cabang lain.");
       if(duplicates[0].request_hash!==requestHash)throw new Error("ID transaksi pembuatan transfer sudah digunakan untuk data yang berbeda.");
       const existing=await loadTransfer(database,input.tenantId,duplicates[0].id);
       if(!existing)throw new Error("Transfer duplikat tidak dapat dimuat.");
@@ -278,10 +279,11 @@ export async function receiveLocalStockTransfer(
   const requestHash=createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
   return database.transaction(async()=>{
     await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"inventory.manage",branchId:input.branchId});
-    const duplicates=await database.query<{id:string;request_hash:string;transfer_id:string;status:string}>(
-      "SELECT r.id,r.request_hash,r.transfer_id,t.status FROM stock_transfer_receipts r JOIN stock_transfers t ON t.tenant_id=r.tenant_id AND t.id=r.transfer_id WHERE r.tenant_id=? AND r.client_tx_id=? LIMIT 1;",
+    const duplicates=await database.query<{id:string;request_hash:string;transfer_id:string;status:string;branch_id:string}>(
+      "SELECT r.id,r.request_hash,r.transfer_id,t.status,t.branch_id FROM stock_transfer_receipts r JOIN stock_transfers t ON t.tenant_id=r.tenant_id AND t.id=r.transfer_id WHERE r.tenant_id=? AND r.client_tx_id=? LIMIT 1;",
       [input.tenantId,input.clientTxId]);
     if(duplicates[0]){
+      if(duplicates[0].branch_id!==input.branchId)throw new Error("ID transaksi penerimaan sudah digunakan pada cabang lain.");
       if(duplicates[0].request_hash!==requestHash||duplicates[0].transfer_id!==input.transferId)throw new Error("ID transaksi penerimaan sudah digunakan untuk data yang berbeda.");
       return {received:true as const,completed:duplicates[0].status==="completed",movements:0,duplicate:true};
     }
