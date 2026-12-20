@@ -2384,7 +2384,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
           ${receiptLines.map(line => `<div class="receipt-line"><span>${escapeHtml(line.name)}<br />${quantityFormat(line.quantity)} × ${moneyFormat(line.price)}</span><strong>${moneyFormat(line.lineTotal)}</strong></div>`).join("")}
           ${result.pointsRedeemed > 0 ? `<div class="receipt-line"><span>Penukaran ${result.pointsRedeemed} poin</span><strong>−${moneyFormat(result.loyaltyDiscount)}</strong></div>` : ""}
           <hr /><div class="receipt-line"><strong>Total</strong><strong>${moneyFormat(result.grandTotal)}</strong></div>
-          ${(secondMethod ? [{name:method.name,amount:firstAmount},{name:secondMethod.name,amount:secondAmount}] : [{name:method!.name,amount:result.paidAmount}]).map(payment => `<div class="receipt-line"><span>${escapeHtml(payment.name)}</span><span>${moneyFormat(payment.amount)}</span></div>`).join("")}
+          ${(secondMethod ? [{name:method!.name,amount:firstAmount},{name:secondMethod.name,amount:secondAmount}] : [{name:method!.name,amount:result.paidAmount}]).map(payment => `<div class="receipt-line"><span>${escapeHtml(payment.name)}</span><span>${moneyFormat(payment.amount)}</span></div>`).join("")}
           <div class="receipt-line"><span>Kembalian</span><strong>${moneyFormat(result.changeAmount)}</strong></div>
           ${note ? `<p>Catatan: ${escapeHtml(note)}</p>` : ""}
           <hr /><p class="receipt-thanks">Terima kasih telah berbelanja.</p>
