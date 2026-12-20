@@ -386,16 +386,31 @@ export async function commitLocalSale(
     }
 
     const period = input.createdAt.slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(period)) throw new Error("Tanggal transaksi tidak valid.");
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(period)) throw new Error("Tanggal transaksi tidak valid.");
+    const businessSettings = await database.query<{invoice_prefix:string;invoice_reset:string;allow_credit_sales:number}>(
+      "SELECT invoice_prefix,invoice_reset,allow_credit_sales FROM store_settings WHERE tenant_id=? LIMIT 1;",
+      [input.tenantId],
+    );
+    const businessSetting = businessSettings[0];
+    if (input.dueAmount > 0 && businessSetting?.allow_credit_sales === 0) {
+      throw new Error("Penjualan kredit dinonaktifkan pada pengaturan usaha.");
+    }
+    const reset = businessSetting?.invoice_reset ?? "daily";
+    const sequencePeriod = reset === "never" ? "0001-01-01"
+      : reset === "yearly" ? `${period.slice(0,4)}-01-01`
+      : reset === "monthly" ? `${period.slice(0,7)}-01`
+      : period;
     const sequence = await database.query<SequenceRow>(
       `INSERT INTO invoice_sequences (tenant_id, branch_id, doc_type, period, last_value)
        VALUES (?, ?, 'sale', ?, 1)
        ON CONFLICT(branch_id, doc_type, period)
        DO UPDATE SET last_value = last_value + 1
        RETURNING last_value;`,
-      [input.tenantId, input.branchId, period],
+      [input.tenantId, input.branchId, sequencePeriod],
     );
-    const invoiceNumber = `${branch[0].code}-${period.replaceAll("-", "")}-${String(sequence[0]?.last_value).padStart(6, "0")}`;
+    const prefix = businessSetting?.invoice_prefix?.trim() || "";
+    const invoiceParts = [prefix, branch[0].code, sequencePeriod.replaceAll("-", ""), String(sequence[0]?.last_value).padStart(6, "0")].filter(Boolean);
+    const invoiceNumber = invoiceParts.join("-");
 
     await database.query(
       `INSERT INTO sales (
