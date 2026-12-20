@@ -198,6 +198,9 @@ export async function adjustLocalStock(
     if (!Number.isSafeInteger(nextQuantity)) {
       throw new Error("Saldo stok melewati batas angka yang aman.");
     }
+    if (nextQuantity < 0) {
+      throw new Error("Stok tidak mencukupi untuk penyesuaian keluar. Periksa saldo gudang terlebih dahulu.");
+    }
 
     const id = randomUUID();
     const createdAt = new Date().toISOString();
