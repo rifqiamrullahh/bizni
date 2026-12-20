@@ -318,7 +318,7 @@ function registerApplicationIpc(): void {
       if (!session) throw new Error("Silakan login untuk mengubah pengaturan usaha.");
       const value = inputObject(raw);
       const settings = inputObject(value.settings);
-      return saveLocalBusinessSettings(requireDatabase(), {
+      const saved = await saveLocalBusinessSettings(requireDatabase(), {
         userId: session.user.id, tenantId: session.tenantId,
         settings: {
           businessName: requiredText(settings.businessName, "Nama usaha", 2, 120),
@@ -333,6 +333,8 @@ function registerApplicationIpc(): void {
           allowCreditSales: settings.allowCreditSales === true, maxCashierDiscountBp: Number(settings.maxCashierDiscountBp),
         },
       });
+      session.businessName = saved.businessName;
+      return saved;
     },
     "dashboard:get-summary": async () => {
       const session = localSession;
