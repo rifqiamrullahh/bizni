@@ -20,7 +20,7 @@ The platform supplies a `SqliteMigrationAdapter`; this package does not bind the
 
 ## Node/Electron runtime
 
-- `src/node-sqlite.ts` is the Node main-process adapter. It enables foreign keys and a bounded busy timeout, uses parameterized prepared queries, and wraps work in `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`.
+- `src/node-sqlite.ts` is the Node main-process adapter. It enables WAL journaling, `synchronous=FULL`, automatic WAL checkpoints, foreign keys, and a bounded busy timeout; it uses parameterized prepared queries and wraps work in `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`.
 - `src/migration-files.ts` reads packaged migration files in numeric order. The application must package the `sqlite/migrations` directory alongside the desktop main process and pass its resolved path to the loader.
 - The renderer must not import the Node adapter or receive a database connection. Expose narrow, permission-checked IPC commands from the main process.
 - Android must implement the same adapter contract using its native SQLite plugin; do not route Android database access through the Node adapter.
