@@ -17,6 +17,7 @@ import { getLocalRecoveryRecord, recordLocalRecoveryFailure, resetLocalCredentia
 import { authenticateLocalUser } from "../../../../packages/database/src/auth";
 import { isBizniInitialized, setupLocalBusiness } from "../../../../packages/database/src/setup";
 import { getLocalBusinessSettings, saveLocalBusinessSettings } from "../../../../packages/database/src/business-settings";
+import { listLocalManagedPaymentMethods, saveLocalManagedPaymentMethod, type LocalPaymentMethodType } from "../../../../packages/database/src/payment-settings";
 import { assertLocalAuthorization } from "../../../../packages/database/src/authorization";
 import { listLocalProducts, getLocalProduct, getLocalProductOptions, saveLocalProduct, archiveLocalProduct, type LocalProductInput } from "../../../../packages/database/src/products";
 import { previewProductImport, type ProductImportMapping, type ProductImportRecord } from "../../../../packages/database/src/product-import";
@@ -312,6 +313,23 @@ function registerApplicationIpc(): void {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk membuka pengaturan usaha.");
       return getLocalBusinessSettings(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId });
+    },
+    "settings:payments-list": async () => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk mengatur metode pembayaran.");
+      return listLocalManagedPaymentMethods(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId });
+    },
+    "settings:payments-save": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk mengatur metode pembayaran.");
+      const value = inputObject(raw); const method = inputObject(value.method);
+      const type = requiredText(method.type, "Jenis metode", 1, 20) as LocalPaymentMethodType;
+      return saveLocalManagedPaymentMethod(requireDatabase(), { userId: session.user.id, tenantId: session.tenantId, method: {
+        id: method.id == null ? null : requiredText(method.id, "ID metode", 1, 64),
+        name: requiredText(method.name, "Nama metode", 1, 80), type,
+        accountInfo: method.accountInfo == null ? null : requiredText(method.accountInfo, "Informasi rekening", 0, 160),
+        isActive: method.isActive === true,
+      }});
     },
     "settings:business-save": async (raw) => {
       const session = localSession;
