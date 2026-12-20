@@ -14,6 +14,12 @@ export class NodeSqliteAdapter implements SqliteMigrationAdapter {
 
   constructor(path: string) {
     this.database = new DatabaseSync(path);
+    // WAL keeps committed transactions durable while allowing readers to continue
+    // during writes. FULL synchronous asks SQLite to fsync the WAL on commit.
+    // SQLite automatically keeps in-memory databases in MEMORY journal mode.
+    this.database.exec("PRAGMA journal_mode = WAL;");
+    this.database.exec("PRAGMA synchronous = FULL;");
+    this.database.exec("PRAGMA wal_autocheckpoint = 1000;");
     this.database.exec("PRAGMA foreign_keys = ON;");
     this.database.exec("PRAGMA busy_timeout = 5000;");
   }
