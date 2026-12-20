@@ -2287,12 +2287,29 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   secondAmountInput?.addEventListener("input", () => renderTotals());
   let checkoutInProgress = false;
   let pendingCheckoutClientTxId: string | null = null;
+  let pendingCheckoutPayload: Parameters<typeof window.bizni.checkoutPos>[0] | null = null;
+  let checkoutRecoveryRequired = false;
+  const lockCheckoutAttempt = () => {
+    checkoutRecoveryRequired = true;
+    for (const control of appRoot.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(
+      "input,select,textarea,button"
+    )) {
+      if (control === checkoutButton) continue;
+      control.disabled = true;
+    }
+    if (checkoutButton) checkoutButton.textContent = "Ulangi konfirmasi transaksi";
+    if (paymentMessage) {
+      paymentMessage.className = "message error";
+      paymentMessage.textContent = "Status transaksi belum dapat dipastikan. Keranjang dikunci agar tidak berubah. Tekan ulangi konfirmasi untuk memeriksa transaksi yang sama.";
+    }
+  };
   const completeCheckout = async () => {
+    if (checkoutRecoveryRequired && !pendingCheckoutPayload) return;
     const method = selectedMethod();
     const secondMethod = paymentMethods.find(item => item.id === secondPaymentSelect?.value);
     const secondAmount = secondMethod ? Number(secondAmountInput?.value ?? 0) : 0;
     const firstAmount = quoteTotal - secondAmount;
-    if (checkoutInProgress || !method || cart.size === 0) return;
+    if (checkoutInProgress || (!pendingCheckoutPayload && (!method || cart.size === 0))) return;
     if (secondMethod && (secondMethod.id === method.id || !Number.isSafeInteger(secondAmount) || secondAmount <= 0 || secondAmount >= quoteTotal)) {
       const targetMessage = paymentMessage ?? message;
       if (targetMessage) { targetMessage.className = "message error"; targetMessage.textContent = "Pilih metode kedua yang berbeda dan nominalnya harus lebih kecil dari total transaksi."; }
@@ -2324,16 +2341,21 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         sku:item.sku, quantity:Math.round(line.quantity * 1000), price:line.unitPrice, lineTotal:line.lineTotal};
     });
     const note = document.querySelector<HTMLInputElement>("#pos-note")?.value || null;
-    try {
-      const result = await window.bizni.checkoutPos({
+    if (!pendingCheckoutPayload) {
+      pendingCheckoutPayload = {
         lines: [...cart.values()].map(line => ({variantId:line.item.variantId,quantityMilli:line.quantityMilli})),
         paymentMethodId: method.id, tendered: firstTendered, cashSessionId: cashSession.id, note,
         ...(secondMethod ? {payments:[{paymentMethodId:method.id,amount:firstAmount,tendered:firstTendered},{paymentMethodId:secondMethod.id,amount:secondAmount,tendered:secondAmount}]} : {}),
         customerId: customer?.id ?? null,
         redeemPoints: Number(redeemPointsInput?.value ?? 0),
-        clientTxId: pendingCheckoutClientTxId,
-      });
+        clientTxId: pendingCheckoutClientTxId!,
+      };
+    }
+    try {
+      const result = await window.bizni.checkoutPos(pendingCheckoutPayload);
       pendingCheckoutClientTxId = null;
+      pendingCheckoutPayload = null;
+      checkoutRecoveryRequired = false;
       const receiptTime = new Date().toLocaleString("id-ID");
       document.documentElement.style.setProperty("--receipt-width", readPrintSettings().paperWidth + "mm");
       appRoot.innerHTML = `
@@ -2366,7 +2388,12 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       if (paymentMessage) { paymentMessage.className = "message error"; paymentMessage.textContent = error instanceof Error ? error.message : "Transaksi gagal disimpan."; }
       else if (message) { message.className = "message error"; message.textContent = error instanceof Error ? error.message : "Transaksi gagal disimpan."; }
       checkoutInProgress = false;
-      if (checkoutButton) { checkoutButton.disabled = false; checkoutButton.textContent = "Selesaikan Transaksi & Cetak Nota"; }
+      if (pendingCheckoutPayload) {
+        lockCheckoutAttempt();
+      } else if (checkoutButton) {
+        checkoutButton.disabled = false;
+        checkoutButton.textContent = "Selesaikan Transaksi & Cetak Nota";
+      }
     }
   };
   checkoutButton?.addEventListener("click", () => void completeCheckout());
