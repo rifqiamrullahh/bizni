@@ -51,6 +51,7 @@ export interface DesktopCommandMap {
   "pos:checkout-intent-save": { input: { clientTxId: string; payload: Omit<LocalPosCheckoutInput, "userId" | "tenantId" | "branchId"> }; output: { saved: true } };
   "pos:checkout-intent-get": { input: undefined; output: { clientTxId: string; payload: Omit<LocalPosCheckoutInput, "userId" | "tenantId" | "branchId"> } | null };
   "pos:checkout-intent-clear": { input: { clientTxId: string }; output: { cleared: true } };
+  "pos:checkout-intent-cancel": { input: { clientTxId: string }; output: { cancelled: true } };
   "pos:checkout": { input: { lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; payments?: Array<{ paymentMethodId: string; amount: number; tendered: number; reference?: string | null }>; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null; redeemPoints?: number; clientTxId?: string }; output: LocalPosCheckoutResult };
   "pos:list-customers": { input: { search?: string }; output: LocalPosCustomer[] };
   "sales:list": { input: { search?: string }; output: LocalSaleHistoryRow[] };
