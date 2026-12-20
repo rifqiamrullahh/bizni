@@ -33,7 +33,7 @@ contextBridge.exposeInMainWorld("bizni", {
   returnSale: (input: DesktopCommandMap["sales:return"]["input"]) => invoke("sales:return", input),
   printSale: (input: DesktopCommandMap["sales:print"]["input"]) => invoke("sales:print", input),
   getPosTaxConfig: () => invoke("pos:get-tax-config"),
-  checkoutPos: (input: DesktopCommandMap["pos:checkout"]["input"]) => invoke("pos:checkout", input),
+  checkoutPos: (input: DesktopCommandMap["pos:checkout"]["input"]) => invoke("pos:checkout", input),\n  savePendingCheckout: (input: DesktopCommandMap["pos:checkout-intent-save"]["input"]) => invoke("pos:checkout-intent-save", input),\n  getPendingCheckout: () => invoke("pos:checkout-intent-get"),\n  clearPendingCheckout: (input: DesktopCommandMap["pos:checkout-intent-clear"]["input"]) => invoke("pos:checkout-intent-clear", input),
   listPrinters: () => invoke("pos:list-printers"),
   printReceipt: (input: DesktopCommandMap["pos:print-receipt"]["input"]) => invoke("pos:print-receipt", input),
   listCustomers: (input: DesktopCommandMap["customers:list"]["input"]) => invoke("customers:list", input),
