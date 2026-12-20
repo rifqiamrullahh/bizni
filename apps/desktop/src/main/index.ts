@@ -544,11 +544,14 @@ function registerApplicationIpc(): void {
       const payloadJson = JSON.stringify(payload);
       if (payloadJson.length > 100_000) throw new Error("Data transaksi terlalu besar untuk disimpan.");
       const db = requireDatabase();
-      const existing = await db.query<{payload_json:string}>(
-        "SELECT payload_json FROM pos_checkout_intents WHERE tenant_id=? AND client_tx_id=? LIMIT 1;",
+      const existing = await db.query<{branch_id:string;user_id:string;payload_json:string}>(
+        "SELECT branch_id,user_id,payload_json FROM pos_checkout_intents WHERE tenant_id=? AND client_tx_id=? LIMIT 1;",
         [session.tenantId, clientTxId],
       );
       if (existing[0]) {
+        if (existing[0].branch_id !== session.branchId || existing[0].user_id !== session.user.id) {
+          throw new Error("ID transaksi pemulihan sudah digunakan oleh sesi kasir lain.");
+        }
         if (existing[0].payload_json !== payloadJson) throw new Error("ID transaksi sudah terikat pada rincian checkout lain.");
         return { saved: true as const };
       }
