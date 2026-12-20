@@ -131,6 +131,38 @@ describe("atomic local warehouse transfer workflow",()=>{
       .toEqual([{movement_type:"transfer_in",quantity_milli:1000},{movement_type:"transfer_in",quantity_milli:3000},{movement_type:"transfer_out",quantity_milli:-4000}]);
   });
 
+  it("does not replay another branch's transfer or receipt by tenant-wide idempotency key",async()=>{
+    const {destinationWarehouseId}=await setup();
+    await database!.query(
+      "INSERT INTO branches(id,tenant_id,code,name,status,created_at,updated_at) VALUES('branch-2','tenant-1','CBG-2','Cabang Kedua','active',?,?) RETURNING id;",
+      ["2026-12-18T08:00:00.000Z","2026-12-18T08:00:00.000Z"],
+    );
+    await database!.query(
+      "INSERT INTO warehouses(id,tenant_id,branch_id,code,name,is_default,status,created_at,updated_at) VALUES('warehouse-branch-2','tenant-1','branch-2','UTAMA-2','Gudang Cabang Kedua',1,'active',?,?) RETURNING id;",
+      ["2026-12-18T08:00:00.000Z","2026-12-18T08:00:00.000Z"],
+    );
+    const transfer=await createLocalStockTransfer(database!,{
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",clientTxId:"cross-branch-transfer",
+      sourceWarehouseId:"warehouse-source",destinationWarehouseId,
+      items:[{variantId:"variant-1",quantityMilli:1000}],
+    });
+    await expect(createLocalStockTransfer(database!,{
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-2",clientTxId:"cross-branch-transfer",
+      sourceWarehouseId:"warehouse-source",destinationWarehouseId,
+      items:[{variantId:"variant-1",quantityMilli:1000}],
+    })).rejects.toThrow(/cabang lain/);
+
+    await dispatchLocalStockTransfer(database!,{
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",transferId:transfer.id,
+    });
+    const receipt={userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",transferId:transfer.id,
+      clientTxId:"cross-branch-receipt",items:[{transferItemId:transfer.items[0]!.id,quantityMilli:1000}]};
+    await receiveLocalStockTransfer(database!,receipt);
+    await expect(receiveLocalStockTransfer(database!,{
+      ...receipt,branchId:"branch-2",
+    })).rejects.toThrow(/cabang lain/);
+  });
+
   it("rejects dispatch when source stock is insufficient without changing balances or status",async()=>{
     const {destinationWarehouseId}=await setup();
     const transfer=await createLocalStockTransfer(database!,{
