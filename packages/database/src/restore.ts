@@ -64,8 +64,10 @@ export async function restoreDatabaseFile(
       if (installedReplacement) await rm(resolvedTarget, { force: true });
       // Remove sidecars possibly created while opening the replacement before
       // restoring the original database's own WAL/SHM files.
-      await rm(resolvedTarget + "-wal", { force: true });
-      await rm(resolvedTarget + "-shm", { force: true });
+      if (movedOriginal || installedReplacement) {
+        await rm(resolvedTarget + "-wal", { force: true });
+        await rm(resolvedTarget + "-shm", { force: true });
+      }
       if (movedOriginal) await rename(rollback, resolvedTarget);
       for (const sidecar of movedSidecars) {
         await rename(sidecar.rollback, sidecar.original);
