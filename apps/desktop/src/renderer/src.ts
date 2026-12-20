@@ -2358,6 +2358,9 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     }
     try {
       const result = await window.bizni.checkoutPos(pendingCheckoutPayload);
+      if (pendingCheckoutClientTxId) {
+        await window.bizni.clearPendingCheckout({clientTxId: pendingCheckoutClientTxId});
+      }
       pendingCheckoutClientTxId = null;
       pendingCheckoutPayload = null;
       checkoutRecoveryRequired = false;
