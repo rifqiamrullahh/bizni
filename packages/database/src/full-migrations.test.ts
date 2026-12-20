@@ -17,11 +17,11 @@ describe("full local SQLite schema", () => {
     const first = await applyMigrations(database, migrations, () => "2026-12-17T00:00:00.000Z");
     const second = await applyMigrations(database, migrations);
 
-    expect(first.currentVersion).toBe(17);
-    expect(first.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
-    expect(second).toEqual({ currentVersion: 17, applied: [] });
+    expect(first.currentVersion).toBe(18);
+    expect(first.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+    expect(second).toEqual({ currentVersion: 18, applied: [] });
     expect(await database.query("SELECT version FROM schema_migrations ORDER BY version;"))
-      .toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }]);
+      .toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }]);
   });
 
   it("keeps stock movements append-only while allowing the projection trigger to set the initial balance", async () => {
@@ -50,6 +50,11 @@ describe("full local SQLite schema", () => {
       .rejects.toThrow(/append-only/);
     await expect(database.exec("DELETE FROM stock_movements WHERE id='movement-stock';"))
       .rejects.toThrow(/append-only/);
+    expect(await database.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id='warehouse-stock' AND variant_id='variant-stock';"))
+      .toEqual([{ quantity_milli: 1000 }]);
+    await expect(database.exec(`INSERT INTO stock_movements (id,tenant_id,branch_id,warehouse_id,variant_id,movement_type,quantity_milli,reference_type,reference_id,created_by,created_at)
+      VALUES ('movement-oversell','tenant-stock','branch-stock','warehouse-stock','variant-stock','sale',-1001,'test','oversell','owner-stock','2026-12-20');`))
+      .rejects.toThrow(/tidak boleh menjadi negatif/);
     expect(await database.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id='warehouse-stock' AND variant_id='variant-stock';"))
       .toEqual([{ quantity_milli: 1000 }]);
   });
