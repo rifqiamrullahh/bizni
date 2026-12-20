@@ -15,7 +15,7 @@ describe("Bizni SQLite migration catalog", () => {
     const second = await initializeBizniDatabase(database);
 
     expect(first).toEqual({ currentVersion: 16, applied: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] });
-    expect(second).toEqual({ currentVersion: 15, applied: [] });
+    expect(second).toEqual({ currentVersion: 16, applied: [] });
     expect(await database.query<{ count: number }>("SELECT COUNT(*) AS count FROM schema_migrations;"))
       .toEqual([{ count: 16 }]);
     expect(await database.query<{ foreign_keys: number }>("PRAGMA foreign_keys;"))
