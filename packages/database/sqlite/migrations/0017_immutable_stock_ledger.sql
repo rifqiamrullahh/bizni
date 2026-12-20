@@ -1,7 +1,7 @@
 -- Bizni SQLite — 0017 immutable stock movement ledger
 -- The stock balance is a projection of this append-only ledger. The only
 -- permitted UPDATE is the trigger's one-time balance_after_milli assignment.
-CREATE TRIGGER IF NOT EXISTS trg_stock_movements_immutable_update
+CREATE TRIGGER IF NOT EXISTS trg_stock_movements_ledger_guard_update_v17
 BEFORE UPDATE ON stock_movements
 WHEN NOT (
   OLD.balance_after_milli IS NULL
@@ -24,7 +24,7 @@ BEGIN
   SELECT RAISE(ABORT, 'Buku mutasi stok bersifat append-only');
 END;
 
-CREATE TRIGGER IF NOT EXISTS trg_stock_movements_immutable_delete
+CREATE TRIGGER IF NOT EXISTS trg_stock_movements_ledger_guard_delete_v17
 BEFORE DELETE ON stock_movements
 BEGIN
   SELECT RAISE(ABORT, 'Buku mutasi stok bersifat append-only');
