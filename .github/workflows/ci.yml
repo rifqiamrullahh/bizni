@@ -105,6 +105,55 @@ jobs:
         run: npm ci
       - name: Build Windows NSIS installer
         run: npm run desktop:package:win
+      - name: Verify packaged Electron runtime and offline migrations
+        shell: pwsh
+        run: |
+          $appAsar = "apps/desktop/release/win-unpacked/resources/app.asar"
+          if (-not (Test-Path $appAsar -PathType Leaf)) {
+            throw "Packaged Electron app.asar is missing."
+          }
+          $entries = @(& npx --no-install asar list $appAsar)
+          if ($LASTEXITCODE -ne 0) {
+            throw "Unable to inspect packaged app.asar."
+          }
+          foreach ($required in @("/out/main/index.js", "/out/preload/index.cjs", "/out/renderer/index.html")) {
+            if (-not ($entries -contains $required)) {
+              throw "Packaged app.asar is missing required entry: $required"
+            }
+          }
+          $migrationDirectory = "apps/desktop/release/win-unpacked/resources/sqlite/migrations"
+          if (-not (Test-Path $migrationDirectory -PathType Container)) {
+            throw "Packaged offline SQLite migration directory is missing."
+          }
+          $migrations = @(Get-ChildItem $migrationDirectory -Filter "*.sql" -File | Sort-Object Name)
+          if ($migrations.Count -ne 19) {
+            throw "Expected 19 packaged SQLite migrations, found $($migrations.Count)."
+          }
+          foreach ($migration in $migrations) {
+            if ($migration.Length -eq 0 -or $migration.Name -notmatch '^\d{4}_[a-z0-9_]+\.sql        run: |
+          $installers = @(Get-ChildItem "apps/desktop/release" -Filter "*.exe" -File)
+          if ($installers.Count -ne 1) {
+            throw "Expected exactly one Windows installer, found $($installers.Count)."
+          }
+          if ($installers[0].Length -lt 10MB) {
+            throw "Windows installer is unexpectedly small ($($installers[0].Length) bytes)."
+          }
+          $hash = (Get-FileHash $installers[0].FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($installers[0].Name)" | Set-Content "apps/desktop/release/SHA256SUMS.txt" -Encoding ascii
+          Write-Host "Installer: $($installers[0].Name)"
+          Write-Host "SHA256: $hash"
+      - name: Upload unsigned installer for acceptance testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: bizni-windows-installer-validation
+          path: apps/desktop/release/*
+          if-no-files-found: error
+          retention-days: 30
+) {
+              throw "Invalid or empty packaged migration: $($migration.Name)"
+            }
+          }
+          Write-Host "Verified app.asar runtime entries and $($migrations.Count) offline SQLite migrations."
       - name: Verify installer and generate SHA-256 checksum
         shell: pwsh
         run: |
