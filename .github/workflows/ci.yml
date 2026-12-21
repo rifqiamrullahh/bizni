@@ -105,10 +105,24 @@ jobs:
         run: npm ci
       - name: Build Windows NSIS installer
         run: npm run desktop:package:win
+      - name: Verify installer and generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem "apps/desktop/release" -Filter "*.exe" -File)
+          if ($installers.Count -ne 1) {
+            throw "Expected exactly one Windows installer, found $($installers.Count)."
+          }
+          if ($installers[0].Length -lt 10MB) {
+            throw "Windows installer is unexpectedly small ($($installers[0].Length) bytes)."
+          }
+          $hash = (Get-FileHash $installers[0].FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($installers[0].Name)" | Set-Content "apps/desktop/release/SHA256SUMS.txt" -Encoding ascii
+          Write-Host "Installer: $($installers[0].Name)"
+          Write-Host "SHA256: $hash"
       - name: Upload unsigned installer for acceptance testing
         uses: actions/upload-artifact@v4
         with:
           name: bizni-windows-installer-validation
-          path: apps/desktop/release/*.exe
+          path: apps/desktop/release/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
