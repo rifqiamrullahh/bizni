@@ -163,6 +163,45 @@ describe("atomic local warehouse transfer workflow",()=>{
     })).rejects.toThrow(/cabang lain/);
   });
 
+  it("rejects dispatch if a warehouse was deactivated after the transfer draft was created",async()=>{
+    const {destinationWarehouseId}=await setup();
+    const transfer=await createLocalStockTransfer(database!,{
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",clientTxId:"transfer-inactive-source",
+      sourceWarehouseId:"warehouse-source",destinationWarehouseId,
+      items:[{variantId:"variant-1",quantityMilli:1000}],
+    });
+    await database!.query("UPDATE warehouses SET status='inactive' WHERE id='warehouse-source' RETURNING id;");
+    await expect(dispatchLocalStockTransfer(database!,{
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",transferId:transfer.id,
+    })).rejects.toThrow(/Gudang asal atau tujuan sudah tidak aktif/);
+    expect(await database!.query("SELECT status FROM stock_transfers WHERE id=?;",[transfer.id]))
+      .toEqual([{status:"draft"}]);
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id='warehouse-source' AND variant_id='variant-1';"))
+      .toEqual([{quantity_milli:5000}]);
+  });
+
+  it("rejects receipt if destination warehouse was deactivated after dispatch",async()=>{
+    const {destinationWarehouseId}=await setup();
+    const transfer=await createLocalStockTransfer(database!,{
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",clientTxId:"transfer-inactive-destination",
+      sourceWarehouseId:"warehouse-source",destinationWarehouseId,
+      items:[{variantId:"variant-1",quantityMilli:1000}],
+    });
+    await dispatchLocalStockTransfer(database!,{
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",transferId:transfer.id,
+    });
+    await database!.query("UPDATE warehouses SET status='inactive' WHERE id=? RETURNING id;",[destinationWarehouseId]);
+    await expect(receiveLocalStockTransfer(database!,{
+      userId:"owner-1",tenantId:"tenant-1",branchId:"branch-1",transferId:transfer.id,
+      clientTxId:"receipt-inactive-destination",
+      items:[{transferItemId:transfer.items[0]!.id,quantityMilli:1000}],
+    })).rejects.toThrow(/Gudang tujuan sudah tidak aktif/);
+    expect(await database!.query("SELECT received_quantity_milli FROM stock_transfer_items WHERE transfer_id=?;",[transfer.id]))
+      .toEqual([{received_quantity_milli:0}]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM stock_transfer_receipts WHERE transfer_id=?;",[transfer.id]))
+      .toEqual([{count:0}]);
+  });
+
   it("rejects dispatch when source stock is insufficient without changing balances or status",async()=>{
     const {destinationWarehouseId}=await setup();
     const transfer=await createLocalStockTransfer(database!,{
