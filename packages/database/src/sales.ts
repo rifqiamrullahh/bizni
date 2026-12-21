@@ -340,7 +340,7 @@ export async function commitLocalSale(
         amount: payment.amount, tendered: payment.tendered,
         reference: payment.reference ?? null, created_at: payment.createdAt,
       }));
-      const stableSort = <T extends Record<string, string | number | null>>(rows: T[]) =>
+      const stableSort = <T>(rows: T[]) =>
         rows.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
       const sameItems = JSON.stringify(stableSort(storedItems.map((row) => ({
         variant_id: row.variant_id, product_name: row.product_name,
