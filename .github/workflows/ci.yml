@@ -112,7 +112,7 @@ jobs:
           if (-not (Test-Path $appAsar -PathType Leaf)) { throw "Packaged Electron app.asar is missing." }
           $entries = @(& npx --no-install asar list $appAsar)
           if ($LASTEXITCODE -ne 0) { throw "Unable to inspect packaged app.asar." }
-          $normalizedEntries = @($entries | ForEach-Object { $_.Trim().TrimStart('/') })
+          $normalizedEntries = @($entries | ForEach-Object { $_.Trim().Replace('\', '/').TrimStart('/') })
           foreach ($required in @("out/main/index.js", "out/preload/index.cjs", "out/renderer/index.html")) {
             if (-not ($normalizedEntries -contains $required)) {
               Write-Host "Archive entries:"
