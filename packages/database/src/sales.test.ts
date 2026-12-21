@@ -139,6 +139,27 @@ describe("atomic local sale workflow", () => {
     expect(duplicate).toEqual({ ...result, duplicate: true });
     expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id = 'warehouse-1' AND variant_id = 'variant-1';"))
       .toEqual([{ quantity_milli: 3000 }]);
+
+    await expect(commitLocalSale(database!, sale(ts, {
+      saleId: "sale-conflicting-retry",
+      clientTxId: "tx-1",
+      shippingFee: 1000,
+      grandTotal: 21000,
+      paidAmount: 21000,
+      tenderedAmount: 21000,
+      payments: [{
+        id: "payment-conflicting-retry",
+        paymentMethodId: "cash-1",
+        type: "cash",
+        amount: 21000,
+        tendered: 21000,
+        createdAt: ts,
+      }],
+    }))).rejects.toThrow("ID transaksi penjualan sudah digunakan untuk data yang berbeda.");
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sales WHERE client_tx_id = 'tx-1';"))
+      .toEqual([{ count: 1 }]);
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id = 'warehouse-1' AND variant_id = 'variant-1';"))
+      .toEqual([{ quantity_milli: 3000 }]);
   });
 
   it("records partial sales returns atomically, restocks and prevents duplicate returns", async () => {
