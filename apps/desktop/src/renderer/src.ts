@@ -1063,7 +1063,7 @@ async function renderTeam(session:Extract<BizniSession,{authenticated:true}>):Pr
  const roleForm=document.querySelector<HTMLFormElement>("#team-role-form")!;
  const resetStaff=()=>{staffForm.reset();staffForm.hidden=true;staffForm.querySelector<HTMLInputElement>('input[name="id"]')!.value="";};
  const resetRole=()=>{roleForm.reset();roleForm.hidden=true;roleForm.querySelector<HTMLInputElement>('input[name="id"]')!.value="";};
- document.querySelector("#new-staff")?.addEventListener("click",()=>{resetStaff();staffForm.hidden=false;staffForm.scrollIntoView({behavior:"smooth",block:"center"});});
+ document.querySelector("#new-staff")?.addEventListener("click",()=>{resetStaff();staffForm.hidden=false;document.getElementById("staff-form-title")!.textContent="Tambah staf";staffForm.querySelector<HTMLInputElement>('input[name="branchIds"]')?.click();staffForm.scrollIntoView({behavior:"smooth",block:"center"});staffForm.querySelector<HTMLInputElement>('input[name="fullName"]')?.focus();});
  document.querySelector("#new-role")?.addEventListener("click",()=>{resetRole();roleForm.hidden=false;roleForm.scrollIntoView({behavior:"smooth",block:"center"});});
  document.querySelector("#cancel-staff")?.addEventListener("click",resetStaff);
  document.querySelector("#cancel-role")?.addEventListener("click",resetRole);
