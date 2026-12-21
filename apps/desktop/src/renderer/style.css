@@ -326,3 +326,31 @@ input:focus,.form-grid input:focus,.form-grid select:focus { border-color:var(--
  #label-sheet{display:block!important}
  #label-sheet>div:last-child{break-after:auto!important}
 }
+
+/* Accessible offline desktop controls and responsive layout. */
+@media screen {
+  :root { font-family: "Segoe UI", system-ui, sans-serif; line-height: 1.5; }
+  button, input, select, textarea { transition: border-color .15s, background-color .15s, box-shadow .15s; }
+  :is(button,input,select,textarea,a):focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+  button.small, .pos-quantity button { min-height:44px; }
+  .panel, .stat-card, .product-row { box-shadow:0 2px 8px #18223008; }
+  .panel { border-radius:16px; }
+  .muted, .stat-card span, .product-info span, .product-info small, .product-meta span, .pos-product-meta, .pos-cart-info span { color:#615d58; }
+  .pos-product { min-height:112px; }
+  .pos-payment-dialog input { font-size:20px; font-variant-numeric:tabular-nums; }
+  .pos-payment-dialog input:focus { border-color:#2563eb; box-shadow:0 0 0 3px #2563eb22; }
+  .pos-total strong, .stat-card strong { font-variant-numeric:tabular-nums; }
+  .checkbox-grid label, .team-branches > label { min-height:44px; }
+  .report-table-wrap { max-width:100%; }
+  @media(max-width:760px) {
+    .pos-catalog { order:0; }
+    .pos-checkout { order:1; }
+    .checkbox-grid { grid-template-columns:minmax(0,1fr); }
+    .sale-row { flex-wrap:wrap; }
+    .section-heading { flex-wrap:wrap; }
+    .search-bar input { min-width:0; }
+  }
+  @media(prefers-reduced-motion:reduce) {
+    *, *::before, *::after { transition:none!important; scroll-behavior:auto!important; }
+  }
+}
