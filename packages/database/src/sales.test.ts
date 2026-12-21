@@ -456,6 +456,43 @@ describe("atomic local sale workflow", () => {
     expect(await database!.query("SELECT COUNT(*) AS count FROM invoice_sequences;"))
       .toEqual([{ count: 0 }]);
   });
+  it("rolls back the entire checkout and invoice sequence when a late payment write fails", async () => {
+    const { ts } = await setup();
+    await database!.query(`
+      CREATE TRIGGER fail_sale_payment_for_recovery_test
+      BEFORE INSERT ON sale_payments
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated late payment write failure');
+      END;
+    `);
+
+    await expect(commitLocalSale(database!, sale(ts)))
+      .rejects.toThrow("simulated late payment write failure");
+
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sales;"))
+      .toEqual([{ count: 0 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sale_items;"))
+      .toEqual([{ count: 0 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sale_payments;"))
+      .toEqual([{ count: 0 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM stock_movements WHERE movement_type='sale';"))
+      .toEqual([{ count: 0 }]);
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id='warehouse-1' AND variant_id='variant-1';"))
+      .toEqual([{ quantity_milli: 5000 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM invoice_sequences;"))
+      .toEqual([{ count: 0 }]);
+
+    await database!.query("DROP TRIGGER fail_sale_payment_for_recovery_test;");
+    const retry = await commitLocalSale(database!, sale(ts));
+    expect(retry).toEqual({
+      saleId: "sale-1",
+      invoiceNumber: "PST-20261217-000001",
+      duplicate: false,
+    });
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id='warehouse-1' AND variant_id='variant-1';"))
+      .toEqual([{ quantity_milli: 3000 }]);
+  });
+
   it("rejects direct stock balance edits that disagree with the immutable movement ledger", async () => {
     const { ts } = await setup();
 
