@@ -162,6 +162,47 @@ describe("atomic local sale workflow", () => {
       .toEqual([{ quantity_milli: 3000 }]);
   });
 
+  it("rolls back invoice numbering, sale rows, stock movements and balances when a late payment write fails", async () => {
+    const { ts } = await setup();
+    await database!.query(`
+      CREATE TEMP TRIGGER fail_sale_payment_insert
+      BEFORE INSERT ON main.sale_payments
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated late payment write failure');
+      END;
+    `);
+
+    await expect(commitLocalSale(database!, sale(ts))).rejects.toThrow(
+      "simulated late payment write failure",
+    );
+
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sales;"))
+      .toEqual([{ count: 0 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sale_items;"))
+      .toEqual([{ count: 0 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM sale_payments;"))
+      .toEqual([{ count: 0 }]);
+    expect(await database!.query(
+      "SELECT COUNT(*) AS count FROM stock_movements WHERE movement_type='sale';",
+    )).toEqual([{ count: 0 }]);
+    expect(await database!.query("SELECT COUNT(*) AS count FROM invoice_sequences;"))
+      .toEqual([{ count: 0 }]);
+    expect(await database!.query(
+      "SELECT quantity_milli FROM stock_balances WHERE warehouse_id='warehouse-1' AND variant_id='variant-1';",
+    )).toEqual([{ quantity_milli: 5000 }]);
+
+    await database!.query("DROP TRIGGER fail_sale_payment_insert;");
+    const retry = await commitLocalSale(database!, sale(ts));
+    expect(retry).toMatchObject({
+      saleId: "sale-1",
+      invoiceNumber: "PST-20261217-000001",
+      duplicate: false,
+    });
+    expect(await database!.query(
+      "SELECT quantity_milli FROM stock_balances WHERE warehouse_id='warehouse-1' AND variant_id='variant-1';",
+    )).toEqual([{ quantity_milli: 3000 }]);
+  });
+
   it("records partial sales returns atomically, restocks and prevents duplicate returns", async () => {
     const { ts } = await setup();
     await commitLocalSale(database!, sale(ts));
