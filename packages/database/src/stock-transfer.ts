@@ -239,12 +239,21 @@ export async function dispatchLocalStockTransfer(
 ):Promise<{dispatched:true;movements:number;duplicate:boolean}>{
   return database.transaction(async()=>{
     await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"inventory.manage",branchId:input.branchId});
-    const heads=await database.query<{status:string;source_warehouse_id:string}>(
-      "SELECT status,source_warehouse_id FROM stock_transfers WHERE tenant_id=? AND branch_id=? AND id=? LIMIT 1;",
+    const heads=await database.query<{status:string;source_warehouse_id:string;source_status:string|null;source_branch_id:string|null;destination_status:string|null;destination_branch_id:string|null}>(
+      `SELECT t.status,t.source_warehouse_id,s.status AS source_status,s.branch_id AS source_branch_id,
+        d.status AS destination_status,d.branch_id AS destination_branch_id
+       FROM stock_transfers t
+       LEFT JOIN warehouses s ON s.tenant_id=t.tenant_id AND s.id=t.source_warehouse_id
+       LEFT JOIN warehouses d ON d.tenant_id=t.tenant_id AND d.id=t.destination_warehouse_id
+       WHERE t.tenant_id=? AND t.branch_id=? AND t.id=? LIMIT 1;`,
       [input.tenantId,input.branchId,input.transferId]);
     const head=heads[0];if(!head)throw new Error("Transfer tidak ditemukan.");
     if(head.status==="in_transit"||head.status==="completed")return {dispatched:true as const,movements:0,duplicate:true};
     if(head.status!=="draft")throw new Error("Transfer yang dibatalkan tidak dapat dikirim.");
+    if(head.source_status!=="active"||head.destination_status!=="active"||
+       head.source_branch_id!==input.branchId||head.destination_branch_id!==input.branchId) {
+      throw new Error("Gudang asal atau tujuan sudah tidak aktif atau bukan milik cabang transfer.");
+    }
     const items=await database.query<{id:string;variant_id:string;quantity_milli:number;available:number}>(
       `SELECT i.id,i.variant_id,i.quantity_milli,COALESCE(b.quantity_milli,0) AS available
        FROM stock_transfer_items i LEFT JOIN stock_balances b ON b.tenant_id=i.tenant_id
@@ -287,11 +296,17 @@ export async function receiveLocalStockTransfer(
       if(duplicates[0].request_hash!==requestHash||duplicates[0].transfer_id!==input.transferId)throw new Error("ID transaksi penerimaan sudah digunakan untuk data yang berbeda.");
       return {received:true as const,completed:duplicates[0].status==="completed",movements:0,duplicate:true};
     }
-    const heads=await database.query<{status:string;destination_warehouse_id:string}>(
-      "SELECT status,destination_warehouse_id FROM stock_transfers WHERE tenant_id=? AND branch_id=? AND id=? LIMIT 1;",
+    const heads=await database.query<{status:string;destination_warehouse_id:string;destination_status:string|null;destination_branch_id:string|null}>(
+      `SELECT t.status,t.destination_warehouse_id,w.status AS destination_status,w.branch_id AS destination_branch_id
+       FROM stock_transfers t
+       LEFT JOIN warehouses w ON w.tenant_id=t.tenant_id AND w.id=t.destination_warehouse_id
+       WHERE t.tenant_id=? AND t.branch_id=? AND t.id=? LIMIT 1;`,
       [input.tenantId,input.branchId,input.transferId]);
     const head=heads[0];if(!head)throw new Error("Transfer tidak ditemukan.");
     if(head.status!=="in_transit")throw new Error("Transfer belum dikirim atau sudah selesai.");
+    if(head.destination_status!=="active"||head.destination_branch_id!==input.branchId) {
+      throw new Error("Gudang tujuan sudah tidak aktif atau bukan milik cabang transfer.");
+    }
     const now=new Date().toISOString(),receiptId=randomUUID();
     await database.query(
       "INSERT INTO stock_transfer_receipts (id,tenant_id,transfer_id,client_tx_id,request_hash,received_by,received_at) VALUES (?,?,?,?,?,?,?) RETURNING id;",
