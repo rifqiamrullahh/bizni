@@ -26,6 +26,36 @@ describe("NodeSqliteAdapter", () => {
     }
   });
 
+  it("recovers committed WAL data and discards an interrupted transaction after reopen", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bizni-sqlite-reopen-"));
+    const path = join(directory, "bizni.sqlite");
+    const first = new NodeSqliteAdapter(path);
+    database = first;
+    try {
+      await first.exec("CREATE TABLE durable_sales (id TEXT PRIMARY KEY, amount INTEGER NOT NULL) STRICT;");
+      await first.transaction(async () => {
+        await first.exec("INSERT INTO durable_sales (id, amount) VALUES ('committed-sale', 125000);");
+      });
+      await expect(first.transaction(async () => {
+        await first.exec("INSERT INTO durable_sales (id, amount) VALUES ('interrupted-sale', 99000);");
+        await first.exec("INSERT INTO durable_sales (id, amount) VALUES ('interrupted-sale', 100000);");
+      })).rejects.toThrow();
+      first.close();
+      database = undefined;
+
+      const reopened = new NodeSqliteAdapter(path);
+      database = reopened;
+      expect(await reopened.query("SELECT id, amount FROM durable_sales ORDER BY id;"))
+        .toEqual([{ id: "committed-sale", amount: 125000 }]);
+      expect(await reopened.query("PRAGMA integrity_check;"))
+        .toEqual([{ integrity_check: "ok" }]);
+    } finally {
+      database?.close();
+      database = undefined;
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("enables foreign keys and executes parameterized queries", async () => {
     const db = new NodeSqliteAdapter(":memory:");
     database = db;
