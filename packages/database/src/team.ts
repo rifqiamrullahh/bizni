@@ -17,6 +17,15 @@ export async function listLocalTeamRoles(
 ):Promise<LocalTeamRole[]>{
   const auth=await assertLocalAuthorization(database,{...input,permission:"roles.manage"});
   if(!auth.isOwner)throw new Error("Pengelolaan staf dan hak akses saat ini hanya dapat dilakukan pemilik usaha.");
+  // Provision a least-privilege cashier role for existing offline businesses.
+  await database.transaction(async()=>{
+    const existing=await database.query<{id:string}>("SELECT id FROM roles WHERE tenant_id=? AND is_owner=0 LIMIT 1;",[input.tenantId]);
+    if(existing.length)return;
+    const id=crypto.randomUUID(),now=new Date().toISOString();
+    await database.query("INSERT INTO roles(id,tenant_id,code,name,description,is_owner,is_system,created_at,updated_at) VALUES(?,?,'cashier','Kasir','Akses transaksi kasir',0,0,?,?);",[id,input.tenantId,now,now]);
+    for(const permission of ["dashboard.view","pos.access","sales.create","products.view","customers.view","cash.manage"] as const)
+      await database.query("INSERT INTO role_permissions(tenant_id,role_id,permission_code) VALUES(?,?,?);",[input.tenantId,id,permission]);
+  });
   const rows=await database.query<{id:string;code:string;name:string;description:string|null;is_system:number;member_count:number}>(
     `SELECT r.id,r.code,r.name,r.description,r.is_system,
       (SELECT COUNT(*) FROM tenant_users tu WHERE tu.tenant_id=r.tenant_id AND tu.role_id=r.id AND tu.status='active') AS member_count
