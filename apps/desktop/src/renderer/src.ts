@@ -2903,6 +2903,11 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (event.key === "F8") {
       event.preventDefault();
       if (!cart.size) { if (message) message.textContent = "Tambahkan barang terlebih dahulu."; return; }
+      if (checkoutInProgress || checkoutRecoveryRequired) return;
+      if (paymentModal?.hidden && paymentSelect) {
+        const cashMethod = paymentMethods.find(method => method.type === "cash");
+        if (cashMethod) paymentSelect.value = cashMethod.id;
+      }
       openPaymentButton?.click();
       return;
     }
