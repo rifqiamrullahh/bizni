@@ -708,6 +708,8 @@ function registerApplicationIpc(): void {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
         lines, paymentMethodId, payments, cashSessionId: requiredText(value.cashSessionId, "ID sesi kas", 1, 64),
         tendered: Number(value.tendered ?? 0), note,
+        dueAmount: value.dueAmount === undefined ? 0 : value.dueAmount as number,
+        dueDate: value.dueDate == null ? null : requiredText(value.dueDate,"Jatuh tempo",10,10),
         customerId: value.customerId == null || value.customerId === "" ? null : requiredText(value.customerId, "ID pelanggan", 1, 64),
         redeemPoints: value.redeemPoints === undefined ? 0 : Number(value.redeemPoints),
         clientTxId: value.clientTxId == null ? undefined : requiredText(value.clientTxId, "ID transaksi", 1, 64),

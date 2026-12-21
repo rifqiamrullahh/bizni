@@ -1,0 +1,240 @@
+// Run only on a disposable Windows runner with an isolated application profile.
+import { _electron as electron } from "playwright";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+const dir = mkdtempSync(join(tmpdir(), "bizni-acceptance-"));
+const profile = join(dir, "profile");
+let app, page;
+async function boot() {
+  app = await electron.launch({
+    executablePath: process.argv[2],
+    args: ["--user-data-dir=" + profile, "--disable-background-networking"],
+    timeout: 60000,
+  });
+  page = await app.firstWindow();
+  await app.context().setOffline(true);
+  await app.evaluate(({ dialog }, dir) => {
+    // Only native file choosers are replaced. Use real recovery and SQLite files.
+    dialog.showSaveDialog = async (_, options) => ({
+      canceled: false,
+      filePath: dir + "\\" + options.filters[0].extensions[0],
+    });
+    dialog.showOpenDialog = async (_, options) => ({
+      canceled: false,
+      filePaths: [dir + "\\" + options.filters[0].extensions[0]],
+    });
+  }, dir);
+  await page.waitForFunction(() => !!window.bizni);
+  await page
+    .locator("#setup-form, #login-form")
+    .first()
+    .waitFor({ timeout: 15000 });
+}
+const run = (method, input) =>
+  page.evaluate(
+    ([method, input]) => window.bizni[method](input),
+    [method, input],
+  );
+
+await boot();
+try {
+  assert.equal((await run("getDatabaseStatus")).schemaVersion, 21);
+  const login = { username: "smoketest", password: "Local-test-321!" };
+  await run("createBusiness", {
+    ...login,
+    pin: "821374",
+    businessName: "Toko Uji",
+    ownerName: "Pemilik",
+    branchName: "Pusat",
+  });
+  await run("login", login);
+  const branch = await run("createBranch", { code: "SOK", name: "Sokaraja" });
+  await run("saveProduct", {
+    product: {
+      name: "Kain",
+      trackStock: true,
+      variants: [
+        {
+          sku: "KA-1",
+          name: "Hijau",
+          sellPrice: 20000,
+          costPrice: 10000,
+          initialStockMilli: 5000,
+        },
+      ],
+    },
+  });
+  const catalog = async () => (await run("getPosCatalog", {}))[0];
+  const product = await catalog();
+  assert.equal(product.quantityMilli, 5000);
+  await run("openCashSession", { openingCash: 100000 });
+  const cashSessionId = (await run("getCashSession")).id;
+  const paymentMethodId = (await run("getPosPaymentMethods")).find(
+    (p) => p.type === "cash",
+  ).id;
+  const clientTxId = crypto.randomUUID();
+  const payload = {
+    lines: [{ variantId: product.variantId, quantityMilli: 1000 }],
+    tendered: 50000,
+    cashSessionId,
+    paymentMethodId,
+    clientTxId,
+  };
+  await run("savePendingCheckout", { clientTxId, payload });
+  const sale = await run("checkoutPos", payload);
+  assert.equal(sale.grandTotal, 20000);
+  await app.close();
+  await boot();
+  await run("login", login);
+  const pending = await run("getPendingCheckout");
+  const again = await run("checkoutPos", pending.payload);
+  assert.equal(again.saleId, sale.saleId);
+  assert.equal((await catalog()).quantityMilli, 4000);
+  await run("clearPendingCheckout", { clientTxId });
+  console.log("setup/login/restart/replay/stock OK");
+  await run("voidSale", { saleId: sale.saleId, reason: "Salah input" });
+  assert.equal((await catalog()).quantityMilli, 5000);
+  await run("closeCashSession", { cashSessionId, countedCash: 100000 });
+  assert.equal((await run("listCashSessionHistory", {}))[0].difference, 0);
+  await run("backupDatabase");
+  await run("adjustInventory", {
+    variantId: product.variantId,
+    unitCost: 10000,
+    deltaMilli: 1000,
+    reason: "Uji restore",
+    clientTxId: crypto.randomUUID(),
+  });
+  assert.equal((await catalog()).quantityMilli, 6000);
+  await run("switchBranch", branch);
+  assert.equal((await catalog()).quantityMilli, 0);
+  await run("restoreDatabase");
+  await app.close();
+  await boot();
+  await run("login", login);
+  assert.equal((await catalog()).quantityMilli, 5000);
+  console.log("branch isolation, backup/restore OK");
+  const supplier = await run("saveSupplier", {
+    name: "Supplier Uji",
+    paymentTermDays: 7,
+  });
+  async function twice(op, data) {
+    const body = { clientTxId: crypto.randomUUID(), ...data };
+    const one = await run(op + "Purchase", body),
+      two = await run(op + "Purchase", body);
+    assert.equal(one.duplicate, false);
+    assert.equal(two.duplicate, true);
+    assert.equal(one.id, two.id);
+    console.log(op, "idempotent");
+    return one.id;
+  }
+  const purchaseId = await twice("create", {
+    supplierId: supplier.id,
+    discountAmount: 0,
+    taxAmount: 0,
+    additionalCost: 0,
+    items: [
+      { variantId: product.variantId, quantityMilli: 2000, unitCost: 10000 },
+    ],
+  });
+  const { items } = await run("getPurchase", { purchaseId });
+  const purchaseItemId = items[0].id;
+  await twice("receive", {
+    purchaseId,
+    items: [{ purchaseItemId, unitCost: 10000, quantityMilli: 2000 }],
+  });
+  assert.equal((await catalog()).quantityMilli, 7000);
+  await twice("return", {
+    purchaseId,
+    reason: "Rusak",
+    items: [{ purchaseItemId, quantityMilli: 1000 }],
+  });
+  assert.equal((await catalog()).quantityMilli, 6000);
+  await twice("pay", {
+    purchaseId,
+    paymentMethodId: (await run("getPosPaymentMethods")).find(
+      (x) => x.type === "transfer",
+    ).id,
+    amount: 10000,
+  });
+  await run("openCashSession", { openingCash: 0 });
+  payload.cashSessionId = (await run("getCashSession")).id;
+  const { id: customerId } = await run("saveCustomer", {
+    customer: { name: "Rina", creditLimit: 20000 },
+  });
+  const credit = {
+    ...payload,
+    customerId,
+    dueDate: "2099-12-31",
+    dueAmount: 20000,
+    tendered: 0,
+    clientTxId: crypto.randomUUID(),
+  };
+  await run("checkoutPos", credit);
+  await assert.rejects(
+    run("checkoutPos", { ...credit, clientTxId: crypto.randomUUID() }),
+  );
+  assert.equal((await catalog()).quantityMilli, 5000);
+  const ar = (await run("listReceivables", { status: "open" }))[0];
+  assert.equal(ar.balance, 20000);
+  await run("collectReceivable", {
+    receivableId: ar.id,
+    paymentMethodId,
+    amount: 10000,
+    clientTxId: crypto.randomUUID(),
+  });
+  await run("checkoutPos", {
+    ...credit,
+    dueAmount: 10000,
+    tendered: 10000,
+    clientTxId: crypto.randomUUID(),
+  });
+  assert.equal((await catalog()).quantityMilli, 4000);
+  console.log("credit OK");
+  const transfer = (await run("getPosPaymentMethods")).find(
+    (x) => x.type === "transfer",
+  ).id;
+  await run("checkoutPos", {
+    ...payload,
+    paymentMethodId: transfer,
+    tendered: 20000,
+    clientTxId: crypto.randomUUID(),
+  });
+  await run("checkoutPos", {
+    ...payload,
+    payments: [
+      { paymentMethodId, amount: 5000, tendered: 5000 },
+      { paymentMethodId: transfer, amount: 15000, tendered: 15000 },
+    ],
+    clientTxId: crypto.randomUUID(),
+  });
+  await assert.rejects(
+    run("checkoutPos", {
+      ...payload,
+      lines: [{ variantId: product.variantId, quantityMilli: 999000 }],
+      clientTxId: crypto.randomUUID(),
+    }),
+  );
+  assert.equal((await catalog()).quantityMilli, 2000);
+  await run("closeCashSession", {
+    cashSessionId: payload.cashSessionId,
+    countedCash: 25000,
+  });
+  assert.equal((await run("listCashSessionHistory", {}))[0].difference, 0);
+  console.log("split, transfer, insufficient stock, cash reconciliation OK");
+
+  await run("logout");
+  await run("recoverAccount", {
+    username: login.username,
+    pin: "821374",
+    newPin: "984152",
+    newPassword: "New-test-987!",
+  });
+  await run("login", { ...login, password: "New-test-987!" });
+  assert.equal((await catalog()).quantityMilli, 2000);
+  console.log("offline recovery OK");
+} finally {
+  await app.close();
+}

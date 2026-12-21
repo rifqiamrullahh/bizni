@@ -495,7 +495,7 @@ export async function commitLocalSale(
       if (!customer || customer.deleted_at) throw new Error("Pelanggan tidak ditemukan atau sudah diarsipkan.");
       if (input.dueAmount > 0 && customer.credit_limit !== null) {
         const outstanding = await database.query<{ total: number }>(
-          "SELECT COALESCE(SUM(balance), 0) AS total FROM receivables WHERE tenant_id = ? AND customer_id = ?;",
+          "SELECT COALESCE(SUM(balance), 0) AS total FROM active_receivables WHERE tenant_id = ? AND customer_id = ?;",
           [input.tenantId, input.customerId],
         );
         if (Number(outstanding[0]?.total ?? 0) + input.dueAmount > customer.credit_limit) {
@@ -504,7 +504,7 @@ export async function commitLocalSale(
       }
     }
 
-    const period = input.createdAt.slice(0, 10);
+    const period = new Date(Date.parse(input.createdAt)+7*3600000).toISOString().slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(period)) throw new Error("Tanggal transaksi tidak valid.");
     const businessSettings = await database.query<{invoice_prefix:string;invoice_reset:string;allow_credit_sales:number}>(
       "SELECT invoice_prefix,invoice_reset,allow_credit_sales FROM store_settings WHERE tenant_id=? LIMIT 1;",

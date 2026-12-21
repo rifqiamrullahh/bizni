@@ -34,6 +34,8 @@ export interface LocalPosCheckoutInput {
   tenantId: string;
   branchId: string;
   lines: Array<{ variantId: string; quantityMilli: number }>;
+  dueAmount?: number;
+  dueDate?: string | null;
   paymentMethodId?: string;
   payments?: Array<{ paymentMethodId: string; amount: number; tendered: number; reference?: string | null }>;
   cashSessionId: string;
@@ -294,10 +296,22 @@ export async function checkoutLocalSale(
     [input.tenantId, input.cashSessionId, input.branchId, input.userId],
   );
   if (!openSessions[0]) throw new Error("Sesi kas tidak ditemukan atau sudah ditutup. Buka sesi kas baru.");
-  const requestedPayments = input.payments ?? (input.paymentMethodId ? [{
-    paymentMethodId: input.paymentMethodId, amount: totals.grandTotal, tendered: input.tendered,
+  const dueAmount = input.dueAmount ?? 0;
+  const dueDate = input.dueDate ?? null;
+  if (!Number.isSafeInteger(dueAmount) || dueAmount < 0 || dueAmount > totals.grandTotal)
+    throw new Error("Sisa tagihan tidak valid.");
+  if (dueAmount > 0) {
+    if (!customerId) throw new Error("Pilih pelanggan untuk penjualan tempo.");
+    const today = new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+    if (!dueDate || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || dueDate < today ||
+        !Number.isFinite(Date.parse(dueDate)) || new Date(dueDate).toISOString().slice(0,10)!==dueDate)
+      throw new Error("Tanggal jatuh tempo tidak valid atau sudah lewat.");
+  }
+  const payable = totals.grandTotal - dueAmount;
+  const requestedPayments = input.payments ?? (input.paymentMethodId && payable > 0 ? [{
+    paymentMethodId: input.paymentMethodId, amount: payable, tendered: input.tendered,
   }] : []);
-  if (!Array.isArray(requestedPayments) || requestedPayments.length < 1 || requestedPayments.length > 10) {
+  if (!Array.isArray(requestedPayments) || (payable > 0 && requestedPayments.length < 1) || (payable === 0 && input.tendered !== 0) || requestedPayments.length > 10) {
     throw new Error("Pilih 1–10 metode pembayaran.");
   }
   const paymentIds = requestedPayments.map(payment => {
@@ -311,7 +325,7 @@ export async function checkoutLocalSale(
     return payment.paymentMethodId;
   });
   if (new Set(paymentIds).size !== paymentIds.length) throw new Error("Metode pembayaran tidak boleh dipilih lebih dari sekali.");
-  if (requestedPayments.reduce((sum, payment) => sum + payment.amount, 0) !== totals.grandTotal) {
+  if (requestedPayments.reduce((sum, payment) => sum + payment.amount, 0) !== payable) {
     throw new Error("Jumlah pembayaran harus sama persis dengan total transaksi.");
   }
   const methods = await database.query<{ id: string; type: "cash" | "transfer" | "qris" | "ewallet" | "card" | "credit"; is_active: number }>(
@@ -349,7 +363,7 @@ export async function checkoutLocalSale(
     transactionDiscount: totals.transactionDiscount, loyaltyPointsRedeemed: requestedPoints, loyaltyDiscount, taxableAmount: totals.taxableAmount,
     taxRateBp: totals.taxRateBp, taxInclusive: totals.taxInclusive, taxAmount: totals.taxAmount,
     shippingFee: totals.shippingFee, grandTotal: totals.grandTotal,
-    paidAmount: paidTotal, tenderedAmount: tendered, changeAmount, dueAmount: 0,
+    paidAmount: paidTotal, tenderedAmount: tendered, changeAmount, dueAmount, dueDate: dueAmount ? dueDate : null,
     totalCost: variantIds.reduce((sum, id) => {
       const row = byId.get(id)!;
       const qtyMilli = quantities.get(id)!;

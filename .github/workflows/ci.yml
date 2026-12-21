@@ -103,7 +103,7 @@ jobs:
           $migrationDirectory = "apps/desktop/release/win-unpacked/resources/sqlite/migrations"
           if (-not (Test-Path $migrationDirectory -PathType Container)) { throw "Packaged offline SQLite migration directory is missing." }
           $migrations = @(Get-ChildItem $migrationDirectory -Filter "*.sql" -File | Sort-Object Name)
-          if ($migrations.Count -ne 20) { throw "Expected 20 packaged SQLite migrations, found $($migrations.Count)." }
+          if ($migrations.Count -ne 21) { throw "Expected 21 packaged SQLite migrations, found $($migrations.Count)." }
           foreach ($migration in $migrations) {
             if ($migration.Length -eq 0) { throw "Empty packaged migration: $($migration.Name)" }
           }
@@ -118,10 +118,29 @@ jobs:
           "$hash  $($installers[0].Name)" | Set-Content "apps/desktop/release/SHA256SUMS.txt" -Encoding ascii
           Write-Host "Installer: $($installers[0].Name)"
           Write-Host "SHA256: $hash"
+      - name: Install and test offline store operations
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $installer = Get-ChildItem "apps/desktop/release" -Filter "*.exe" -File | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP "BizniOffline"
+          $exe = Join-Path $dir "Bizni.exe"
+          $rule = "Bizni offline acceptance"
+          New-NetFirewallRule -DisplayName $rule -Direction Outbound -Program $exe -Action Block -Profile Any -ErrorAction Stop | Out-Null
+          try {
+            $install = Start-Process -FilePath $installer.FullName -ArgumentList "/S /D=$dir" -Wait -PassThru
+            if ($install.ExitCode -ne 0 -or !(Test-Path $exe)) { throw "NSIS installation failed ($($install.ExitCode))" }
+            node scripts/windows-offline.mjs "$exe"
+            if ($LASTEXITCODE -ne 0) { throw "Installed app failed offline acceptance" }
+          } finally {
+            Remove-NetFirewallRule -DisplayName $rule
+          }
       - name: Upload unsigned installer for acceptance testing
         uses: actions/upload-artifact@v4
         with:
           name: bizni-windows-installer-validation
-          path: apps/desktop/release/*
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30

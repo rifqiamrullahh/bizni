@@ -162,8 +162,25 @@ describe("atomic local settlement workflows", () => {
     const {ts} = await setup();
     const input = {tenantId:"t1",saleId:"s1",voidedAt:ts,voidedBy:"u1",reason:"Salah input"};
     await expect(voidLocalSale(database!, {...input,branchId:"b2"})).rejects.toThrow(/cabang/);
+    await collectLocalReceivable(database!,{id:"pc",tenantId:"t1",receivableId:"ar1",paymentMethodId:"pm2",
+      clientTxId:"collected",amount:1000,paidAt:ts,createdBy:"u1"});
     await expect(voidLocalSale(database!,input)).rejects.toThrow(/piutang/);
     expect(await database!.query("SELECT status FROM sales")).toEqual([{status:"completed"}]);
+  });
+
+  it("cancels uncollected debt and restores redeemed points exactly once",async()=>{
+    const {ts}=await setup();
+    await database!.exec(`UPDATE customers SET total_spent=20000 WHERE id='c1';
+      INSERT INTO loyalty_transactions(id,tenant_id,customer_id,type,points,balance_after,sale_id,created_at)
+      VALUES ('opening','t1','c1','adjust',10,10,NULL,'2026-12-17'),('spent','t1','c1','redeem',-4,6,'s1','2026-12-17');`);
+    const input={tenantId:"t1",saleId:"s1",voidedAt:ts,voidedBy:"u1",reason:"Kesalahan"};
+    await voidLocalSale(database!,input);
+    expect((await voidLocalSale(database!,input)).duplicate).toBe(true);
+    expect(await database!.query("SELECT points_balance,total_spent FROM customers")).toEqual([{points_balance:10,total_spent:0}]);
+    expect(await database!.query("SELECT id FROM active_receivables")).toEqual([]);
+    expect(await database!.query("SELECT id FROM receivables")).toEqual([{id:"ar1"}]);
+    await expect(collectLocalReceivable(database!,{id:"pc",tenantId:"t1",receivableId:"ar1",paymentMethodId:"pm2",
+      clientTxId:"cancelled",amount:1000,paidAt:ts,createdBy:"u1"})).rejects.toThrow(/Piutang/);
   });
 
   it("voids a completed sale once, restores stock, and settles its cash refund", async () => {

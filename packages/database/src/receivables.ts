@@ -24,7 +24,7 @@ export async function listLocalReceivables(
     r.original_amount AS originalAmount,r.paid_amount AS paidAmount,r.balance,
     r.status,r.due_date AS dueDate,r.created_at AS createdAt,
     (SELECT COUNT(*) FROM receivable_payments rp WHERE rp.tenant_id=r.tenant_id AND rp.receivable_id=r.id) AS paymentCount
-   FROM receivables r JOIN sales s ON s.tenant_id=r.tenant_id AND s.id=r.sale_id
+   FROM active_receivables r JOIN sales s ON s.tenant_id=r.tenant_id AND s.id=r.sale_id
    JOIN customers c ON c.tenant_id=r.tenant_id AND c.id=r.customer_id
    JOIN branches b ON b.tenant_id=r.tenant_id AND b.id=r.branch_id
    WHERE r.tenant_id=? AND r.branch_id=? AND (?='all' OR r.status=?)
@@ -43,7 +43,7 @@ export async function getLocalReceivableDetail(
   `SELECT r.id,s.invoice_number,c.name AS customer_name,c.whatsapp AS customer_whatsapp,b.name AS branch_name,
     r.original_amount,r.paid_amount,r.balance,r.status,r.due_date,r.created_at,
     (SELECT COUNT(*) FROM receivable_payments rp WHERE rp.tenant_id=r.tenant_id AND rp.receivable_id=r.id) AS payment_count
-   FROM receivables r JOIN sales s ON s.tenant_id=r.tenant_id AND s.id=r.sale_id
+   FROM active_receivables r JOIN sales s ON s.tenant_id=r.tenant_id AND s.id=r.sale_id
    JOIN customers c ON c.tenant_id=r.tenant_id AND c.id=r.customer_id
    JOIN branches b ON b.tenant_id=r.tenant_id AND b.id=r.branch_id
    WHERE r.tenant_id=? AND r.branch_id=? AND r.id=? LIMIT 1;`,

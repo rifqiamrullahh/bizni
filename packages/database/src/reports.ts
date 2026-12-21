@@ -50,7 +50,7 @@ export async function getLocalReportData(
    "SELECT COALESCE(SUM(refund_amount),0) AS amount FROM sale_returns WHERE tenant_id=? AND branch_id=? AND created_at>=? AND created_at<?;",
    [input.tenantId,input.branchId,start,end]),
   database.query<{amount:number}>(
-   "SELECT COALESCE(SUM(original_amount),0) AS amount FROM receivables WHERE tenant_id=? AND branch_id=? AND created_at>=? AND created_at<?;",
+   "SELECT COALESCE(SUM(original_amount),0) AS amount FROM active_receivables WHERE tenant_id=? AND branch_id=? AND created_at>=? AND created_at<?;",
    [input.tenantId,input.branchId,start,end]),
   database.query<{amount:number}>(
    `SELECT COALESCE(SUM(rp.amount),0) AS amount FROM receivable_payments rp

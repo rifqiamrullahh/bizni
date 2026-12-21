@@ -314,12 +314,17 @@ export async function voidLocalSale(
     if (rows[0].status === "voided") return { saleId: input.saleId, duplicate: true };
     if (rows[0].status !== "completed") throw new Error("Hanya penjualan selesai tanpa retur yang dapat dibatalkan.");
 
-    const linked = await database.query<{credit:number;redeemed:number}>(
-      `SELECT EXISTS(SELECT 1 FROM receivables WHERE tenant_id=? AND sale_id=?) AS credit,
-              EXISTS(SELECT 1 FROM loyalty_transactions WHERE tenant_id=? AND sale_id=? AND type='redeem') AS redeemed;`,
-      [input.tenantId,input.saleId,input.tenantId,input.saleId]);
-    if (linked[0]?.credit) throw new Error("Pembatalan transaksi dengan piutang belum didukung.");
-    if (linked[0]?.redeemed) throw new Error("Pembatalan transaksi dengan penukaran poin belum didukung.");
+    const collected = await database.query(
+      "SELECT id FROM receivables WHERE tenant_id=? AND sale_id=? AND paid_amount>0",
+      [input.tenantId,input.saleId]);
+    if (collected.length) throw new Error("Pembayaran piutang sudah tercatat. Pembatalan ditolak.");
+    await database.query(
+      `INSERT INTO loyalty_transactions(id,tenant_id,customer_id,type,points,balance_after,sale_id,note,created_by,created_at)
+       SELECT 'void-redeem-'||lt.id,lt.tenant_id,lt.customer_id,'adjust',-lt.points,c.points_balance-lt.points,
+              lt.sale_id,'Pengembalian poin transaksi batal',?,?
+       FROM loyalty_transactions lt JOIN customers c ON c.tenant_id=lt.tenant_id AND c.id=lt.customer_id
+       WHERE lt.tenant_id=? AND lt.sale_id=? AND lt.type='redeem'`,
+      [input.voidedBy,input.voidedAt,input.tenantId,input.saleId]);
     const cashPayments = await database.query<{ total: number }>(
       "SELECT COALESCE(SUM(amount), 0) AS total FROM sale_payments WHERE tenant_id = ? AND sale_id = ? AND type = 'cash';",
       [input.tenantId, input.saleId],
@@ -384,6 +389,10 @@ export async function voidLocalSale(
        WHERE tenant_id = ? AND id = ? RETURNING id;`,
       [input.voidedAt, input.voidedBy, input.reason.trim(), input.tenantId, input.saleId],
     );
+    await database.query(
+      `UPDATE customers SET total_spent=MAX(0,total_spent-(SELECT grand_total FROM sales WHERE tenant_id=? AND id=?)),updated_at=?
+       WHERE tenant_id=? AND id=(SELECT customer_id FROM sales WHERE tenant_id=? AND id=?)`,
+      [input.tenantId,input.saleId,input.voidedAt,input.tenantId,input.tenantId,input.saleId]);
     if (cashRefund > 0 && input.cashSessionId) {
       await database.query(
         `INSERT INTO cash_movements (
@@ -407,7 +416,7 @@ export async function collectLocalReceivable(
   assertPositiveInteger(input.amount, "amount");
   return database.transaction(async () => {
     const receivable = await database.query<{ branch_id: string }>(
-      "SELECT branch_id FROM receivables WHERE tenant_id = ? AND id = ?;",
+      "SELECT branch_id FROM active_receivables WHERE tenant_id = ? AND id = ?;",
       [input.tenantId, input.receivableId],
     );
     if (!receivable[0]) throw new Error("Piutang tidak ditemukan.");
