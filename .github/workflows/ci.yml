@@ -12,7 +12,7 @@ on:
 jobs:
   test:
     permissions:
-      contents: write
+      contents: read
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -34,26 +34,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client python3
-      - name: Regenerate lockfile with security overrides
-        run: npm install --package-lock-only --ignore-scripts --no-audit
-      - name: Apply compatible transitive dependency fixes
-        run: npm audit fix --package-lock-only --ignore-scripts || true
-      - name: Upload regenerated lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: patched-package-lock
-          path: package-lock.json
-          retention-days: 1
-      - name: Commit regenerated dependency lockfile
-        if: github.event_name == 'push' && github.ref == 'refs/heads/desktop-migration'
-        run: |
-          if ! git diff --quiet -- package-lock.json; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add package-lock.json
-            git commit -m "chore: sync dependency lockfile security overrides"
-            git push origin HEAD:desktop-migration
-          fi
       - run: npm ci
       - name: Dependency vulnerability audit
         run: |
@@ -123,7 +103,7 @@ jobs:
           $migrationDirectory = "apps/desktop/release/win-unpacked/resources/sqlite/migrations"
           if (-not (Test-Path $migrationDirectory -PathType Container)) { throw "Packaged offline SQLite migration directory is missing." }
           $migrations = @(Get-ChildItem $migrationDirectory -Filter "*.sql" -File | Sort-Object Name)
-          if ($migrations.Count -ne 19) { throw "Expected 19 packaged SQLite migrations, found $($migrations.Count)." }
+          if ($migrations.Count -ne 20) { throw "Expected 20 packaged SQLite migrations, found $($migrations.Count)." }
           foreach ($migration in $migrations) {
             if ($migration.Length -eq 0) { throw "Empty packaged migration: $($migration.Name)" }
           }

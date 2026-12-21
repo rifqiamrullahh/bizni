@@ -1,3 +1,4 @@
+import { getLocalReportData } from "./reports";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyMigrations } from "./migrations";
@@ -15,7 +16,7 @@ describe("atomic local settlement workflows", () => {
   let database: NodeSqliteAdapter | undefined;
   afterEach(() => database?.close());
 
-  async function setup() {
+  async function setup(credit = true) {
     database = new NodeSqliteAdapter(":memory:");
     const directory = fileURLToPath(new URL("../sqlite/migrations/", import.meta.url));
     await applyMigrations(database, await readSqliteMigrations(directory));
@@ -35,12 +36,12 @@ describe("atomic local settlement workflows", () => {
     await exec(`INSERT INTO sales(
       id,tenant_id,client_tx_id,invoice_number,branch_id,warehouse_id,cashier_id,customer_id,
       status,payment_status,subtotal,taxable_amount,grand_total,paid_amount,due_amount,due_date,total_cost,created_at
-    ) VALUES('s1','t1','tx1','PST-001','b1','w1','u1','c1','completed','partial',20000,20000,20000,10000,10000,'2026-12-31',10000,?) RETURNING id;`, [ts]);
+    ) VALUES('s1','t1','tx1','PST-001','b1','w1','u1','c1','completed',${credit ? "'partial',20000,20000,20000,10000,10000" : "'paid',20000,20000,20000,20000,0"},'2026-12-31',10000,?) RETURNING id;`, [ts]);
     await exec(`INSERT INTO sale_items(id,tenant_id,sale_id,variant_id,product_name,variant_name,sku,quantity_milli,unit_price,unit_cost,line_subtotal,line_total)
       VALUES('si1','t1','s1','v1','Beras','','BR-1',2000,10000,5000,20000,20000) RETURNING id;`, []);
     await exec(`INSERT INTO stock_movements(id,tenant_id,branch_id,warehouse_id,variant_id,movement_type,quantity_milli,unit_cost,reference_type,reference_id,created_by,created_at)
       VALUES('sm1','t1','b1','w1','v1','initial',5000,5000,'initial','opening','u1',?) RETURNING id;`, [ts]);
-    await exec("INSERT INTO receivables(id,tenant_id,customer_id,sale_id,branch_id,original_amount,due_date,created_at,updated_at) VALUES('ar1','t1','c1','s1','b1',10000,'2026-12-31',?,?) RETURNING id;", [ts,ts]);
+    if (credit) await exec("INSERT INTO receivables(id,tenant_id,customer_id,sale_id,branch_id,original_amount,due_date,created_at,updated_at) VALUES('ar1','t1','c1','s1','b1',10000,'2026-12-31',?,?) RETURNING id;", [ts,ts]);
     return { ts, exec };
   }
 
@@ -157,8 +158,18 @@ describe("atomic local settlement workflows", () => {
     )).toEqual([{count:1}]);
   });
 
+  it("protects credit sales and enforces the active branch", async () => {
+    const {ts} = await setup();
+    const input = {tenantId:"t1",saleId:"s1",voidedAt:ts,voidedBy:"u1",reason:"Salah input"};
+    await expect(voidLocalSale(database!, {...input,branchId:"b2"})).rejects.toThrow(/cabang/);
+    await expect(voidLocalSale(database!,input)).rejects.toThrow(/piutang/);
+    expect(await database!.query("SELECT status FROM sales")).toEqual([{status:"completed"}]);
+  });
+
   it("voids a completed sale once, restores stock, and settles its cash refund", async () => {
-    const { ts } = await setup();
+    const { ts } = await setup(false);
+    await database!.query(`INSERT INTO stock_movements(id,tenant_id,branch_id,warehouse_id,variant_id,movement_type,quantity_milli,unit_cost,reference_type,reference_id,created_by,created_at)
+      VALUES('sale-si1','t1','b1','w1','v1','sale',-2000,5000,'sale','s1','u1',?) RETURNING id;`, [ts]);
     await database!.query(
       `INSERT INTO cash_sessions (
         id, tenant_id, branch_id, cashier_id, opened_at, opening_cash
@@ -190,10 +201,12 @@ describe("atomic local settlement workflows", () => {
       cashSessionId:"cs-void",
     });
     expect(result).toEqual({saleId:"s1",duplicate:false});
+    const report = await getLocalReportData(database!,{tenantId:"t1",userId:"u1",branchId:"b1",startDate:"2026-12-17",endDate:"2026-12-17"});
+    expect(report.summary).toMatchObject({paidAtSale:0,grossSales:0,transactions:0});
     expect(await database!.query("SELECT status,void_reason FROM sales WHERE id='s1';"))
       .toEqual([{status:"voided",void_reason:"Salah input"}]);
     expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id='w1' AND variant_id='v1';"))
-      .toEqual([{quantity_milli:7000}]);
+      .toEqual([{quantity_milli:5000}]);
     expect(await database!.query(
       "SELECT type, amount FROM cash_movements WHERE id='sale-void-refund-s1';",
     )).toEqual([{type:"cash_out",amount:10000}]);
@@ -223,6 +236,8 @@ describe("atomic local settlement workflows", () => {
     };
     expect(await collectLocalReceivable(database!,input)).toEqual({id:"rp1",duplicate:false});
     expect(await collectLocalReceivable(database!,{...input,id:"retry"})).toEqual({id:"rp1",duplicate:true});
+    const report = await getLocalReportData(database!,{tenantId:"t1",userId:"u1",branchId:"b1",startDate:"2026-12-17",endDate:"2026-12-17"});
+    expect(report.summary).toMatchObject({outstandingAtSale:10000,currentOutstanding:6000,receivablesCollected:4000});
     expect(await database!.query("SELECT paid_amount,balance,status FROM receivables WHERE id='ar1';"))
       .toEqual([{paid_amount:4000,balance:6000,status:"partial"}]);
     expect(await database!.query("SELECT paid_amount,due_amount,payment_status FROM sales WHERE id='s1';"))

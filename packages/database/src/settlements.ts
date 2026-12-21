@@ -26,6 +26,7 @@ export interface LocalSaleReturnInput {
 }
 
 export interface LocalSaleVoidInput {
+  branchId?: string;
   tenantId: string;
   saleId: string;
   voidedAt: string;
@@ -309,9 +310,16 @@ export async function voidLocalSale(
       userId: input.voidedBy, tenantId: input.tenantId,
       permission: "sales.void", branchId: rows[0].branch_id,
     });
+    if (input.branchId && rows[0].branch_id !== input.branchId) throw new Error("Penjualan berbeda cabang.");
     if (rows[0].status === "voided") return { saleId: input.saleId, duplicate: true };
     if (rows[0].status !== "completed") throw new Error("Hanya penjualan selesai tanpa retur yang dapat dibatalkan.");
 
+    const linked = await database.query<{credit:number;redeemed:number}>(
+      `SELECT EXISTS(SELECT 1 FROM receivables WHERE tenant_id=? AND sale_id=?) AS credit,
+              EXISTS(SELECT 1 FROM loyalty_transactions WHERE tenant_id=? AND sale_id=? AND type='redeem') AS redeemed;`,
+      [input.tenantId,input.saleId,input.tenantId,input.saleId]);
+    if (linked[0]?.credit) throw new Error("Pembatalan transaksi dengan piutang belum didukung.");
+    if (linked[0]?.redeemed) throw new Error("Pembatalan transaksi dengan penukaran poin belum didukung.");
     const cashPayments = await database.query<{ total: number }>(
       "SELECT COALESCE(SUM(amount), 0) AS total FROM sale_payments WHERE tenant_id = ? AND sale_id = ? AND type = 'cash';",
       [input.tenantId, input.saleId],
@@ -351,7 +359,8 @@ export async function voidLocalSale(
           [input.tenantId, earnedPoints[0].customer_id],
         );
         const availablePoints = Number(balances[0]?.points_balance ?? 0);
-        const pointsToReverse = Math.min(Number(earnedPoints[0].points), availablePoints);
+        if (availablePoints < Number(earnedPoints[0].points)) throw new Error("Poin dari penjualan ini sudah digunakan.");
+        const pointsToReverse = Number(earnedPoints[0].points);
         if (pointsToReverse > 0) {
           await database.query(
             `INSERT INTO loyalty_transactions (

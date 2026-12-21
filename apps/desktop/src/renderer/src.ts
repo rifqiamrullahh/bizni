@@ -55,7 +55,7 @@ interface ReceivableRow {id:string;invoiceNumber:string;customerName:string;bran
 interface ReceivablePaymentMethod {id:string;name:string;type:string}
 interface ReceivableDetail extends ReceivableRow {customerWhatsapp:string|null;payments:Array<{id:string;amount:number;reference:string|null;paidAt:string;methodName:string;createdByName:string}>}
 interface ReportData {
- summary:{startDate:string;endDate:string;transactions:number;grossSales:number;refunds:number;netSales:number;discounts:number;tax:number;paidAtSale:number;outstandingAtSale:number;receivablesCreated:number;receivablesCollected:number;cashIn:number;cashOut:number;expenses:number};
+ summary:{startDate:string;endDate:string;transactions:number;grossSales:number;refunds:number;netSales:number;discounts:number;tax:number;paidAtSale:number;outstandingAtSale:number;currentOutstanding:number;receivablesCreated:number;receivablesCollected:number;cashIn:number;cashOut:number;expenses:number};
  daily:Array<{date:string;transactions:number;grossSales:number;refunds:number;netSales:number;paid:number}>;
  payments:Array<{methodName:string;type:string;amount:number;transactionCount:number}>;
  topProducts:Array<{productName:string;variantName:string;sku:string;quantityMilli:number;netSales:number}>;
@@ -146,6 +146,7 @@ declare global {
       listPosCustomers(input: { search?: string }): Promise<PosCustomer[]>;
       listSales(input: { search?: string }): Promise<SaleHistoryRow[]>;
       getSale(input:{saleId:string}):Promise<SaleDetail|null>;
+      voidSale(input:{saleId:string;reason:string}):Promise<{saleId:string;duplicate:boolean}>;
       returnSale(input:{id:string;saleId:string;refundMethodId?:string|null;reason:string;restock:boolean;createdAt:string;items:Array<{saleItemId:string;quantityMilli:number}>}):Promise<{id:string;returnNumber:string;refundAmount:number;duplicate:boolean}>;
       printSale(input:{saleId:string;paperWidth:58|80;printerName?:string|null}):Promise<{success:true}>;
       getPosTaxConfig(): Promise<PosTaxConfig>;
@@ -200,6 +201,9 @@ declare global {
 
       listTeamRoles():Promise<TeamRole[]>;
       listTeamStaff():Promise<TeamStaff[]>;
+      listBranches():Promise<Array<{id:string;code:string;name:string}>>;
+      createBranch(input:{code:string;name:string}):Promise<{id:string}>;
+      switchBranch(input:{id:string}):Promise<BizniSession>;
       listTeamBranches():Promise<TeamBranch[]>;
       saveTeamRole(input:{id?:string|null;name:string;description?:string|null;permissions:Permission[]}):Promise<{id:string;created:boolean}>;
       saveTeamStaff(input:{id?:string|null;username:string;fullName:string;phone?:string|null;password?:string|null;roleId:string;branchIds:string[];allBranches?:boolean;status?:"active"|"disabled"}):Promise<{id:string;created:boolean}>;
@@ -208,10 +212,10 @@ declare global {
       archiveSupplier(input: { supplierId: string }): Promise<{ success: true }>;
       listPurchases(): Promise<PurchaseRow[]>;
       getPurchase(input: { purchaseId: string }): Promise<PurchaseDetail | null>;
-      createPurchase(input: { supplierId: string; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
-      receivePurchase(input: { purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
-      payPurchase(input: { purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }): Promise<{ id: string; duplicate: boolean }>;
-      returnPurchase(input: { purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; quantityMilli: number }> }): Promise<{ id: string; duplicate: boolean }>;
+      createPurchase(input: { clientTxId:string; supplierId: string; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
+      receivePurchase(input: { clientTxId:string; purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
+      payPurchase(input: { clientTxId:string; purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }): Promise<{ id: string; duplicate: boolean }>;
+      returnPurchase(input: { clientTxId:string; purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; quantityMilli: number }> }): Promise<{ id: string; duplicate: boolean }>;
       createBusiness(input: { businessName: string; ownerName: string; username: string; password: string; pin: string; branchName: string }): Promise<{ success: true }>;
       login(input: { username: string; password: string }): Promise<{ success: true; user: BizniUser; businessName: string; branchName: string }>;
       recoverAccount(input: { username: string; pin: string; newPassword: string; newPin: string }): Promise<{ success: true }>;
@@ -377,7 +381,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
     <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-    <div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="loyalty-button" class="secondary" type="button">Member & poin</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="receivables-button" class="secondary" type="button">Piutang</button><button id="reports-button" class="secondary" type="button">Laporan</button><button id="cash-history-button" class="secondary" type="button">Riwayat kas</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
+    <div class="heading-actions"><button id="branch-button" class="secondary" type="button">Cabang</button><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="loyalty-button" class="secondary" type="button">Member & poin</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="receivables-button" class="secondary" type="button">Piutang</button><button id="reports-button" class="secondary" type="button">Laporan</button><button id="cash-history-button" class="secondary" type="button">Riwayat kas</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
@@ -386,6 +390,26 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
     </section>
     <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">AKTIVITAS</p><h2>Transaksi terbaru</h2></div></div><div id="recent-sales"><p class="muted">Memuat transaksi…</p></div></section>
     <div class="dashboard-footer"><span>Data tersimpan di perangkat ini.</span></div>`;
+  document.onkeydown = null;
+  document.querySelector<HTMLButtonElement>("#branch-button")!.onclick = async () => {
+    try {
+      const branches = await window.bizni.listBranches();
+      const answer = await askText("Pilih nomor cabang atau ketik + untuk menambah cabang.\n" +
+        branches.map((b,i)=> (i+1)+". "+b.code+" · "+b.name).join("\n"));
+      if (answer === null) return;
+      let id = branches[Number(answer)-1]?.id;
+      if (answer.trim()==="+") {
+        const code = await askText("Kode cabang baru (maksimal 12 karakter)");
+        if (!code) return;
+        const name = await askText("Nama cabang baru");
+        if (!name || !confirm("Buat cabang "+name+" beserta gudang utamanya?")) return;
+        id = (await window.bizni.createBranch({code,name})).id;
+      }
+      if (!id) throw new Error("Nomor cabang tidak valid.");
+      const next = await window.bizni.switchBranch({id});
+      if (next.authenticated) await renderHome(next);
+    } catch(error) { alert(error instanceof Error ? error.message : "Gagal memilih cabang."); }
+  };
   document.querySelector<HTMLButtonElement>("#pos-button")?.addEventListener("click", () => void renderPos(session));
   document.querySelector<HTMLButtonElement>("#products-button")?.addEventListener("click", () => void renderProducts(session));
   document.querySelector<HTMLButtonElement>("#inventory-button")?.addEventListener("click", () => void renderInventory(session));
@@ -556,7 +580,7 @@ async function renderCashHistory(session: Extract<BizniSession, { authenticated:
   host?.querySelectorAll<HTMLButtonElement>("[data-cash-review]").forEach(button => {
     button.addEventListener("click", async () => {
       const cashSessionId = button.dataset.cashReview || "";
-      const note = window.prompt("Catatan pemeriksaan rekonsiliasi (minimal 5 karakter):");
+      const note = await askText("Catatan pemeriksaan rekonsiliasi (minimal 5 karakter):");
       if (note === null) return;
       if (note.trim().length < 5 || note.trim().length > 1000) { window.alert("Catatan pemeriksaan wajib 5–1.000 karakter."); return; }
       button.disabled = true;
@@ -647,6 +671,25 @@ async function renderSales(session: Extract<BizniSession, { authenticated: true 
     if (target) target.textContent = error instanceof Error ? error.message : "Riwayat penjualan gagal dimuat.";
   }
 }
+function askText(message:string, initial=""):Promise<string|null> {
+  const dialog = document.createElement("dialog");
+  dialog.style.cssText = "width:min(420px,90vw);border:none;border-radius:14px;padding:24px;color:inherit";
+  dialog.innerHTML = '<form method="dialog"><label><span style="display:block;white-space:pre-wrap;margin-bottom:12px"></span><input autofocus autocomplete="off" style="width:100%"></label><div class="form-actions"><button value="ok">Lanjutkan</button><button value="cancel" class="secondary">Batal</button></div></form>';
+  dialog.querySelector("span")!.textContent = message;
+  const input = dialog.querySelector("input")!;
+  input.value = initial;
+  document.body.append(dialog);
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      resolve(dialog.returnValue === "ok" ? input.value : null);
+    }, {once:true});
+    dialog.addEventListener("keydown", event => event.stopPropagation());
+    dialog.showModal();
+    input.select();
+  });
+}
+
 async function renderSaleDetail(session: Extract<BizniSession, { authenticated: true }>, saleId:string, search:string):Promise<void>{
   if(!appRoot)return;
   appRoot.innerHTML='<div class="page-heading"><div><p class="eyebrow">PENJUALAN</p><h1>Detail transaksi</h1></div><div class="heading-actions"><button id="detail-back" class="secondary">Kembali</button></div></div><section id="sale-detail" class="panel"><p class="muted">Memuat detail…</p></section>';
@@ -668,7 +711,7 @@ async function renderSaleDetail(session: Extract<BizniSession, { authenticated: 
         for(const item of sale.items){
           const remaining=item.quantityMilli-item.returnedQuantityMilli;
           if(remaining<=0)continue;
-          const answer=window.prompt(item.productName+" · "+item.sku+"\\nTerjual: "+(item.quantityMilli/1000)+"\\nSudah diretur: "+(item.returnedQuantityMilli/1000)+"\\nSisa dapat diretur: "+(remaining/1000)+"\\nJumlah retur (0 untuk lewati):","0");
+          const answer=await askText(item.productName+" · "+item.sku+"\\nTerjual: "+(item.quantityMilli/1000)+"\\nSudah diretur: "+(item.returnedQuantityMilli/1000)+"\\nSisa dapat diretur: "+(remaining/1000)+"\\nJumlah retur (0 untuk lewati):","0");
           if(answer===null)return;
           const quantity=Number(answer);
           if(!Number.isFinite(quantity)||quantity<0||Math.round(quantity*1000)!==quantity*1000||quantity*1000>remaining){window.alert("Jumlah retur tidak valid.");return;}
@@ -676,7 +719,7 @@ async function renderSaleDetail(session: Extract<BizniSession, { authenticated: 
           if(quantityMilli>0){selected.push({saleItemId:item.id,quantityMilli});estimatedRefund+=Math.floor(item.lineTotal*quantityMilli/item.quantityMilli);}
         }
         if(!selected.length){window.alert("Belum ada barang yang dipilih.");return;}
-        const reason=window.prompt("Alasan retur:");if(reason===null)return;
+        const reason=await askText("Alasan retur:");if(reason===null)return;
         if(!reason.trim()){window.alert("Alasan retur wajib diisi.");return;}
         const restock=window.confirm("Kembalikan barang ke stok? Pilih Batal jika barang tidak layak dijual kembali.");
         let refundMethodId:string|null=null;
@@ -684,7 +727,7 @@ async function renderSaleDetail(session: Extract<BizniSession, { authenticated: 
           const methods=await window.bizni.getPosPaymentMethods();
           if(!methods.length){window.alert("Belum ada metode pembayaran aktif untuk pengembalian dana.");return;}
           const options=methods.map((m,i)=>(i+1)+". "+m.name).join("\\n");
-          const choice=window.prompt("Estimasi pengembalian dana: "+moneyFormat(estimatedRefund)+"\\nPilih metode pengembalian:\\n"+options,"1");
+          const choice=await askText("Estimasi pengembalian dana: "+moneyFormat(estimatedRefund)+"\\nPilih metode pengembalian:\\n"+options,"1");
           if(choice===null)return;
           const index=Number(choice)-1;
           if(!Number.isInteger(index)||!methods[index]){window.alert("Metode pengembalian tidak valid.");return;}
@@ -698,7 +741,23 @@ async function renderSaleDetail(session: Extract<BizniSession, { authenticated: 
         }catch(error){window.alert(error instanceof Error?error.message:"Retur gagal diproses.");}
       });
     }
-    host.innerHTML += '<div class="form-actions"><button id="reprint-sale" type="button">Cetak ulang nota</button></div>';
+    if (sale.status === "completed") {
+      host.insertAdjacentHTML("beforeend", '<div class="form-actions"><button id="void-sale" class="secondary">Batalkan penjualan</button></div>');
+      const button = host.querySelector<HTMLButtonElement>("#void-sale")!;
+      button.onclick = async () => {
+        const reason = await askText("Alasan pembatalan " + sale.invoiceNumber + " (3–500 karakter)");
+        if (reason === null || !confirm("Batalkan " + sale.invoiceNumber + " dan kembalikan stok? Pengembalian dana ke pelanggan dilakukan secara manual. Tindakan ini permanen.")) return;
+        button.disabled = true;
+        try {
+          await window.bizni.voidSale({saleId,reason});
+          await renderSaleDetail(session,saleId,search);
+        } catch (error) {
+          alert(error instanceof Error ? error.message : "Pembatalan gagal.");
+          button.disabled = false;
+        }
+      };
+    }
+    host.insertAdjacentHTML("beforeend", '<div class="form-actions"><button id="reprint-sale" type="button">Cetak ulang nota</button></div>');
     document.querySelector<HTMLButtonElement>("#reprint-sale")?.addEventListener("click",async()=>{const settings=readPrintSettings();try{await window.bizni.printSale({saleId:sale.id,paperWidth:settings.paperWidth,printerName:settings.printerName||null});window.alert("Nota dikirim ke printer.");}catch(error){window.alert(error instanceof Error?error.message:"Gagal mencetak nota.");}});
   }catch(error){if(host)host.textContent=error instanceof Error?error.message:"Detail transaksi gagal dimuat.";}
 }
@@ -772,7 +831,7 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
    ["Transaksi",number.format(summary.transactions)],["Penjualan kotor",moneyFormat(summary.grossSales)],
    ["Retur",moneyFormat(summary.refunds)],["Penjualan bersih",moneyFormat(summary.netSales)],
    ["Diskon",moneyFormat(summary.discounts)],["Pajak",moneyFormat(summary.tax)],
-   ["Dibayar saat transaksi",moneyFormat(summary.paidAtSale)],["Sisa tagihan saat penjualan",moneyFormat(summary.outstandingAtSale)],
+   ["Dibayar saat transaksi",moneyFormat(summary.paidAtSale)],["Sisa tagihan saat penjualan",moneyFormat(summary.outstandingAtSale)],["Sisa kini dari penjualan periode ini",moneyFormat(summary.currentOutstanding)],
    ["Piutang baru",moneyFormat(summary.receivablesCreated)],["Pembayaran piutang",moneyFormat(summary.receivablesCollected)],
    ["Kas masuk",moneyFormat(summary.cashIn)],["Kas keluar",moneyFormat(summary.cashOut)],
    ["Pengeluaran",moneyFormat(summary.expenses)]
@@ -802,6 +861,7 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
     ["Ringkasan","Pajak","","",String(summary.tax)],
     ["Ringkasan","Dibayar saat transaksi","","",String(summary.paidAtSale)],
     ["Ringkasan","Sisa tagihan saat penjualan","","",String(summary.outstandingAtSale)],
+    ["Ringkasan","Sisa kini dari penjualan periode ini","","",String(summary.currentOutstanding)],
     ["Ringkasan","Piutang baru","","",String(summary.receivablesCreated)],
     ["Ringkasan","Pembayaran piutang","","",String(summary.receivablesCollected)],
     ["Ringkasan","Kas masuk","","",String(summary.cashIn)],
@@ -1099,6 +1159,14 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
   });
 }
 async function renderPurchasing(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
+  // Keep the same key for a retry of exactly the same operation on this screen.
+  const attempts = new Map<string,string>();
+  async function submitPurchase<T extends object>(operation:string, submit:(payload:T & {clientTxId:string})=>Promise<unknown>, payload:T) {
+    const key = JSON.stringify([operation,payload]);
+    const clientTxId = attempts.get(key) ?? crypto.randomUUID();
+    attempts.set(key,clientTxId);
+    await submit({...payload,clientTxId});
+  }
   if (!appRoot) return;
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">PENGADAAN</p><h1>Pembelian & supplier</h1><p class="description">Kelola pemasok, buat pesanan pembelian, dan catat penerimaan barang.</p></div>
@@ -1211,7 +1279,7 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
         unitCost: parseMoney((row.querySelector<HTMLInputElement>(".purchase-cost")!).value, "Harga modal"),
       }));
       if (items.some(item => !item.variantId)) throw new Error("Pilih produk untuk setiap item pembelian.");
-      await window.bizni.createPurchase({
+      await submitPurchase("create",window.bizni.createPurchase,{
         supplierId: String(data.get("supplierId") || ""),
         dueDate: String(data.get("dueDate") || "") || null,
         discountAmount: parseMoney(String(data.get("discountAmount") || "0"), "Diskon"),
@@ -1237,17 +1305,18 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
       const methods = await window.bizni.getPosPaymentMethods();
       if (!methods.length) throw new Error("Belum ada metode pembayaran aktif.");
       const methodPrompt = methods.map((method, index) => (index + 1) + ". " + method.name).join("\\n");
-      const methodChoice = prompt("Pilih metode pembayaran:\\n" + methodPrompt, "1");
+      const methodChoice = await askText("Pilih metode pembayaran:\\n" + methodPrompt, "1");
       if (methodChoice === null) return;
       const methodIndex = Number(methodChoice) - 1;
       const method = methods[methodIndex];
       if (!Number.isInteger(methodIndex) || !method) throw new Error("Pilihan metode pembayaran tidak valid.");
-      const amountText = prompt("Sisa tagihan " + moneyFormat(remaining) + "\\nNominal pembayaran (Rp):", String(remaining));
+      const amountText = await askText("Sisa tagihan " + moneyFormat(remaining) + "\\nNominal pembayaran (Rp):", String(remaining));
       if (amountText === null) return;
       const amount = parseMoney(amountText, "Nominal pembayaran");
       if (amount <= 0 || amount > remaining) throw new Error("Nominal harus lebih dari 0 dan tidak melebihi sisa tagihan.");
-      const reference = prompt("Nomor referensi (opsional):") ?? "";
-      await window.bizni.payPurchase({
+      const reference = await askText("Nomor referensi (opsional):");
+      if (reference === null) return;
+      await submitPurchase("pay",window.bizni.payPurchase,{
         purchaseId: purchase.id, paymentMethodId: method.id, amount,
         reference: reference.trim() || null,
       });
@@ -1266,13 +1335,13 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
         alert("Tidak ada barang diterima yang masih dapat diretur.");
         return;
       }
-      const reason = prompt("Alasan retur pembelian " + detail.poNumber + " (wajib diisi):");
+      const reason = await askText("Alasan retur pembelian " + detail.poNumber + " (wajib diisi):");
       if (reason === null) return;
       if (reason.trim().length < 3) throw new Error("Alasan retur minimal 3 karakter.");
       const items: Array<{purchaseItemId:string;quantityMilli:number}> = [];
       for (const item of returnable) {
         const left = item.receivedQuantityMilli - item.returnedQuantityMilli;
-        const input = prompt(item.productName + " · " + item.sku +
+        const input = await askText(item.productName + " · " + item.sku +
           "\\nDiterima: " + quantityFormat(item.receivedQuantityMilli) +
           " · Sudah diretur: " + quantityFormat(item.returnedQuantityMilli) +
           "\\nMaksimal retur: " + quantityFormat(left) +
@@ -1288,7 +1357,7 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
         });
       }
       if (!items.length) return;
-      await window.bizni.returnPurchase({ purchaseId: detail.id, reason: reason.trim(), items });
+      await submitPurchase("return",window.bizni.returnPurchase,{ purchaseId: detail.id, reason: reason.trim(), items });
       alert("Retur pembelian berhasil dicatat dan stok dikurangi.");
       await renderPurchasing(session);
     } catch (error) {
@@ -1307,14 +1376,14 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
       const receiveItems: Array<{purchaseItemId:string;quantityMilli:number;unitCost:number}> = [];
       for (const item of remaining) {
         const left = item.quantityMilli - item.receivedQuantityMilli;
-        const input = prompt(item.productName + " · " + item.sku + "\\nSisa pesanan: " + quantityFormat(left) + "\\nJumlah diterima (kosong atau 0 untuk lewati):", quantityFormat(left));
+        const input = await askText(item.productName + " · " + item.sku + "\\nSisa pesanan: " + quantityFormat(left) + "\\nJumlah diterima (kosong atau 0 untuk lewati):", quantityFormat(left));
         if (input === null) return;
         const qty = Number(input.replace(",", "."));
         if (!Number.isFinite(qty) || qty < 0 || qty * 1000 > left) throw new Error("Jumlah penerimaan tidak valid atau melebihi sisa pesanan.");
         if (qty > 0) receiveItems.push({ purchaseItemId: item.id, quantityMilli: Math.round(qty * 1000), unitCost: item.unitCost });
       }
       if (!receiveItems.length) return;
-      await window.bizni.receivePurchase({ purchaseId: detail.id, items: receiveItems, note: "Penerimaan " + detail.poNumber });
+      await submitPurchase("receive",window.bizni.receivePurchase,{ purchaseId: detail.id, items: receiveItems, note: "Penerimaan " + detail.poNumber });
       alert("Penerimaan barang berhasil dicatat dan stok diperbarui.");
       await renderPurchasing(session);
     } catch (error) { alert(error instanceof Error ? error.message : "Penerimaan barang gagal."); }
@@ -1354,7 +1423,7 @@ async function renderStockTransferDetail(session: Extract<BizniSession, { authen
           const items:Array<{transferItemId:string;quantityMilli:number}>=[];
           for(const item of transfer.items){
             const outstanding=item.quantityMilli-item.receivedQuantityMilli;if(outstanding<=0)continue;
-            const raw=prompt(item.productName+" · "+item.sku+"\\nSisa belum diterima: "+quantityFormat(outstanding)+"\\nJumlah yang diterima:",quantityFormat(outstanding));
+            const raw=await askText(item.productName+" · "+item.sku+"\\nSisa belum diterima: "+quantityFormat(outstanding)+"\\nJumlah yang diterima:",quantityFormat(outstanding));
             if(raw===null)return;
             const qty=Number(raw.replace(",","."));
             if(!Number.isFinite(qty)||qty<0||Math.round(qty*1000)>outstanding)throw new Error("Jumlah penerimaan tidak valid atau melebihi sisa.");
@@ -2165,15 +2234,15 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     </div>`;
   document.querySelector<HTMLButtonElement>("#pos-back")?.addEventListener("click", () => void renderHome(session));
   document.querySelector<HTMLButtonElement>("#pos-cash-movement")?.addEventListener("click", async () => {
-    const rawType = window.prompt("Jenis: 1 = Kas masuk, 2 = Kas keluar, 3 = Pengeluaran", "1");
+    const rawType = await askText("Jenis: 1 = Kas masuk, 2 = Kas keluar, 3 = Pengeluaran", "1");
     if (rawType === null) return;
     const type = rawType === "1" ? "cash_in" : rawType === "2" ? "cash_out" : rawType === "3" ? "expense" : null;
     if (!type) { window.alert("Jenis pergerakan kas tidak valid."); return; }
-    const rawAmount = window.prompt("Nominal Rupiah (angka bulat positif):");
+    const rawAmount = await askText("Nominal Rupiah (angka bulat positif):");
     if (rawAmount === null) return;
     const amount = Number(rawAmount);
     if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 1_000_000_000_000) { window.alert("Nominal harus berupa Rupiah bulat positif."); return; }
-    const reason = window.prompt("Keterangan pergerakan kas:");
+    const reason = await askText("Keterangan pergerakan kas:");
     if (reason === null || !reason.trim()) return;
     try {
       await window.bizni.recordCashMovement({cashSessionId:cashSession.id,type,amount,reason:reason.trim()});
@@ -2335,7 +2404,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   document.querySelector<HTMLButtonElement>("#pos-clear")?.addEventListener("click", () => { cart.clear(); renderCart(); renderTotals(); });
   document.querySelector<HTMLButtonElement>("#pos-suspend")?.addEventListener("click", async () => {
     if (!cart.size) { window.alert("Keranjang masih kosong."); return; }
-    const label = window.prompt("Nama keranjang / nama pelanggan:", "Pesanan tertunda");
+    const label = await askText("Nama keranjang / nama pelanggan:", "Pesanan tertunda");
     if (label === null) return;
     try {
       await window.bizni.saveSuspendedCart({
@@ -2357,7 +2426,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       const saved=await window.bizni.listSuspendedCarts();
       if(!saved.length){window.alert("Belum ada keranjang tersimpan.");return;}
       const menu=saved.map((item,index)=>(index+1)+". "+item.label+" · "+item.lines.length+" item").join("\n");
-      const raw=window.prompt("Pilih nomor keranjang yang akan dihapus:\n"+menu,"1");
+      const raw=await askText("Pilih nomor keranjang yang akan dihapus:\n"+menu,"1");
       if(raw===null)return;
       const index=Number(raw)-1;
       if(!Number.isInteger(index)||index<0||index>=saved.length){window.alert("Pilihan keranjang tidak valid.");return;}
@@ -2372,7 +2441,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       const saved=await window.bizni.listSuspendedCarts();
       if(!saved.length){window.alert("Belum ada keranjang tersimpan.");return;}
       const menu=saved.map((item,index)=>(index+1)+". "+item.label+" · "+item.lines.length+" item · "+new Date(item.updatedAt).toLocaleString("id-ID")).join("\n");
-      const raw=window.prompt("Pilih nomor keranjang yang akan diambil:\n"+menu,"1");
+      const raw=await askText("Pilih nomor keranjang yang akan diambil:\n"+menu,"1");
       if(raw===null)return;
       const index=Number(raw)-1;
       if(!Number.isInteger(index)||index<0||index>=saved.length){window.alert("Pilihan keranjang tidak valid.");return;}
@@ -2400,7 +2469,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       if (message) message.textContent = "Kosongkan keranjang sebelum menutup sesi kas.";
       return;
     }
-    const enteredCash = window.prompt("Masukkan jumlah uang tunai fisik saat ini (Rp):", "0");
+    const enteredCash = await askText("Masukkan jumlah uang tunai fisik saat ini (Rp):", "0");
     if (enteredCash === null) return;
     const countedCash = Number(enteredCash);
     if (!Number.isSafeInteger(countedCash) || countedCash < 0 || countedCash > 1_000_000_000_000) return;
@@ -2493,13 +2562,14 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (message) { message.className = "message"; message.textContent = ""; }
     if (paymentMessage) { paymentMessage.className = "message"; paymentMessage.textContent = ""; }
     const customer = selectedCustomer();
+    try {
     const receiptPriced = new Map<string, PricedVariant>([...cart.values()].map(({item}) => [item.variantId, {
       variantId: item.variantId, sellPrice: item.sellPrice, branchPrice: item.branchPrice,
       memberPrice: item.memberPrice, wholesalePrice: item.wholesalePrice,
       wholesaleMinQty: item.wholesaleMinQtyMilli == null ? null : item.wholesaleMinQtyMilli / 1000,
       allowDecimal: item.allowDecimal,
     }]));
-    const receiptTotals = computeCart({lines:[...cart.values()].map(line => ({variantId:line.item.variantId,quantity:line.quantityMilli/1000}))},
+    const receiptTotals = recoveringPersistedCheckout ? {lines:[]} : computeCart({lines:[...cart.values()].map(line => ({variantId:line.item.variantId,quantity:line.quantityMilli/1000}))},
       receiptPriced, {isMember:customer?.isMember === true, tax:taxConfig});
     const receiptLines = receiptTotals.lines.map(line => {
       const item = cart.get(line.variantId)!.item;
@@ -2517,7 +2587,6 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         clientTxId: pendingCheckoutClientTxId!,
       };
     }
-    try {
       await window.bizni.savePendingCheckout({
         clientTxId: pendingCheckoutClientTxId!,
         payload: pendingCheckoutPayload!,
@@ -2580,6 +2649,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (event.key === "Enter") { event.preventDefault(); void completeCheckout(); }
   });
   document.onkeydown = event => {
+    if (document.querySelector("dialog[open]")) return;
     const target = event.target as HTMLElement | null;
     const typing = !!target && (target.matches("input,textarea,select") || target.isContentEditable);
     if (event.key === "Escape") {

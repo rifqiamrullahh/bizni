@@ -4,7 +4,7 @@ import { applyMigrations } from "./migrations";
 import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
 import { setupLocalBusiness } from "./setup";
-import { listLocalTeamRoles,listLocalTeamStaff,listLocalTeamBranches,saveLocalTeamRole,saveLocalTeamStaff } from "./team";
+import { createLocalBranch,accessibleBranches,listLocalTeamRoles,listLocalTeamStaff,listLocalTeamBranches,saveLocalTeamRole,saveLocalTeamStaff } from "./team";
 
 describe("local team and role management",()=>{
  let database:NodeSqliteAdapter|undefined;
@@ -24,6 +24,19 @@ describe("local team and role management",()=>{
    "INSERT INTO branches(id,tenant_id,code,name,status,created_at,updated_at) VALUES('branch-2','tenant-1','CAB2','Cabang Kedua','active','2026-12-18','2026-12-18') RETURNING id;");
  }
  const owner={userId:"owner-1",tenantId:"tenant-1"};
+
+ it("creates a branch and warehouse atomically and scopes staff access",async()=>{
+  await createDatabase();
+  const input={...owner,branchId:"branch-1",code:"sok",name:"Sokaraja"};
+  const {id}=await createLocalBranch(database!,input);
+  expect(await database!.query("SELECT code,is_default FROM warehouses WHERE branch_id=?",[id])).toEqual([{code:"GD-SOK",is_default:1}]);
+  expect(await accessibleBranches(database!,owner.userId,owner.tenantId)).toHaveLength(3);
+  await expect(createLocalBranch(database!,input)).rejects.toThrow(/digunakan/);
+  await database!.exec("UPDATE tenant_users SET all_branches=0");
+  expect((await accessibleBranches(database!,owner.userId,owner.tenantId)).map(b=>b.id)).not.toContain("branch-2");
+  await expect(createLocalBranch(database!,{...input,code:"ERR",branchId:"branch-2"})).rejects.toThrow(/akses/);
+  expect(await database!.query("SELECT id FROM branches WHERE code='ERR'")).toEqual([]);
+ });
 
  it("lists branches and the protected owner role",async()=>{
   await createDatabase();

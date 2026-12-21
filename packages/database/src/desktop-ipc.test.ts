@@ -19,6 +19,16 @@ function createIpcHarness() {
 }
 
 describe("registerDesktopIpc", () => {
+  it("passes cash history filters and movement IDs to the trusted handlers", async () => {
+    const {ipc,listeners} = createIpcHarness();
+    const handler = vi.fn(async () => []);
+    registerDesktopIpc(ipc, {"cash:list-history":handler,"cash:list-movements":handler} as never, () => true);
+    const event = {sender:"app"};
+    await listeners.get("cash:list-history")!(event,{startDate:"2026-12-17"});
+    await listeners.get("cash:list-movements")!(event,{cashSessionId:"shift"});
+    expect(handler.mock.calls).toEqual([[{startDate:"2026-12-17"},event],[{cashSessionId:"shift"},event]]);
+  });
+
   it("registers only allowlisted commands and returns handler results", async () => {
     const { ipc, listeners } = createIpcHarness();
     const dispose = registerDesktopIpc(ipc, {

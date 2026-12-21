@@ -62,6 +62,7 @@ export interface DesktopCommandMap {
   "sales:list": { input: { search?: string }; output: LocalSaleHistoryRow[] };
   "sales:get": { input: { saleId:string }; output: LocalSaleDetail | null };
   "sales:print": { input:{saleId:string;paperWidth:58|80;printerName?:string|null}; output:{success:true} };
+  "sales:void": { input:{saleId:string;reason:string}; output:{saleId:string;duplicate:boolean} };
   "sales:return": { input:Omit<LocalSaleReturnRequest,"tenantId"|"userId">; output:LocalSaleReturnResult };
   "customers:list": { input: { search?: string }; output: LocalCustomerRow[] };
   "customers:save": { input: { customer: LocalCustomerInput }; output: { id: string; created: boolean } };
@@ -110,6 +111,9 @@ export interface DesktopCommandMap {
 
   "team:roles-list": { input: undefined; output: LocalTeamRole[] };
   "team:staff-list": { input: undefined; output: LocalTeamStaff[] };
+  "branches:list": { input:undefined;output:Array<{id:string;code:string;name:string}> };
+  "branches:create": { input:{name:string;code:string};output:{id:string} };
+  "branches:switch": { input:{id:string};output:DesktopCommandMap["auth:get-session"]["output"] };
   "team:branches-list": { input: undefined; output: LocalTeamBranch[] };
   "team:role-save": { input: { id?: string | null; name: string; description?: string | null; permissions: Permission[] }; output: { id: string; created: boolean } };
   "team:staff-save": { input: { id?: string | null; username: string; fullName: string; phone?: string | null; password?: string | null; roleId: string; branchIds: string[]; allBranches?: boolean; status?: "active" | "disabled" }; output: { id: string; created: boolean } };
@@ -118,10 +122,10 @@ export interface DesktopCommandMap {
   "suppliers:archive": { input: { supplierId: string }; output: { success: true } };
   "purchases:list": { input: undefined; output: LocalPurchaseRow[] };
   "purchases:get": { input: { purchaseId: string }; output: LocalPurchaseDetail | null };
-  "purchases:create": { input: { supplierId: string; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }; output: { id: string; duplicate: boolean } };
-  "purchases:receive": { input: { purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }; output: { id: string; duplicate: boolean } };
-  "purchases:pay": { input: { purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }; output: { id: string; duplicate: boolean } };
-  "purchases:return": { input: { purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; quantityMilli: number }> }; output: { id: string; duplicate: boolean } };
+  "purchases:create": { input: { clientTxId:string; supplierId: string; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }; output: { id: string; duplicate: boolean } };
+  "purchases:receive": { input: { clientTxId:string; purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }; output: { id: string; duplicate: boolean } };
+  "purchases:pay": { input: { clientTxId:string; purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }; output: { id: string; duplicate: boolean } };
+  "purchases:return": { input: { clientTxId:string; purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; quantityMilli: number }> }; output: { id: string; duplicate: boolean } };
   "setup:create": {
     input: { businessName: string; ownerName: string; username: string; password: string; pin: string; branchName: string };
     output: { success: true };
@@ -163,8 +167,8 @@ export function registerDesktopIpc(
       if (!isTrustedSender(event.sender)) throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
       if ((channel === "app:get-version" || channel === "database:get-status" || channel === "database:backup" || channel === "database:restore" ||
            channel === "setup:get-status" || channel === "dashboard:get-summary" || channel === "settings:business-get" || channel === "settings:payments-list" ||
-           channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" || channel === "cash:list-history" || channel === "cash:list-movements" ||
-           channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "team:roles-list" || channel === "team:staff-list" || channel === "team:branches-list" || channel === "suppliers:list" ||
+           channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" ||
+           channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "team:roles-list" || channel === "team:staff-list" || channel === "branches:list" || channel === "team:branches-list" || channel === "suppliers:list" ||
            channel === "purchases:list" || channel === "loyalty:memberships-list" || channel === "loyalty:rules-get" || channel === "pos:get-payment-methods" || channel === "pos:suspended-list" ||
            channel === "pos:get-tax-config" || channel === "pos:list-printers" || channel === "receivables:payment-methods" || channel === "auth:logout" ||
            channel === "auth:get-session") && input !== undefined) {

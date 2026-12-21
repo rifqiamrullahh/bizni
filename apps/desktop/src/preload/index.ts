@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld("bizni", {
   listPosCustomers: (input: DesktopCommandMap["pos:list-customers"]["input"]) => invoke("pos:list-customers", input),
   listSales: (input: DesktopCommandMap["sales:list"]["input"]) => invoke("sales:list", input),
   getSale: (input: DesktopCommandMap["sales:get"]["input"]) => invoke("sales:get", input),
+  voidSale: (input: DesktopCommandMap["sales:void"]["input"]) => invoke("sales:void", input),
   returnSale: (input: DesktopCommandMap["sales:return"]["input"]) => invoke("sales:return", input),
   printSale: (input: DesktopCommandMap["sales:print"]["input"]) => invoke("sales:print", input),
   getPosTaxConfig: () => invoke("pos:get-tax-config"),
@@ -88,6 +89,9 @@ contextBridge.exposeInMainWorld("bizni", {
 
   listTeamRoles: () => invoke("team:roles-list"),
   listTeamStaff: () => invoke("team:staff-list"),
+  listBranches: () => invoke("branches:list"),
+  createBranch: (input:DesktopCommandMap["branches:create"]["input"]) => invoke("branches:create",input),
+  switchBranch: (input:DesktopCommandMap["branches:switch"]["input"]) => invoke("branches:switch",input),
   listTeamBranches: () => invoke("team:branches-list"),
   saveTeamRole: (input: DesktopCommandMap["team:role-save"]["input"]) => invoke("team:role-save", input),
   saveTeamStaff: (input: DesktopCommandMap["team:staff-save"]["input"]) => invoke("team:staff-save", input),

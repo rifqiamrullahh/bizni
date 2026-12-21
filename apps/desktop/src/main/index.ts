@@ -33,7 +33,8 @@ import { listLocalSales, getLocalSaleDetail, processLocalSaleReturn } from "../.
 import { listLocalTeamRoles, listLocalTeamStaff, listLocalTeamBranches, saveLocalTeamRole, saveLocalTeamStaff } from "../../../../packages/database/src/team";
 import { getLocalReportData } from "../../../../packages/database/src/reports";
 import { listLocalReceivables, getLocalReceivableDetail, listLocalReceivablePaymentMethods } from "../../../../packages/database/src/receivables";
-import { collectLocalReceivable } from "../../../../packages/database/src/settlements";
+import { accessibleBranches,createLocalBranch } from "../../../../packages/database/src/team";
+import { collectLocalReceivable, voidLocalSale } from "../../../../packages/database/src/settlements";
 import { listLocalMemberships, saveLocalMembership, getLocalLoyaltyRules, saveLocalLoyaltyRules, listLocalCustomerLoyaltyHistory, redeemLocalCustomerPoints, expireLocalLoyaltyPoints } from "../../../../packages/database/src/loyalty";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
@@ -146,10 +147,6 @@ async function validateLocalBackup(path: string): Promise<number> {
   } finally {
     candidate.close();
   }
-}
-
-function isDatabaseReady(): boolean {
-  return databaseStatus === "ready";
 }
 
 function requireDatabase(): NodeSqliteAdapter {
@@ -725,6 +722,21 @@ function registerApplicationIpc(): void {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId, search,
       });
     },
+    "sales:void": async (raw) => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk membatalkan penjualan.");
+      const value = inputObject(raw);
+      const db = requireDatabase();
+      const cash = await db.query<{id:string}>(
+        "SELECT id FROM cash_sessions WHERE tenant_id=? AND branch_id=? AND cashier_id=? AND closed_at IS NULL LIMIT 1;",
+        [session.tenantId, session.branchId, session.user.id]);
+      return voidLocalSale(db, {
+        tenantId:session.tenantId, branchId:session.branchId, voidedBy:session.user.id,
+        saleId:requiredText(value.saleId,"ID penjualan",1,64),
+        reason:requiredText(value.reason,"Alasan pembatalan",3,500),
+        voidedAt:new Date().toISOString(), cashSessionId:cash[0]?.id,
+      });
+    },
     "sales:return": async (raw) => {
       const session=localSession;if(!session)throw new Error("Silakan login untuk memproses retur.");
       const value=inputObject(raw);
@@ -1293,7 +1305,7 @@ function registerApplicationIpc(): void {
         id: randomUUID(), tenantId: session.tenantId,
         supplierId: requiredText(value.supplierId, "Supplier", 1, 64),
         branchId: session.branchId, warehouseId: warehouses[0].id,
-        clientTxId: randomUUID(), poNumber, orderDate: timestamp.slice(0, 10),
+        clientTxId: requiredText(value.clientTxId,"ID transaksi",1,64), poNumber, orderDate: timestamp.slice(0, 10),
         dueDate: value.dueDate == null || value.dueDate === "" ? null : requiredText(value.dueDate, "Tanggal jatuh tempo", 10, 10),
         createdAt: timestamp, createdBy: session.user.id,
         note: value.note == null ? null : requiredText(value.note, "Catatan", 0, 500),
@@ -1317,7 +1329,7 @@ function registerApplicationIpc(): void {
         id: randomUUID(), tenantId: session.tenantId,
         purchaseId: requiredText(value.purchaseId, "ID pembelian", 1, 64),
         paymentMethodId: requiredText(value.paymentMethodId, "Metode pembayaran", 1, 64),
-        clientTxId: randomUUID(), amount: Number(value.amount), paidAt,
+        clientTxId: requiredText(value.clientTxId,"ID transaksi",1,64), amount: Number(value.amount), paidAt,
         reference, createdBy: session.user.id,
       });
     },
@@ -1358,7 +1370,7 @@ function registerApplicationIpc(): void {
       const returnNumber = "RTB-" + now.replace(/[-:TZ.]/g, "").slice(0, 14) + "-" + randomUUID().slice(0, 4).toUpperCase();
       return returnLocalPurchase(db, {
         id: randomUUID(), tenantId: session.tenantId, purchaseId,
-        clientTxId: randomUUID(), returnNumber, warehouseId: purchase.warehouseId,
+        clientTxId: requiredText(value.clientTxId,"ID transaksi",1,64), returnNumber, warehouseId: purchase.warehouseId,
         totalAmount, reason, createdBy: session.user.id, createdAt: now, items,
       });
     },
@@ -1384,7 +1396,7 @@ function registerApplicationIpc(): void {
       });
       return receiveLocalPurchase(requireDatabase(), {
         id: randomUUID(), tenantId: session.tenantId, purchaseId,
-        clientTxId: randomUUID(), receivedAt: new Date().toISOString(),
+        clientTxId: requiredText(value.clientTxId,"ID transaksi",1,64), receivedAt: new Date().toISOString(),
         receivedBy: session.user.id,
         note: value.note == null ? null : requiredText(value.note, "Catatan", 0, 500),
         items,
@@ -1453,6 +1465,36 @@ function registerApplicationIpc(): void {
       const session=localSession;
       if(!session)throw new Error("Silakan login untuk mengelola staf.");
       return listLocalTeamStaff(requireDatabase(),{userId:session.user.id,tenantId:session.tenantId});
+    },
+    "branches:list": async () => {
+      const session=localSession;
+      if (!session) throw new Error("Silakan login.");
+      return accessibleBranches(requireDatabase(),session.user.id,session.tenantId);
+    },
+    "branches:create": async raw => {
+      const session=localSession;
+      if (!session) throw new Error("Silakan login.");
+      const value=inputObject(raw);
+      return createLocalBranch(requireDatabase(),{
+        userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,
+        code:requiredText(value.code,"Kode",1,12),name:requiredText(value.name,"Nama",2,120)
+      });
+    },
+    "branches:switch": async raw => {
+      const session=localSession;
+      if (!session) throw new Error("Silakan login.");
+      const id=requiredText(inputObject(raw).id,"ID cabang",1,64);
+      const db=requireDatabase();
+      const branches=await accessibleBranches(db,session.user.id,session.tenantId);
+      const branch=branches.find(b=>b.id===id);
+      if (!branch) throw new Error("Cabang tidak aktif atau tidak dapat diakses.");
+      if (id!==session.branchId && (await db.query(
+        "SELECT 1 FROM pos_checkout_intents WHERE tenant_id=? AND branch_id=? AND user_id=? LIMIT 1",
+        [session.tenantId,session.branchId,session.user.id])).length)
+        throw new Error("Selesaikan pemulihan transaksi kasir sebelum pindah cabang.");
+      if (session!==localSession) throw new Error("Sesi berubah. Silakan masuk kembali.");
+      localSession={...session,branchId:id,branchName:branch.name};
+      return sessionOutput();
     },
     "team:branches-list": async () => {
       const session=localSession;
@@ -1580,8 +1622,9 @@ function registerApplicationIpc(): void {
         `SELECT tu.tenant_id, t.name AS business_name, b.id AS branch_id, b.name AS branch_name
          FROM tenant_users tu
          JOIN tenants t ON t.id = tu.tenant_id
-         JOIN tenant_user_branches tub ON tub.tenant_id = tu.tenant_id AND tub.tenant_user_id = tu.id
-         JOIN branches b ON b.tenant_id = tub.tenant_id AND b.id = tub.branch_id
+         JOIN branches b ON b.tenant_id=tu.tenant_id AND (tu.all_branches=1 OR EXISTS(
+           SELECT 1 FROM tenant_user_branches tub WHERE tub.tenant_id=tu.tenant_id
+           AND tub.tenant_user_id=tu.id AND tub.branch_id=b.id))
          WHERE tu.user_id = ? AND tu.status = 'active' AND t.status = 'active' AND b.status = 'active'
          ORDER BY b.created_at ASC LIMIT 1;`,
         [user.id],

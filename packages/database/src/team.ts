@@ -162,3 +162,38 @@ export async function saveLocalTeamStaff(
   return{id,created};
  });
 }
+
+export async function accessibleBranches(db:SqliteMigrationAdapter, userId:string, tenantId:string) {
+  return db.query<{id:string;code:string;name:string}>(
+    `SELECT b.id,b.code,b.name FROM tenant_users tu
+     JOIN profiles p ON p.id=tu.user_id JOIN tenants t ON t.id=tu.tenant_id
+     JOIN branches b ON b.tenant_id=tu.tenant_id
+     WHERE tu.user_id=? AND tu.tenant_id=? AND tu.status='active' AND p.status='active'
+       AND t.status='active' AND b.status='active' AND (tu.all_branches=1 OR EXISTS(
+         SELECT 1 FROM tenant_user_branches a WHERE a.tenant_id=b.tenant_id
+          AND a.tenant_user_id=tu.id AND a.branch_id=b.id))
+     ORDER BY b.name,b.code`, [userId,tenantId]);
+}
+
+export async function createLocalBranch(db:SqliteMigrationAdapter,input:{
+  userId:string;tenantId:string;branchId:string;code:string;name:string;
+}) {
+  const code = input.code.trim().toUpperCase();
+  const name = input.name.trim();
+  if (!/^[A-Z0-9-]{1,12}$/.test(code) || name.length < 2 || name.length > 120)
+    throw new Error("Gunakan kode cabang 1–12 huruf, angka atau tanda hubung dan nama 2–120 karakter.");
+  return db.transaction(async () => {
+    const auth = await assertLocalAuthorization(db,{...input,permission:"branches.manage"});
+    const now = new Date().toISOString();
+    const id = crypto.randomUUID();
+    if ((await db.query("SELECT id FROM branches WHERE tenant_id=? AND code=?",[input.tenantId,code])).length)
+      throw new Error("Kode cabang sudah digunakan.");
+    await db.query("INSERT INTO branches(id,tenant_id,code,name,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+      [id,input.tenantId,code,name,now,now]);
+    await db.query("INSERT INTO warehouses(id,tenant_id,branch_id,code,name,is_default,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)",
+      [crypto.randomUUID(),input.tenantId,id,"GD-"+code,"Gudang "+name,now,now]);
+    await db.query("INSERT INTO tenant_user_branches(tenant_id,tenant_user_id,branch_id) VALUES(?,?,?)",
+      [input.tenantId,auth.tenantUserId,id]);
+    return {id};
+  });
+}

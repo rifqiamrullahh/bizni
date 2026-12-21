@@ -1,3 +1,5 @@
+import { NodeSqliteAdapter } from "./node-sqlite";
+import { initializeBizniDatabase } from "./migration-catalog";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +21,32 @@ describe("restoreDatabaseFile", () => {
   afterEach(async () => {
     if (directory) await rm(directory, { recursive: true, force: true });
     directory = undefined;
+  });
+
+  it("restores an actual migrated WAL database from a VACUUM snapshot", async () => {
+    directory = await mkdtemp(join(tmpdir(), "bizni-sqlite-"));
+    const target = join(directory,"live.sqlite");
+    const source = join(directory,"snapshot.bizni-backup");
+    let db = new NodeSqliteAdapter(target);
+    try {
+      await initializeBizniDatabase(db);
+      await db.exec("CREATE TABLE probe(value TEXT); INSERT INTO probe VALUES ('before');");
+      await db.exec("VACUUM INTO '" + source.replaceAll("'","''") + "';");
+      await db.exec("UPDATE probe SET value='after';");
+      await restoreDatabaseFile(source,target,{
+        async validate(path) {
+          const copy = new NodeSqliteAdapter(path,{readOnly:true});
+          try {
+            expect(await copy.query("PRAGMA integrity_check")).toEqual([{integrity_check:"ok"}]);
+            expect(await copy.query("PRAGMA foreign_key_check")).toEqual([]);
+          } finally { copy.close(); }
+        },
+        closeDatabase: () => db.close(),
+        async reopenDatabase() { db = new NodeSqliteAdapter(target); }
+      });
+      expect((await initializeBizniDatabase(db)).applied).toEqual([]);
+      expect(await db.query("SELECT value FROM probe")).toEqual([{value:"before"}]);
+    } finally { db.close(); }
   });
 
   it("validates, installs and reopens a replacement before removing rollback", async () => {
