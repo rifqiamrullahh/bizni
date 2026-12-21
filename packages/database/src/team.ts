@@ -17,14 +17,22 @@ export async function listLocalTeamRoles(
 ):Promise<LocalTeamRole[]>{
   const auth=await assertLocalAuthorization(database,{...input,permission:"roles.manage"});
   if(!auth.isOwner)throw new Error("Pengelolaan staf dan hak akses saat ini hanya dapat dilakukan pemilik usaha.");
-  // Provision a least-privilege cashier role for existing offline businesses.
+  // Backfill missing editable staff roles without changing existing permissions.
   await database.transaction(async()=>{
-    const existing=await database.query<{id:string}>("SELECT id FROM roles WHERE tenant_id=? AND is_owner=0 LIMIT 1;",[input.tenantId]);
-    if(existing.length)return;
-    const id=crypto.randomUUID(),now=new Date().toISOString();
-    await database.query("INSERT INTO roles(id,tenant_id,code,name,description,is_owner,is_system,created_at,updated_at) VALUES(?,?,'cashier','Kasir','Akses transaksi kasir',0,0,?,?);",[id,input.tenantId,now,now]);
-    for(const permission of ["dashboard.view","pos.access","sales.create","products.view","customers.view","cash.manage"] as const)
-      await database.query("INSERT INTO role_permissions(tenant_id,role_id,permission_code) VALUES(?,?,?);",[input.tenantId,id,permission]);
+    const defaults: {code:string;name:string;permissions:Permission[]}[]=[
+      {code:"cashier",name:"Kasir",permissions:["dashboard.view","pos.access","sales.create","sales.view","products.view","customers.view","customers.create","cash.manage"]},
+      {code:"warehouse",name:"Gudang",permissions:["dashboard.view","products.view","inventory.view","inventory.manage","purchases.view","purchases.manage"]},
+      {code:"supervisor",name:"Supervisor",permissions:["dashboard.view","pos.access","sales.create","sales.view","sales.discount","sales.void","sales.return","products.view","inventory.view","customers.view","cash.manage","reports.view"]},
+      {code:"admin",name:"Admin",permissions:PERMISSIONS.filter(p=>!["users.manage","roles.manage","settings.manage","branches.manage"].includes(p))}
+    ];
+    for(const role of defaults){
+      const existing=await database.query<{id:string}>("SELECT id FROM roles WHERE tenant_id=? AND code=? LIMIT 1;",[input.tenantId,role.code]);
+      if(existing.length)continue;
+      const id=crypto.randomUUID(),now=new Date().toISOString();
+      await database.query("INSERT INTO roles(id,tenant_id,code,name,description,is_owner,is_system,created_at,updated_at) VALUES(?,?,?,?,?,0,0,?,?);",[id,input.tenantId,role.code,role.name,"Peran staf bawaan",now,now]);
+      for(const permission of role.permissions)
+        await database.query("INSERT INTO role_permissions(tenant_id,role_id,permission_code) VALUES(?,?,?);",[input.tenantId,id,permission]);
+    }
   });
   const rows=await database.query<{id:string;code:string;name:string;description:string|null;is_system:number;member_count:number}>(
     `SELECT r.id,r.code,r.name,r.description,r.is_system,
