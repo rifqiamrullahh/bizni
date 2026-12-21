@@ -510,7 +510,11 @@ describe("atomic local sale workflow", () => {
     const first = await checkoutLocalSale(database!,input);
     expect(first.duplicate).toBe(false);
     await database!.query("UPDATE cash_sessions SET closed_at=? WHERE id='cash-session-1';",[ts]);
-    await database!.query("UPDATE stock_balances SET quantity_milli=0 WHERE warehouse_id='warehouse-1' AND variant_id='variant-1';");
+    await database!.query(`INSERT INTO stock_movements (
+      id,tenant_id,branch_id,warehouse_id,variant_id,movement_type,quantity_milli,
+      reference_type,reference_id,created_by,created_at
+    ) VALUES ('recovery-adjustment-1','tenant-1','branch-1','warehouse-1','variant-1',
+      'adjustment',-4000,'test','recovery-adjustment-1','user-1',?);`,[ts]);
     const replay = await checkoutLocalSale(database!,input);
     expect(replay).toEqual({...first,duplicate:true});
     expect(await database!.query("SELECT COUNT(*) AS count FROM sales WHERE client_tx_id='pos-retry-1';"))
