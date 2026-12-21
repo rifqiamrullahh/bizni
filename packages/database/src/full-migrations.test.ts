@@ -17,9 +17,9 @@ describe("full local SQLite schema", () => {
     const first = await applyMigrations(database, migrations, () => "2026-12-17T00:00:00.000Z");
     const second = await applyMigrations(database, migrations);
 
-    expect(first.currentVersion).toBe(18);
-    expect(first.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
-    expect(second).toEqual({ currentVersion: 18, applied: [] });
+    expect(first.currentVersion).toBe(19);
+    expect(first.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect(second).toEqual({ currentVersion: 19, applied: [] });
     expect(await database.query("SELECT version FROM schema_migrations ORDER BY version;"))
       .toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }]);
   });
