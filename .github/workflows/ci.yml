@@ -112,8 +112,13 @@ jobs:
           if (-not (Test-Path $appAsar -PathType Leaf)) { throw "Packaged Electron app.asar is missing." }
           $entries = @(& npx --no-install asar list $appAsar)
           if ($LASTEXITCODE -ne 0) { throw "Unable to inspect packaged app.asar." }
-          foreach ($required in @("/out/main/index.js", "/out/preload/index.cjs", "/out/renderer/index.html")) {
-            if (-not ($entries -contains $required)) { throw "Packaged app.asar is missing required entry: $required" }
+          $normalizedEntries = @($entries | ForEach-Object { $_.Trim().TrimStart('/') })
+          foreach ($required in @("out/main/index.js", "out/preload/index.cjs", "out/renderer/index.html")) {
+            if (-not ($normalizedEntries -contains $required)) {
+              Write-Host "Archive entries:"
+              $entries | ForEach-Object { Write-Host $_ }
+              throw "Packaged app.asar is missing required entry: $required"
+            }
           }
           $migrationDirectory = "apps/desktop/release/win-unpacked/resources/sqlite/migrations"
           if (-not (Test-Path $migrationDirectory -PathType Container)) { throw "Packaged offline SQLite migration directory is missing." }
