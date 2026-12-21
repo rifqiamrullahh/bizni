@@ -415,6 +415,69 @@ describe("atomic local sale workflow", () => {
     expect(await database!.query("SELECT COUNT(*) AS count FROM invoice_sequences;"))
       .toEqual([{ count: 0 }]);
   });
+  it("prevents concurrent checkouts from overselling and keeps the stock ledger balanced", async () => {
+    const { ts } = await setup();
+    const makeConcurrentSale = (suffix: string): LocalSaleCommitInput => sale(ts, {
+      saleId: `sale-${suffix}`,
+      clientTxId: `tx-${suffix}`,
+      items: [{
+        id: `sale-item-${suffix}`,
+        variantId: "variant-1",
+        productName: "Beras",
+        variantName: "",
+        sku: "BR-001",
+        quantityMilli: 3000,
+        unitPrice: 10000,
+        priceTier: "retail",
+        unitCost: 5000,
+        lineSubtotal: 30000,
+        discountAmount: 0,
+        lineTotal: 30000,
+      }],
+      subtotal: 30000,
+      taxableAmount: 30000,
+      grandTotal: 30000,
+      paidAmount: 30000,
+      tenderedAmount: 30000,
+      totalCost: 15000,
+      payments: [{
+        id: `payment-${suffix}`,
+        paymentMethodId: "cash-1",
+        type: "cash",
+        amount: 30000,
+        tendered: 30000,
+        createdAt: ts,
+      }],
+    });
+
+    const results = await Promise.allSettled([
+      commitLocalSale(database!, makeConcurrentSale("concurrent-a")),
+      commitLocalSale(database!, makeConcurrentSale("concurrent-b")),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
+
+    const balances = await database!.query<{ quantity_milli: number }>(
+      "SELECT quantity_milli FROM stock_balances WHERE tenant_id='tenant-1' AND warehouse_id='warehouse-1' AND variant_id='variant-1';",
+    );
+    const ledger = await database!.query<{ balance: number; movement_count: number }>(
+      `SELECT COALESCE(SUM(quantity_milli), 0) AS balance, COUNT(*) AS movement_count
+       FROM stock_movements
+       WHERE tenant_id='tenant-1' AND warehouse_id='warehouse-1' AND variant_id='variant-1';`,
+    );
+    const sales = await database!.query<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM sales WHERE tenant_id='tenant-1';",
+    );
+    const saleMovements = await database!.query<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM stock_movements WHERE tenant_id='tenant-1' AND movement_type='sale';",
+    );
+
+    expect(balances).toEqual([{ quantity_milli: 2000 }]);
+    expect(ledger).toEqual([{ balance: 2000, movement_count: 2 }]);
+    expect(sales).toEqual([{ count: 1 }]);
+    expect(saleMovements).toEqual([{ count: 1 }]);
+  });
+
   it("replays an interrupted POS checkout before checking changed stock or cash-session state", async () => {
     const { ts } = await setup();
     const input = {
