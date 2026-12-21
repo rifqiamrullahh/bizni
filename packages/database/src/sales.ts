@@ -75,6 +75,33 @@ interface ExistingSale extends Record<string, unknown> {
   id: string;
   invoice_number: string;
   branch_id: string;
+  warehouse_id: string;
+  cashier_id: string;
+  customer_id: string | null;
+  cash_session_id: string | null;
+  price_tier: string;
+  subtotal: number;
+  item_discount_total: number;
+  transaction_discount: number;
+  taxable_amount: number;
+  tax_rate_bp: number;
+  tax_inclusive: number;
+  tax_amount: number;
+  shipping_fee: number;
+  grand_total: number;
+  paid_amount: number;
+  tendered_amount: number;
+  change_amount: number;
+  due_amount: number;
+  due_date: string | null;
+  total_cost: number;
+  note: string | null;
+  source: string;
+  device_id: string | null;
+  client_created_at: string | null;
+  needs_review: number;
+  review_reason: string | null;
+  created_at: string;
 }
 
 interface BranchRow extends Record<string, unknown> {
@@ -238,14 +265,100 @@ export async function commitLocalSale(
       });
     }
     const existing = await database.query<ExistingSale>(
-      "SELECT id, invoice_number, branch_id FROM sales WHERE tenant_id = ? AND client_tx_id = ?;",
+      `SELECT id, invoice_number, branch_id, warehouse_id, cashier_id, customer_id,
+        cash_session_id, price_tier, subtotal, item_discount_total, transaction_discount,
+        taxable_amount, tax_rate_bp, tax_inclusive, tax_amount, shipping_fee, grand_total,
+        paid_amount, tendered_amount, change_amount, due_amount, due_date, total_cost,
+        note, source, device_id, client_created_at, needs_review, review_reason, created_at
+       FROM sales WHERE tenant_id = ? AND client_tx_id = ?;`,
       [input.tenantId, input.clientTxId],
     );
     if (existing[0]) {
-      if (existing[0].branch_id !== input.branchId) {
+      const sale = existing[0];
+      if (sale.branch_id !== input.branchId) {
         throw new Error("ID transaksi ini sudah digunakan pada cabang lain.");
       }
-      return { saleId: existing[0].id, invoiceNumber: existing[0].invoice_number, duplicate: true };
+
+      // An idempotency key may only replay the same business operation.
+      // Reusing it with a changed header, item, or payment payload must not
+      // silently return an unrelated earlier sale as a successful retry.
+      const sameHeader =
+        sale.warehouse_id === input.warehouseId &&
+        sale.cashier_id === input.cashierId &&
+        sale.customer_id === (input.customerId ?? null) &&
+        sale.cash_session_id === (input.cashSessionId ?? null) &&
+        sale.price_tier === input.priceTier &&
+        Number(sale.subtotal) === input.subtotal &&
+        Number(sale.item_discount_total) === input.itemDiscountTotal &&
+        Number(sale.transaction_discount) === input.transactionDiscount &&
+        Number(sale.taxable_amount) === input.taxableAmount &&
+        Number(sale.tax_rate_bp) === input.taxRateBp &&
+        Number(sale.tax_inclusive) === (input.taxInclusive ? 1 : 0) &&
+        Number(sale.tax_amount) === input.taxAmount &&
+        Number(sale.shipping_fee) === input.shippingFee &&
+        Number(sale.grand_total) === input.grandTotal &&
+        Number(sale.paid_amount) === input.paidAmount &&
+        Number(sale.tendered_amount) === input.tenderedAmount &&
+        Number(sale.change_amount) === input.changeAmount &&
+        Number(sale.due_amount) === input.dueAmount &&
+        sale.due_date === (input.dueDate ?? null) &&
+        Number(sale.total_cost) === input.totalCost &&
+        sale.note === (input.note ?? null) &&
+        sale.source === input.source &&
+        sale.device_id === (input.deviceId ?? null) &&
+        sale.client_created_at === (input.clientCreatedAt ?? null) &&
+        Number(sale.needs_review) === (input.needsReview ? 1 : 0) &&
+        sale.review_reason === (input.reviewReason ?? null) &&
+        sale.created_at === input.createdAt;
+
+      const storedItems = await database.query<{
+        variant_id: string; product_name: string; variant_name: string; sku: string;
+        quantity_milli: number; unit_price: number; price_tier: string; unit_cost: number;
+        line_subtotal: number; discount_amount: number; line_total: number;
+      }>(
+        `SELECT variant_id, product_name, variant_name, sku, quantity_milli,
+          unit_price, price_tier, unit_cost, line_subtotal, discount_amount, line_total
+         FROM sale_items WHERE tenant_id = ? AND sale_id = ?;`,
+        [input.tenantId, sale.id],
+      );
+      const storedPayments = await database.query<{
+        payment_method_id: string; type: string; amount: number; tendered: number;
+        reference: string | null; created_at: string;
+      }>(
+        `SELECT payment_method_id, type, amount, tendered, reference, created_at
+         FROM sale_payments WHERE tenant_id = ? AND sale_id = ?;`,
+        [input.tenantId, sale.id],
+      );
+      const expectedItems = input.items.map((item) => ({
+        variant_id: item.variantId, product_name: item.productName,
+        variant_name: item.variantName, sku: item.sku, quantity_milli: item.quantityMilli,
+        unit_price: item.unitPrice, price_tier: item.priceTier, unit_cost: item.unitCost,
+        line_subtotal: item.lineSubtotal, discount_amount: item.discountAmount, line_total: item.lineTotal,
+      }));
+      const expectedPayments = input.payments.map((payment) => ({
+        payment_method_id: payment.paymentMethodId, type: payment.type,
+        amount: payment.amount, tendered: payment.tendered,
+        reference: payment.reference ?? null, created_at: payment.createdAt,
+      }));
+      const stableSort = <T extends Record<string, string | number | null>>(rows: T[]) =>
+        rows.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+      const sameItems = JSON.stringify(stableSort(storedItems.map((row) => ({
+        variant_id: row.variant_id, product_name: row.product_name,
+        variant_name: row.variant_name, sku: row.sku, quantity_milli: Number(row.quantity_milli),
+        unit_price: Number(row.unit_price), price_tier: row.price_tier, unit_cost: Number(row.unit_cost),
+        line_subtotal: Number(row.line_subtotal), discount_amount: Number(row.discount_amount),
+        line_total: Number(row.line_total),
+      })))) === JSON.stringify(stableSort(expectedItems));
+      const samePayments = JSON.stringify(stableSort(storedPayments.map((row) => ({
+        payment_method_id: row.payment_method_id, type: row.type,
+        amount: Number(row.amount), tendered: Number(row.tendered),
+        reference: row.reference, created_at: row.created_at,
+      })))) === JSON.stringify(stableSort(expectedPayments));
+
+      if (!sameHeader || !sameItems || !samePayments) {
+        throw new Error("ID transaksi penjualan sudah digunakan untuk data yang berbeda.");
+      }
+      return { saleId: sale.id, invoiceNumber: sale.invoice_number, duplicate: true };
     }
 
     if (input.cashSessionId) {
