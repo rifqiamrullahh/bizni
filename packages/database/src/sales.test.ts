@@ -415,6 +415,27 @@ describe("atomic local sale workflow", () => {
     expect(await database!.query("SELECT COUNT(*) AS count FROM invoice_sequences;"))
       .toEqual([{ count: 0 }]);
   });
+  it("rejects direct stock balance edits that disagree with the immutable movement ledger", async () => {
+    const { ts } = await setup();
+
+    await expect(database!.query(
+      "UPDATE stock_balances SET quantity_milli = 9999 WHERE tenant_id = 'tenant-1' AND warehouse_id = 'warehouse-1' AND variant_id = 'variant-1' RETURNING quantity_milli;",
+    )).rejects.toThrow(/Saldo stok harus sesuai dengan buku mutasi stok/);
+
+    await expect(database!.query(
+      "DELETE FROM stock_balances WHERE tenant_id = 'tenant-1' AND warehouse_id = 'warehouse-1' AND variant_id = 'variant-1' RETURNING variant_id;",
+    )).rejects.toThrow(/Saldo stok harus sesuai dengan buku mutasi stok/);
+
+    expect(await database!.query(
+      "SELECT quantity_milli FROM stock_balances WHERE tenant_id = 'tenant-1' AND warehouse_id = 'warehouse-1' AND variant_id = 'variant-1';",
+    )).toEqual([{ quantity_milli: 5000 }]);
+
+    await commitLocalSale(database!, sale(ts));
+    expect(await database!.query(
+      "SELECT b.quantity_milli AS projected, COALESCE(SUM(m.quantity_milli), 0) AS ledger FROM stock_balances b JOIN stock_movements m ON m.tenant_id = b.tenant_id AND m.warehouse_id = b.warehouse_id AND m.variant_id = b.variant_id WHERE b.tenant_id = 'tenant-1' AND b.warehouse_id = 'warehouse-1' AND b.variant_id = 'variant-1' GROUP BY b.tenant_id, b.warehouse_id, b.variant_id;",
+    )).toEqual([{ projected: 3000, ledger: 3000 }]);
+  });
+
   it("prevents concurrent checkouts from overselling and keeps the stock ledger balanced", async () => {
     const { ts } = await setup();
     const makeConcurrentSale = (suffix: string): LocalSaleCommitInput => sale(ts, {
