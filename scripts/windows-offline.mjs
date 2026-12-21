@@ -41,7 +41,7 @@ const run = (method, input) =>
 
 await boot();
 try {
-  assert.equal((await run("getDatabaseStatus")).schemaVersion, 21);
+  assert.equal((await run("getDatabaseStatus")).schemaVersion, 22);
   const login = { username: "smoketest", password: "Local-test-321!" };
   await run("createBusiness", {
     ...login,
@@ -51,14 +51,47 @@ try {
     branchName: "Pusat",
   });
   await run("login", login);
+  const branchData = await run("branchDetails");
+  await run("updateBranch", { ...branchData, address: "Jl. Uji 1" });
+  assert.equal((await run("branchDetails")).address, "Jl. Uji 1");
+  const profile = await run("getProfile");
+  await assert.rejects(
+    run("saveProfile", { ...profile, phone: "", password: "incorrect" }),
+  );
+  await run("saveProfile", {
+    fullName: "Pemilik Toko",
+    phone: "081222333444",
+    password: login.password,
+  });
+  assert.equal((await run("getProfile")).fullName, "Pemilik Toko");
+  const settings = await run("getBusinessSettings");
+  await run("saveBusinessSettings", {
+    settings: {
+      ...settings,
+      receiptHeader: "Toko lokal",
+      receiptFooter: "Sampai jumpa",
+      barcodePrefix: "24",
+    },
+  });
+  assert.equal((await run("getPosTaxConfig")).receiptHeader, "Toko lokal");
+  const category = await run("saveMaster", {
+    kind: "categories",
+    name: "Batik",
+  });
+  await run("saveMaster", { kind: "brands", name: "Lokal" });
+  await run("saveMaster", { kind: "units", name: "Meter", allowDecimal: true });
+  assert.equal((await run("getProductOptions")).barcodePrefix, "24");
   const branch = await run("createBranch", { code: "SOK", name: "Sokaraja" });
   await run("saveProduct", {
     product: {
+      categoryId: category.id,
       name: "Kain",
       trackStock: true,
       variants: [
         {
           sku: "KA-1",
+          barcode: "KAIN001",
+          alternateBarcodes: ["ALT001"],
           name: "Hijau",
           sellPrice: 20000,
           costPrice: 10000,
@@ -69,6 +102,23 @@ try {
   });
   const catalog = async () => (await run("getPosCatalog", {}))[0];
   const product = await catalog();
+  assert.equal(
+    (await run("getPosCatalog", { search: "ALT001" }))[0].barcode,
+    "ALT001",
+  );
+  assert.deepEqual(
+    (await run("listProducts", { search: "ALT001" }))[0].variants[0]
+      .alternateBarcodes,
+    ["ALT001"],
+  );
+  await assert.rejects(
+    run("saveMaster", {
+      kind: "categories",
+      id: category.id,
+      name: "Batik",
+      remove: true,
+    }),
+  );
   assert.equal(product.quantityMilli, 5000);
   await run("openCashSession", { openingCash: 100000 });
   const cashSessionId = (await run("getCashSession")).id;
@@ -83,12 +133,48 @@ try {
     paymentMethodId,
     clientTxId,
   };
+  const charges = {
+    discounts: { [product.variantId]: "10%" },
+    discount: "2000",
+    shippingFee: 3000,
+  };
+  await run("saveSuspendedCart", {
+    ...charges,
+    label: "Diskon",
+    lines: payload.lines,
+  });
+  const held = (await run("listSuspendedCarts"))[0];
+  assert.equal(held.shippingFee, 3000);
+  assert.equal(held.discounts[product.variantId], "10%");
+  const discounted = await run("checkoutPos", {
+    ...payload,
+    ...charges,
+    clientTxId: crypto.randomUUID(),
+  });
+  assert.equal(discounted.grandTotal, 19000);
+  const detail = await run("getSale", { saleId: discounted.saleId });
+  const refund = await run("returnSale", {
+    id: crypto.randomUUID(),
+    saleId: discounted.saleId,
+    refundMethodId: paymentMethodId,
+    reason: "Cacat",
+    restock: true,
+    createdAt: new Date().toISOString(),
+    items: [{ saleItemId: detail.items[0].id, quantityMilli: 1000 }],
+  });
+  assert.equal(refund.refundAmount, 16000);
+  assert.equal((await catalog()).quantityMilli, 5000);
+  console.log(
+    "profile, master data, barcode search, discounts, held cart and refund OK",
+  );
   await run("savePendingCheckout", { clientTxId, payload });
   const sale = await run("checkoutPos", payload);
   assert.equal(sale.grandTotal, 20000);
   await app.close();
   await boot();
   await run("login", login);
+  assert.equal((await run("getDashboardSummary")).week.days.length, 7);
+  assert.equal((await run("listSuspendedCarts"))[0].discount, "2000");
   const pending = await run("getPendingCheckout");
   const again = await run("checkoutPos", pending.payload);
   assert.equal(again.saleId, sale.saleId);
@@ -97,7 +183,7 @@ try {
   console.log("setup/login/restart/replay/stock OK");
   await run("voidSale", { saleId: sale.saleId, reason: "Salah input" });
   assert.equal((await catalog()).quantityMilli, 5000);
-  await run("closeCashSession", { cashSessionId, countedCash: 100000 });
+  await run("closeCashSession", { cashSessionId, countedCash: 103000 });
   assert.equal((await run("listCashSessionHistory", {}))[0].difference, 0);
   await run("backupDatabase");
   await run("adjustInventory", {

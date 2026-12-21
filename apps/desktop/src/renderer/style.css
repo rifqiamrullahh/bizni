@@ -312,3 +312,17 @@ input:focus,.form-grid input:focus,.form-grid select:focus { border-color:var(--
 @media (max-width:600px) {
   #receivables-filter { grid-template-columns:1fr; }
 }
+
+.store-dialog { width:min(94vw,520px); padding:24px; color:inherit; border:0; border-radius:18px; box-shadow:0 15px 70px #261d1933 }
+.store-dialog::backdrop {background:#18141275}
+.store-dialog form,.store-dialog label {display:grid;gap:12px}
+.store-dialog label:has([type=checkbox]){display:flex;align-items:center}
+.store-dialog input:not([type=checkbox]),.store-dialog select{width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;font:inherit}
+.labels{background:#eee;padding:12px;display:flex;justify-content:center}
+#label-sheet{display:none}
+@media print{
+ body:has(#label-sheet)>:not(#label-sheet){display:none!important}
+ body:has(#label-sheet){width:auto!important;margin:0!important;padding:0!important;background:white}
+ #label-sheet{display:block!important}
+ #label-sheet>div:last-child{break-after:auto!important}
+}

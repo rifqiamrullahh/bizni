@@ -57,6 +57,9 @@ contextBridge.exposeInMainWorld("bizni", {
   listProducts: (input: DesktopCommandMap["products:list"]["input"]) => invoke("products:list", input),
   getProduct: (input: DesktopCommandMap["products:get"]["input"]) => invoke("products:get", input),
   getProductOptions: () => invoke("products:get-options"),
+  getProfile:()=>invoke("profile:get"),
+  saveProfile:(input:DesktopCommandMap["profile:save"]["input"])=>invoke("profile:save",input),
+  saveMaster:(input:DesktopCommandMap["products:master"]["input"])=>invoke("products:master",input),
   saveProduct: (input: DesktopCommandMap["products:save"]["input"]) => invoke("products:save", input),
   archiveProduct: (input: DesktopCommandMap["products:archive"]["input"]) => invoke("products:archive", input),
   previewProductImport: () => invoke("products:import-preview"),
@@ -89,6 +92,8 @@ contextBridge.exposeInMainWorld("bizni", {
 
   listTeamRoles: () => invoke("team:roles-list"),
   listTeamStaff: () => invoke("team:staff-list"),
+  branchDetails:()=>invoke("branches:details"),
+  updateBranch:(input:DesktopCommandMap["branches:update"]["input"])=>invoke("branches:update",input),
   listBranches: () => invoke("branches:list"),
   createBranch: (input:DesktopCommandMap["branches:create"]["input"]) => invoke("branches:create",input),
   switchBranch: (input:DesktopCommandMap["branches:switch"]["input"]) => invoke("branches:switch",input),

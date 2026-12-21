@@ -1,6 +1,16 @@
 import type { SqliteMigrationAdapter } from "./migrations";
 import { assertLocalAuthorization } from "./authorization";
+import {refundShare} from "../../domain/src/offline-pricing";
 import { divRoundHalfUp, toSafeNumber } from "../../domain/src/money";
+
+export async function requireDiscountApproval(db:SqliteMigrationAdapter,scope:{userId:string;tenantId:string;branchId:string},subtotal:number,amount:number){
+ if(!amount)return;
+ const [setting]=await db.query<{max_cashier_discount_bp:number}>("SELECT max_cashier_discount_bp FROM store_settings WHERE tenant_id=?",[scope.tenantId]);
+ const limit=setting?.max_cashier_discount_bp??0;
+ if(BigInt(amount)*10000n>BigInt(subtotal)*BigInt(limit)){
+   await assertLocalAuthorization(db,{...scope,permission:"sales.discount"});
+ }
+}
 
 export interface LocalSaleItemInput {
   id: string;
@@ -248,14 +258,8 @@ export async function commitLocalSale(
       permission: "sales.create",
       branchId: input.branchId,
     });
-    if (input.itemDiscountTotal > 0 || input.transactionDiscount > 0) {
-      await assertLocalAuthorization(database, {
-        userId: input.cashierId,
-        tenantId: input.tenantId,
-        permission: "sales.discount",
-        branchId: input.branchId,
-      });
-    }
+    await requireDiscountApproval(database,{userId:input.cashierId,tenantId:input.tenantId,branchId:input.branchId},
+      input.subtotal,input.itemDiscountTotal+input.transactionDiscount);
     if (input.dueAmount > 0) {
       await assertLocalAuthorization(database, {
         userId: input.cashierId,
@@ -444,7 +448,8 @@ export async function commitLocalSale(
     const stockTrackedIds = [...requestedByVariant.keys()].filter(
       (id) => variantMap.get(id)?.track_stock === 1,
     );
-    if (stockTrackedIds.length > 0) {
+    const [policy]=await database.query<{allow_negative_stock:number}>("SELECT allow_negative_stock FROM store_settings WHERE tenant_id=?",[input.tenantId]);
+    if (stockTrackedIds.length > 0 && policy?.allow_negative_stock!==1) {
       const stockRows = await database.query<{ variant_id: string; quantity_milli: number }>(
         `SELECT variant_id, quantity_milli FROM stock_balances
          WHERE tenant_id = ? AND warehouse_id = ?
@@ -800,7 +805,7 @@ export async function getLocalSaleDetail(database:SqliteMigrationAdapter,input:{
 
 
 export interface LocalSaleReturnRequest {
-  id:string; tenantId:string; userId:string; saleId:string; refundMethodId?:string|null;
+  id:string; tenantId:string; userId:string; branchId?:string; saleId:string; refundMethodId?:string|null;
   reason:string; restock:boolean; createdAt:string;
   items:Array<{saleItemId:string;quantityMilli:number}>;
 }
@@ -818,6 +823,9 @@ export async function processLocalSaleReturn(database:SqliteMigrationAdapter,inp
   }
   if(!Number.isFinite(Date.parse(input.createdAt)))throw new Error("Tanggal retur tidak valid.");
   return database.transaction(async()=>{
+    await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"sales.return",branchId:input.branchId});
+    if(input.branchId && !(await database.query("SELECT id FROM sales WHERE tenant_id=? AND branch_id=? AND id=?",[input.tenantId,input.branchId,input.saleId])).length)
+      throw Error("Transaksi tidak ditemukan di cabang ini.");
     const existing=await database.query<{id:string;return_number:string;refund_amount:number;sale_id:string;refund_method_id:string|null;reason:string;restock:number}>(
       "SELECT id,return_number,refund_amount,sale_id,refund_method_id,reason,restock FROM sale_returns WHERE tenant_id=? AND id=?;",[input.tenantId,input.id]);
     if(existing[0]){
@@ -832,8 +840,8 @@ export async function processLocalSaleReturn(database:SqliteMigrationAdapter,inp
       return {id:existing[0].id,returnNumber:existing[0].return_number,refundAmount:Number(existing[0].refund_amount),duplicate:true};
     }
     const auth=await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"sales.return"});
-    const saleRows=await database.query<{branch_id:string;warehouse_id:string;customer_id:string|null;grand_total:number;paid_amount:number;status:string;invoice_number:string}>(
-      "SELECT branch_id,warehouse_id,customer_id,grand_total,paid_amount,status,invoice_number FROM sales WHERE tenant_id=? AND id=?;",
+    const saleRows=await database.query<{branch_id:string;warehouse_id:string;customer_id:string|null;grand_total:number;shipping_fee:number;paid_amount:number;status:string;invoice_number:string}>(
+      "SELECT branch_id,warehouse_id,customer_id,grand_total,shipping_fee,paid_amount,status,invoice_number FROM sales WHERE tenant_id=? AND id=?;",
       [input.tenantId,input.saleId]);
     const sale=saleRows[0];
     if(!sale||!["completed","partially_returned","returned"].includes(sale.status))throw new Error("Penjualan tidak ditemukan atau dibatalkan.");
@@ -841,16 +849,15 @@ export async function processLocalSaleReturn(database:SqliteMigrationAdapter,inp
     await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"sales.return",branchId:sale.branch_id});
     const items=await database.query<{id:string;variant_id:string;quantity_milli:number;returned_quantity_milli:number;line_total:number}>(
       `SELECT id,variant_id,quantity_milli,returned_quantity_milli,line_total FROM sale_items
-       WHERE tenant_id=? AND sale_id=? AND id IN (${input.items.map(()=>"?").join(",")});`,
-      [input.tenantId,input.saleId,...input.items.map(i=>i.saleItemId)]);
-    if(items.length!==input.items.length)throw new Error("Satu atau lebih barang bukan bagian dari penjualan ini.");
+       WHERE tenant_id=? AND sale_id=? ORDER BY rowid;`,
+      [input.tenantId,input.saleId]);
+    const allocation=items.map(i=>({id:i.id,lineTotal:i.line_total,quantityMilli:i.quantity_milli,returnedQuantityMilli:i.returned_quantity_milli}));
     let refundAmount=0;
     const prepared=input.items.map(request=>{
-      const sold=items.find(i=>i.id===request.saleItemId)!;
+      const sold=items.find(i=>i.id===request.saleItemId);
+      if(!sold)throw Error("Barang bukan bagian dari penjualan.");
       if(request.quantityMilli>Number(sold.quantity_milli)-Number(sold.returned_quantity_milli))throw new Error("Jumlah retur melebihi sisa barang yang dapat diretur.");
-      const previouslyReturned=Number(sold.returned_quantity_milli);
-      const amount=Math.floor(Number(sold.line_total)*(previouslyReturned+request.quantityMilli)/Number(sold.quantity_milli))
-        -Math.floor(Number(sold.line_total)*previouslyReturned/Number(sold.quantity_milli));
+      const amount=refundShare(allocation,sale.grand_total-sale.shipping_fee,sold.id,request.quantityMilli);
       refundAmount+=amount;
       if(!Number.isSafeInteger(refundAmount))throw new Error("Nilai pengembalian dana tidak valid.");
       return {...request,variantId:sold.variant_id,refundAmount:amount};

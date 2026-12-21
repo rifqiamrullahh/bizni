@@ -3,6 +3,8 @@ import type { SqliteMigrationAdapter } from "./migrations";
 import { assertLocalAuthorization } from "./authorization";
 import { commitLocalSale } from "./sales";
 import type { LocalSaleCommitInput } from "./sales";
+import {requireDiscountApproval} from "./sales";
+import {parseDiscount} from "../../domain/src/offline-pricing";
 import { computeCart, type PricedVariant } from "../../domain/src/pricing";
 import { divRoundHalfUp, toSafeNumber } from "../../domain/src/money";
 
@@ -34,6 +36,7 @@ export interface LocalPosCheckoutInput {
   tenantId: string;
   branchId: string;
   lines: Array<{ variantId: string; quantityMilli: number }>;
+  discounts?:Record<string,string>; discount?:string; shippingFee?:number;
   dueAmount?: number;
   dueDate?: string | null;
   paymentMethodId?: string;
@@ -78,7 +81,7 @@ export async function getLocalPosCatalog(
   }>(
     `SELECT pv.id AS variant_id, p.name AS product_name, pv.name AS variant_name, pv.sku,
        (SELECT pb.barcode FROM product_barcodes pb WHERE pb.tenant_id = pv.tenant_id
-          AND pb.variant_id = pv.id ORDER BY pb.is_primary DESC LIMIT 1) AS barcode,
+          AND pb.variant_id = pv.id ORDER BY (pb.barcode=?) DESC,pb.is_primary DESC LIMIT 1) AS barcode,
        pv.sell_price, bp.sell_price AS branch_price, pv.cost_price,
        pv.wholesale_price, pv.wholesale_min_qty_milli, pv.member_price,
        sb.quantity_milli, pv.min_stock_milli, p.track_stock, COALESCE(u.allow_decimal, 0) AS allow_decimal,
@@ -97,8 +100,8 @@ export async function getLocalPosCatalog(
        AND (? = '' OR p.name LIKE '%' || ? || '%' OR pv.sku LIKE '%' || ? || '%' OR pv.id = ?
          OR EXISTS (SELECT 1 FROM product_barcodes pb2 WHERE pb2.tenant_id = pv.tenant_id
            AND pb2.variant_id = pv.id AND pb2.barcode LIKE '%' || ? || '%'))
-     ORDER BY p.name COLLATE NOCASE, pv.is_default DESC, pv.created_at LIMIT 300;`,
-    [input.branchId, input.branchId, input.tenantId, term, term, term, term, term],
+     ORDER BY (pv.sku=? OR EXISTS(SELECT 1 FROM product_barcodes bc WHERE bc.tenant_id=pv.tenant_id AND bc.variant_id=pv.id AND bc.barcode=?)) DESC,p.name COLLATE NOCASE, pv.is_default DESC, pv.created_at LIMIT 300;`,
+    [term,input.branchId, input.branchId, input.tenantId, term, term, term, term, term,term,term],
   );
   return rows.map(row => ({
     variantId: row.variant_id, productName: row.product_name, variantName: row.variant_name,
@@ -143,11 +146,11 @@ export async function checkoutLocalSale(
   // payment-method status, or cash-session status. A committed checkout must
   // remain safely replayable even after those values have changed.
   const priorSales = await database.query<{
-    id:string; invoice_number:string; branch_id:string; grand_total:number;
+    id:string; invoice_number:string; branch_id:string; grand_total:number;subtotal:number;cashier_id:string;
     paid_amount:number; change_amount:number; item_discount_total:number;
     transaction_discount:number; due_amount:number; points:number|null; value_amount:number|null;
   }>(
-    `SELECT s.id,s.invoice_number,s.branch_id,s.grand_total,s.paid_amount,s.change_amount,
+    `SELECT s.id,s.invoice_number,s.branch_id,s.subtotal,s.cashier_id,s.grand_total,s.paid_amount,s.change_amount,
        s.item_discount_total,s.transaction_discount,s.due_amount,r.points,r.value_amount
      FROM sales s
      LEFT JOIN loyalty_redemptions r ON r.tenant_id=s.tenant_id AND r.sale_id=s.id
@@ -162,11 +165,8 @@ export async function checkoutLocalSale(
     await assertLocalAuthorization(database, {
       userId: input.userId, tenantId: input.tenantId, permission: "sales.create", branchId: input.branchId,
     });
-    if (Number(prior.item_discount_total) > 0 || Number(prior.transaction_discount) > 0) {
-      await assertLocalAuthorization(database, {
-        userId: input.userId, tenantId: input.tenantId, permission: "sales.discount", branchId: input.branchId,
-      });
-    }
+    if(prior.cashier_id!==input.userId)throw Error("Transaksi milik kasir lain.");
+    await requireDiscountApproval(database,{tenantId:input.tenantId,userId:input.userId,branchId:input.branchId},prior.subtotal,prior.item_discount_total+prior.transaction_discount);
     if (Number(prior.due_amount) > 0) {
       await assertLocalAuthorization(database, {
         userId: input.userId, tenantId: input.tenantId, permission: "sales.credit", branchId: input.branchId,
@@ -246,11 +246,11 @@ export async function checkoutLocalSale(
     isMember = customer.is_member === 1;
   }
   const settings = await database.query<{ tax_enabled: number; tax_rate_bp: number; tax_inclusive: number }>(
-    "SELECT tax_enabled, tax_rate_bp, tax_inclusive FROM store_settings WHERE tenant_id = ?;",
+    "SELECT store_name,receipt_header,receipt_footer,tax_enabled, tax_rate_bp, tax_inclusive FROM store_settings WHERE tenant_id = ?;",
     [input.tenantId],
   );
   const setting = settings[0];
-  const cartInput = { lines: variantIds.map(variantId => ({ variantId, quantity: quantities.get(variantId)! / 1000 })) };
+  const cartInput = { shippingFee:input.shippingFee??0,transactionDiscount:parseDiscount(input.discount??""),lines: variantIds.map(variantId => ({ variantId, discount:parseDiscount(input.discounts?.[variantId]??""),quantity: quantities.get(variantId)! / 1000 })) };
   const taxConfig = {
     enabled: setting?.tax_enabled === 1, rateBp: Number(setting?.tax_rate_bp ?? 0),
     inclusive: setting?.tax_inclusive === 1,
@@ -284,8 +284,9 @@ export async function checkoutLocalSale(
       throw new Error("Saldo poin pelanggan tidak mencukupi.");
     }
   }
+  if(loyaltyDiscount>baseTotals.taxableAmount)throw Error("Diskon dan poin melebihi nilai barang.");
   const totals = requestedPoints > 0
-    ? computeCart({...cartInput, transactionDiscount:{kind:"amount",value:loyaltyDiscount}}, priced, {isMember,tax:taxConfig})
+    ? computeCart({...cartInput, transactionDiscount:{kind:"amount",value:baseTotals.transactionDiscount+loyaltyDiscount}}, priced, {isMember,tax:taxConfig})
     : baseTotals;
   if (totals.grandTotal <= 0) throw new Error("Total transaksi harus lebih dari Rp0.");
   if (typeof input.cashSessionId !== "string" || input.cashSessionId.length < 1 || input.cashSessionId.length > 64) {
@@ -394,12 +395,12 @@ export async function checkoutLocalSale(
 export async function getLocalPosTaxConfig(
   database: SqliteMigrationAdapter,
   input: { userId: string; tenantId: string; branchId: string },
-): Promise<{ enabled: boolean; rateBp: number; inclusive: boolean; loyalty: { isActive:boolean; pointValue:number; minRedeemPoints:number; maxRedeemBp:number } }> {
+): Promise<{ storeName?:string;receiptHeader?:string;receiptFooter?:string;enabled: boolean; rateBp: number; inclusive: boolean; loyalty: { isActive:boolean; pointValue:number; minRedeemPoints:number; maxRedeemBp:number } }> {
   await assertLocalAuthorization(database, {
     userId: input.userId, tenantId: input.tenantId, permission: "pos.access", branchId: input.branchId,
   });
-  const rows = await database.query<{ tax_enabled: number; tax_rate_bp: number; tax_inclusive: number }>(
-    "SELECT tax_enabled, tax_rate_bp, tax_inclusive FROM store_settings WHERE tenant_id = ?;",
+  const rows = await database.query<{ store_name:string;receipt_header:string;receipt_footer:string;tax_enabled: number; tax_rate_bp: number; tax_inclusive: number }>(
+    "SELECT store_name,receipt_header,receipt_footer,tax_enabled, tax_rate_bp, tax_inclusive FROM store_settings WHERE tenant_id = ?;",
     [input.tenantId],
   );
   const loyaltyRows = await database.query<{is_active:number;point_value:number;min_redeem_points:number;max_redeem_bp:number}>(
@@ -407,6 +408,7 @@ export async function getLocalPosTaxConfig(
     [input.tenantId],
   );
   return {
+    storeName:rows[0]?.store_name,receiptHeader:rows[0]?.receipt_header,receiptFooter:rows[0]?.receipt_footer,
     enabled: rows[0]?.tax_enabled === 1,
     rateBp: Number(rows[0]?.tax_rate_bp ?? 0),
     inclusive: rows[0]?.tax_inclusive === 1,

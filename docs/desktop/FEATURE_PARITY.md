@@ -1,4 +1,5 @@
 # Bizni Desktop — Feature Parity Register
+Lihat [perubahan operasional 0.1.2](OFFLINE_012.md) untuk pembaruan setelah audit di bawah.
 
 Updated: 19 December 2026  
 Target branch: `desktop-migration`  

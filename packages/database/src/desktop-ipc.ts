@@ -33,6 +33,7 @@ export interface DesktopCommandMap {
   "dashboard:get-summary": {
     input: undefined;
     output: {
+      week:Awaited<ReturnType<typeof import("./store-tools").dashboardWeek>>;
       todaySales: number; todayTransactions: number; activeProducts: number;
       lowStockVariants: number;
       recentSales: Array<{ invoiceNumber: string; grandTotal: number; createdAt: string; status: string }>;
@@ -47,17 +48,17 @@ export interface DesktopCommandMap {
   "cash:record-movement": { input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }; output: CashSessionResult };
   "pos:get-catalog": { input: { search?: string }; output: LocalPosCatalogRow[] };
   "pos:suspended-list": { input: undefined; output: LocalSuspendedCart[] };
-  "pos:suspended-save": { input: { label: string; lines: LocalSuspendedCartLine[]; customerId?: string | null; note?: string | null }; output: LocalSuspendedCart };
+  "pos:suspended-save": { input: import("./suspended-carts").CartCharges & { label: string; lines: LocalSuspendedCartLine[]; customerId?: string | null; note?: string | null }; output: LocalSuspendedCart };
   "pos:suspended-delete": { input: { cartId: string }; output: { deleted: true } };
   "pos:get-payment-methods": { input: undefined; output: LocalPosPaymentMethod[] };
-  "pos:get-tax-config": { input: undefined; output: { enabled: boolean; rateBp: number; inclusive: boolean; loyalty: { isActive:boolean; pointValue:number; minRedeemPoints:number; maxRedeemBp:number } } };
+  "pos:get-tax-config": { input: undefined; output: { storeName?:string;receiptHeader?:string;receiptFooter?:string;enabled: boolean; rateBp: number; inclusive: boolean; loyalty: { isActive:boolean; pointValue:number; minRedeemPoints:number; maxRedeemBp:number } } };
   "pos:list-printers": { input: undefined; output: Array<{ name: string; displayName: string; isDefault: boolean }> };
   "pos:print-receipt": { input: { paperWidth: 58 | 80; printerName?: string | null }; output: { success: true } };
   "pos:checkout-intent-save": { input: { clientTxId: string; payload: Omit<LocalPosCheckoutInput, "userId" | "tenantId" | "branchId"> }; output: { saved: true } };
   "pos:checkout-intent-get": { input: undefined; output: { clientTxId: string; payload: Omit<LocalPosCheckoutInput, "userId" | "tenantId" | "branchId"> } | null };
   "pos:checkout-intent-clear": { input: { clientTxId: string }; output: { cleared: true } };
   "pos:checkout-intent-cancel": { input: { clientTxId: string }; output: { cancelled: true } };
-  "pos:checkout": { input: { dueAmount?:number; dueDate?:string|null; lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; payments?: Array<{ paymentMethodId: string; amount: number; tendered: number; reference?: string | null }>; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null; redeemPoints?: number; clientTxId?: string }; output: LocalPosCheckoutResult };
+  "pos:checkout": { input: { discounts?:Record<string,string>;discount?:string;shippingFee?:number;dueAmount?:number; dueDate?:string|null; lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; payments?: Array<{ paymentMethodId: string; amount: number; tendered: number; reference?: string | null }>; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null; redeemPoints?: number; clientTxId?: string }; output: LocalPosCheckoutResult };
   "pos:list-customers": { input: { search?: string }; output: LocalPosCustomer[] };
   "sales:list": { input: { search?: string }; output: LocalSaleHistoryRow[] };
   "sales:get": { input: { saleId:string }; output: LocalSaleDetail | null };
@@ -76,6 +77,9 @@ export interface DesktopCommandMap {
   "products:list": { input: { search?: string; status?: "active" | "inactive" | "all" }; output: LocalProductListRow[] };
   "products:get": { input: { productId: string }; output: LocalProductListRow | null };
   "products:get-options": { input: undefined; output: LocalProductOptions };
+  "products:master": {input:import("./store-tools").MasterInput;output:{id:string}};
+  "profile:get": {input:undefined;output:{fullName:string;phone:string|null}};
+  "profile:save": {input:import("./store-tools").ProfileInput;output:{fullName:string}};
   "products:save": { input: { product: LocalProductInput }; output: { id: string; created: boolean; variantsSaved: number } };
   "products:archive": { input: { productId: string }; output: { success: true } };
   "products:import-preview": { input: undefined; output: ProductImportPreview | null };
@@ -111,6 +115,8 @@ export interface DesktopCommandMap {
 
   "team:roles-list": { input: undefined; output: LocalTeamRole[] };
   "team:staff-list": { input: undefined; output: LocalTeamStaff[] };
+  "branches:details":{input:undefined;output:import("./store-tools").BranchDetails};
+  "branches:update":{input:import("./store-tools").BranchDetails;output:{name:string}};
   "branches:list": { input:undefined;output:Array<{id:string;code:string;name:string}> };
   "branches:create": { input:{name:string;code:string};output:{id:string} };
   "branches:switch": { input:{id:string};output:DesktopCommandMap["auth:get-session"]["output"] };
@@ -165,10 +171,10 @@ export function registerDesktopIpc(
   for (const channel of channels) {
     ipc.handle(channel, async (event, input) => {
       if (!isTrustedSender(event.sender)) throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
-      if ((channel === "app:get-version" || channel === "database:get-status" || channel === "database:backup" || channel === "database:restore" ||
+      if ((channel === "profile:get" || channel === "app:get-version" || channel === "database:get-status" || channel === "database:backup" || channel === "database:restore" ||
            channel === "setup:get-status" || channel === "dashboard:get-summary" || channel === "settings:business-get" || channel === "settings:payments-list" ||
            channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" ||
-           channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "team:roles-list" || channel === "team:staff-list" || channel === "branches:list" || channel === "team:branches-list" || channel === "suppliers:list" ||
+           channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "team:roles-list" || channel === "team:staff-list" || channel === "branches:details" || channel === "branches:list" || channel === "team:branches-list" || channel === "suppliers:list" ||
            channel === "purchases:list" || channel === "loyalty:memberships-list" || channel === "loyalty:rules-get" || channel === "pos:get-payment-methods" || channel === "pos:suspended-list" ||
            channel === "pos:get-tax-config" || channel === "pos:list-printers" || channel === "receivables:payment-methods" || channel === "auth:logout" ||
            channel === "auth:get-session") && input !== undefined) {

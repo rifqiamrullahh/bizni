@@ -33,6 +33,7 @@ import { listLocalSales, getLocalSaleDetail, processLocalSaleReturn } from "../.
 import { listLocalTeamRoles, listLocalTeamStaff, listLocalTeamBranches, saveLocalTeamRole, saveLocalTeamStaff } from "../../../../packages/database/src/team";
 import { getLocalReportData } from "../../../../packages/database/src/reports";
 import { listLocalReceivables, getLocalReceivableDetail, listLocalReceivablePaymentMethods } from "../../../../packages/database/src/receivables";
+import {saveMaster,saveProfile,dashboardWeek,updateBranch} from "../../../../packages/database/src/store-tools";
 import { accessibleBranches,createLocalBranch } from "../../../../packages/database/src/team";
 import { collectLocalReceivable, voidLocalSale } from "../../../../packages/database/src/settlements";
 import { listLocalMemberships, saveLocalMembership, getLocalLoyaltyRules, saveLocalLoyaltyRules, listLocalCustomerLoyaltyHistory, redeemLocalCustomerPoints, expireLocalLoyaltyPoints } from "../../../../packages/database/src/loyalty";
@@ -355,6 +356,11 @@ function registerApplicationIpc(): void {
           address: settings.address == null ? null : requiredText(settings.address, "Alamat", 0, 500),
           whatsapp: settings.whatsapp == null ? null : requiredText(settings.whatsapp, "WhatsApp", 0, 20),
           email: settings.email == null ? null : requiredText(settings.email, "Email", 0, 254),
+          allowNegativeStock:settings.allowNegativeStock===undefined?undefined:settings.allowNegativeStock===true,
+          receiptHeader:settings.receiptHeader==null?undefined:requiredText(settings.receiptHeader,"Header",0,300),
+          receiptFooter:settings.receiptFooter==null?undefined:requiredText(settings.receiptFooter,"Footer",0,300),
+          barcodePrefix:settings.barcodePrefix==null?undefined:requiredText(settings.barcodePrefix,"Prefix",0,6),
+          barcodeFormat:settings.barcodeFormat==null?undefined:requiredText(settings.barcodeFormat,"Format",1,10),
           taxEnabled: settings.taxEnabled === true, taxRateBp: Number(settings.taxRateBp),
           taxInclusive: settings.taxInclusive === true, taxLabel: requiredText(settings.taxLabel, "Label pajak", 1, 24),
           invoicePrefix: requiredText(settings.invoicePrefix, "Awalan nota", 1, 10),
@@ -373,9 +379,9 @@ function registerApplicationIpc(): void {
         userId: session.user.id, tenantId: session.tenantId,
         permission: "dashboard.view", branchId: session.branchId,
       });
-      const now = new Date();
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
-      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
+      const today = new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+      const start = new Date(today+"T00:00:00+07:00").toISOString();
+      const end = new Date(Date.parse(start)+86400000).toISOString();
       const [sales, products, stock, recentSales] = await Promise.all([
         db.query<{ total: number; count: number }>(
           `SELECT COALESCE(SUM(grand_total), 0) AS total, COUNT(*) AS count
@@ -413,6 +419,7 @@ function registerApplicationIpc(): void {
         ),
       ]);
       return {
+        week:await dashboardWeek(db,session.tenantId,session.branchId,start,end),
         todaySales: Number(sales[0]?.total ?? 0),
         todayTransactions: Number(sales[0]?.count ?? 0),
         activeProducts: Number(products[0]?.count ?? 0),
@@ -529,6 +536,7 @@ function registerApplicationIpc(): void {
       });
       return saveLocalSuspendedCart(requireDatabase(), {
         userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,
+        discount:raw.discount,discounts:raw.discounts,shippingFee:raw.shippingFee,
         label:requiredText(value.label,"Nama keranjang",1,100),lines,
         customerId:value.customerId==null||value.customerId===""?null:requiredText(value.customerId,"ID pelanggan",1,64),
         note:value.note==null?null:requiredText(value.note,"Catatan",0,500),
@@ -708,6 +716,9 @@ function registerApplicationIpc(): void {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
         lines, paymentMethodId, payments, cashSessionId: requiredText(value.cashSessionId, "ID sesi kas", 1, 64),
         tendered: Number(value.tendered ?? 0), note,
+        discount:value.discount==null?"":requiredText(value.discount,"Diskon",0,20),
+        discounts:value.discounts==null?{}:Object.fromEntries(Object.entries(inputObject(value.discounts)).map(([key,v])=>[key,requiredText(v,"Diskon barang",0,20)])),
+        shippingFee:value.shippingFee==null?0:value.shippingFee as number,
         dueAmount: value.dueAmount === undefined ? 0 : value.dueAmount as number,
         dueDate: value.dueDate == null ? null : requiredText(value.dueDate,"Jatuh tempo",10,10),
         customerId: value.customerId == null || value.customerId === "" ? null : requiredText(value.customerId, "ID pelanggan", 1, 64),
@@ -744,7 +755,7 @@ function registerApplicationIpc(): void {
       const value=inputObject(raw);
       if(!Array.isArray(value.items))throw new Error("Daftar barang retur tidak valid.");
       return processLocalSaleReturn(requireDatabase(),{
-        id:requiredText(value.id,"ID retur",1,64),tenantId:session.tenantId,userId:session.user.id,
+        id:requiredText(value.id,"ID retur",1,64),tenantId:session.tenantId,userId:session.user.id,branchId:session.branchId,
         saleId:requiredText(value.saleId,"ID penjualan",1,64),
         refundMethodId:typeof value.refundMethodId==="string"?value.refundMethodId:null,
         reason:requiredText(value.reason,"Alasan retur",1,500),restock:value.restock!==false,
@@ -774,7 +785,8 @@ function registerApplicationIpc(): void {
       const money=(v:number)=>new Intl.NumberFormat("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}).format(v);
       const items=sale.items.map(i=>"<p>"+esc(i.productName)+" "+esc(i.variantName)+"<br>"+(i.quantityMilli/1000)+" x "+money(i.unitPrice)+" <b>"+money(i.lineTotal)+"</b></p>").join("");
       const pays=sale.payments.map(p=>"<p>"+esc(p.methodName)+" <span style='float:right'>"+money(p.amount)+"</span></p>").join("");
-      const html="<!doctype html><meta charset='utf-8'><style>@page{size:"+paperWidth+"mm auto;margin:3mm}body{font:12px Arial;width:"+(paperWidth-6)+"mm;margin:0}.center{text-align:center}.line{border-top:1px dashed;margin:7px 0}.row{display:flex;justify-content:space-between}</style><h3 class='center'>NOTA PENJUALAN</h3><p class='center'>"+esc(sale.branchName)+"</p><div class='line'></div><p>"+esc(sale.invoiceNumber)+"<br>"+esc(new Date(sale.createdAt).toLocaleString("id-ID"))+"<br>Kasir: "+esc(sale.cashierName)+"<br>Pelanggan: "+esc(sale.customerName||"Umum")+"</p><div class='line'></div>"+items+"<div class='line'></div><p>Subtotal: "+money(sale.subtotal)+"<br>Diskon: "+money(sale.itemDiscountTotal+sale.transactionDiscount)+"<br>Pajak: "+money(sale.taxAmount)+"<br>Biaya tambahan: "+money(sale.shippingFee)+"</p><h3>Total: "+money(sale.grandTotal)+"</h3><p>Dibayar: "+money(sale.paidAmount)+(sale.dueAmount>0?"<br>Sisa tagihan: "+money(sale.dueAmount):"")+"</p><div class='line'></div>"+pays+"<div class='line'></div><p class='center'>Terima kasih telah berbelanja</p>";
+      const [receipt]=await requireDatabase().query<{store_name:string;receipt_header:string;receipt_footer:string}>("SELECT store_name,receipt_header,receipt_footer FROM store_settings WHERE tenant_id=?",[session.tenantId]);
+      const html="<!doctype html><meta charset='utf-8'><style>@page{size:"+paperWidth+"mm auto;margin:3mm}body{font:12px Arial;width:"+(paperWidth-6)+"mm;margin:0}.center{text-align:center}.line{border-top:1px dashed;margin:7px 0}.row{display:flex;justify-content:space-between}</style><h3 class='center'>"+esc(receipt?.store_name)+"</h3><div class='center' style='white-space:pre-line'>"+esc(receipt?.receipt_header)+"</div><b>"+(sale.status==="voided"?"DIBATALKAN":"SALINAN NOTA")+"</b><p class='center'>"+esc(sale.branchName)+"</p><div class='line'></div><p>"+esc(sale.invoiceNumber)+"<br>"+esc(new Date(sale.createdAt).toLocaleString("id-ID"))+"<br>Kasir: "+esc(sale.cashierName)+"<br>Pelanggan: "+esc(sale.customerName||"Umum")+"</p><div class='line'></div>"+items+"<div class='line'></div><p>Subtotal: "+money(sale.subtotal)+"<br>Diskon: "+money(sale.itemDiscountTotal+sale.transactionDiscount)+"<br>Pajak: "+money(sale.taxAmount)+"<br>Biaya tambahan: "+money(sale.shippingFee)+"</p><h3>Total: "+money(sale.grandTotal)+"</h3><p>Dibayar: "+money(sale.paidAmount)+(sale.dueAmount>0?"<br>Sisa tagihan: "+money(sale.dueAmount):"")+"</p><div class='line'></div>"+pays+"<div class='line'></div><p class='center' style='white-space:pre-line'>"+esc(receipt?.receipt_footer)+"</p>";
       const printWindow=new BrowserWindow({show:false,width:480,height:800,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
       try {
         await printWindow.loadURL("data:text/html;charset=utf-8,"+encodeURIComponent(html));
@@ -876,6 +888,25 @@ function registerApplicationIpc(): void {
       return getLocalProductOptions(requireDatabase(), {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
       });
+    },
+    "products:master": async raw=>{
+      const s=localSession;
+      if(!s)throw Error("Silakan login.");
+      return saveMaster(requireDatabase(),{tenantId:s.tenantId,userId:s.user.id,branchId:s.branchId},raw);
+    },
+    "profile:get": async ()=>{
+      const s=localSession;
+      if(!s)throw Error("Silakan login.");
+      const [profile]=await requireDatabase().query<{fullName:string;phone:string|null}>("SELECT full_name AS fullName,phone FROM profiles WHERE id=? AND status='active'",[s.user.id]);
+      if(!profile)throw Error("Profil tidak ditemukan.");
+      return profile;
+    },
+    "profile:save": async raw=>{
+      const s=localSession;
+      if(!s)throw Error("Silakan login.");
+      const result=await saveProfile(requireDatabase(),s.user.id,raw);
+      if(s===localSession)s.user.fullName=result.fullName;
+      return result;
     },
     "products:save": async (raw) => {
       const session = localSession;
@@ -1467,6 +1498,20 @@ function registerApplicationIpc(): void {
       const session=localSession;
       if(!session)throw new Error("Silakan login untuk mengelola staf.");
       return listLocalTeamStaff(requireDatabase(),{userId:session.user.id,tenantId:session.tenantId});
+    },
+    "branches:details":async()=>{
+      const s=localSession;if(!s)throw Error("Silakan login.");
+      const db=requireDatabase();
+      await assertLocalAuthorization(db,{userId:s.user.id,tenantId:s.tenantId,branchId:s.branchId,permission:"branches.manage"});
+      const [row]=await db.query<{code:string;name:string;phone:string;address:string}>("SELECT code,name,COALESCE(phone,'') AS phone,COALESCE(address,'') AS address FROM branches WHERE tenant_id=? AND id=?",[s.tenantId,s.branchId]);
+      if(!row)throw Error("Cabang tidak ditemukan.");
+      return row;
+    },
+    "branches:update":async raw=>{
+      const s=localSession;if(!s)throw Error("Silakan login.");
+      const saved=await updateBranch(requireDatabase(),{userId:s.user.id,tenantId:s.tenantId,branchId:s.branchId},raw);
+      if(s===localSession)s.branchName=saved.name;
+      return saved;
     },
     "branches:list": async () => {
       const session=localSession;

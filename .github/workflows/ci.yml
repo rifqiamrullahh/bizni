@@ -103,7 +103,7 @@ jobs:
           $migrationDirectory = "apps/desktop/release/win-unpacked/resources/sqlite/migrations"
           if (-not (Test-Path $migrationDirectory -PathType Container)) { throw "Packaged offline SQLite migration directory is missing." }
           $migrations = @(Get-ChildItem $migrationDirectory -Filter "*.sql" -File | Sort-Object Name)
-          if ($migrations.Count -ne 21) { throw "Expected 21 packaged SQLite migrations, found $($migrations.Count)." }
+          if ($migrations.Count -ne 22) { throw "Expected 22 packaged SQLite migrations, found $($migrations.Count)." }
           foreach ($migration in $migrations) {
             if ($migration.Length -eq 0) { throw "Empty packaged migration: $($migration.Name)" }
           }

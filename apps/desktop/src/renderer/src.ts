@@ -1,12 +1,17 @@
-import { computeCart, resolveUnitPrice, type PricedVariant } from "../../../../packages/domain/src/pricing";
+import {parseDiscount,refundShare} from "../../../../packages/domain/src/offline-pricing";
+import JsBarcode from "jsbarcode";
+import { generateInternalEan13 } from "../../../../src/features/barcode/barcode";
+import type {MasterInput,ProfileInput} from "../../../../packages/database/src/store-tools";
+import { computeDiscount, computeCart, resolveUnitPrice, type PricedVariant } from "../../../../packages/domain/src/pricing";
 import type { Permission } from "../../../../packages/domain/src/permissions";
 export {};
 
 interface BizniAppVersion { version: string; platform: string }
 interface BizniDatabaseStatus { ready: boolean; schemaVersion: number }
-interface BusinessSettings { businessName:string; storeName:string; address:string|null; whatsapp:string|null; email:string|null; taxEnabled:boolean; taxRateBp:number; taxInclusive:boolean; taxLabel:string; invoicePrefix:string; invoiceReset:"daily"|"monthly"|"yearly"|"never"; allowCreditSales:boolean; maxCashierDiscountBp:number }
+interface BusinessSettings { allowNegativeStock?:boolean;receiptHeader?:string;receiptFooter?:string;barcodePrefix?:string;barcodeFormat?:string; businessName:string; storeName:string; address:string|null; whatsapp:string|null; email:string|null; taxEnabled:boolean; taxRateBp:number; taxInclusive:boolean; taxLabel:string; invoicePrefix:string; invoiceReset:"daily"|"monthly"|"yearly"|"never"; allowCreditSales:boolean; maxCashierDiscountBp:number }
 interface ManagedPaymentMethod {id:string;name:string;type:"cash"|"transfer"|"qris"|"ewallet"|"card";accountInfo:string|null;isActive:boolean;sortOrder:number}
 interface BizniDashboardSummary {
+  week:Awaited<ReturnType<typeof import("../../../../packages/database/src/store-tools").dashboardWeek>>;
   todaySales: number; todayTransactions: number; activeProducts: number; lowStockVariants: number;
   recentSales: Array<{ invoiceNumber: string; grandTotal: number; createdAt: string; status: string }>;
 }
@@ -14,14 +19,14 @@ interface BizniUser { id: string; username: string; fullName: string }
 type BizniSession =
   | { authenticated: false }
   | { authenticated: true; user: BizniUser; businessName: string; branchName: string };
-interface PosSuspendedCart { id:string; label:string; lines:Array<{variantId:string;quantityMilli:number}>; customerId:string|null; note:string|null; createdAt:string; updatedAt:string }
+interface PosSuspendedCart {discount?:string;shippingFee?:number;discounts?:Record<string,string>; id:string; label:string; lines:Array<{variantId:string;quantityMilli:number}>; customerId:string|null; note:string|null; createdAt:string; updatedAt:string }
 interface PosCatalogRow {
   variantId: string; productName: string; variantName: string; sku: string; barcode: string | null;
   sellPrice: number; branchPrice: number | null; costPrice: number; wholesalePrice: number | null;
   wholesaleMinQtyMilli: number | null; memberPrice: number | null; quantityMilli: number;
   minStockMilli: number; trackStock: boolean; allowDecimal: boolean; available: boolean;
 }
-interface PosTaxConfig { enabled: boolean; rateBp: number; inclusive: boolean; loyalty: {isActive:boolean;pointValue:number;minRedeemPoints:number;maxRedeemBp:number} }
+interface PosTaxConfig { storeName?:string;receiptHeader?:string;receiptFooter?:string; enabled: boolean; rateBp: number; inclusive: boolean; loyalty: {isActive:boolean;pointValue:number;minRedeemPoints:number;maxRedeemBp:number} }
 interface PosCashSession { id: string; openingCash: number; openedAt: string }
 interface CashMovementHistoryRow { id:string; type:"cash_in"|"cash_out"|"expense"; amount:number; reason:string; createdBy:string; createdByName:string; createdAt:string }
 interface CashSessionHistoryRow { id:string; branchId:string; branchName:string; cashierId:string; cashierName:string; openedAt:string; closedAt:string|null; openingCash:number; cashSales:number; cashIn:number; cashOut:number; expenses:number; expectedCash:number|null; countedCash:number|null; difference:number|null; note:string|null; reviewId:string|null; reviewedAt:string|null; reviewedBy:string|null; reviewerName:string|null; reviewNote:string|null }
@@ -86,7 +91,7 @@ interface CustomerSaleHistoryRow { id:string; invoiceNumber:string; branchName:s
 interface ProductVariant {
   id?: string | null; sku: string; name: string; costPrice: number; sellPrice: number;
   wholesalePrice: number | null; wholesaleMinQtyMilli: number | null; memberPrice: number | null;
-  minStockMilli: number; barcode: string | null; barcodeFormat: string | null;
+  minStockMilli: number; barcode: string | null; alternateBarcodes?:string[]; barcodeFormat: string | null;
   stockMilli: number; status: "active" | "inactive";
 }
 interface ProductRow {
@@ -94,7 +99,7 @@ interface ProductRow {
   brandId: string | null; unitId: string | null; trackStock: boolean; status: "active" | "inactive";
   variants: ProductVariant[];
 }
-interface ProductOptions {
+interface ProductOptions {barcodePrefix?:string;barcodeFormat?:string;
   categories: Array<{ id: string; name: string }>;
   brands: Array<{ id: string; name: string }>;
   units: Array<{ id: string; name: string; allowDecimal: boolean }>;
@@ -105,7 +110,7 @@ interface ProductSaveInput {
   variants: Array<{
     id?: string | null; sku: string; name: string; costPrice: number; sellPrice: number;
     wholesalePrice: number | null; wholesaleMinQtyMilli: number | null; memberPrice: number | null;
-    minStockMilli: number; barcode: string | null; barcodeFormat: string;
+    minStockMilli: number; barcode: string | null; alternateBarcodes?:string[]; barcodeFormat: string;
     initialStockMilli: number | null; status: "active" | "inactive";
   }>;
 }
@@ -140,7 +145,7 @@ declare global {
       recordCashMovement(input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }): Promise<{ id: string; duplicate: boolean }>;
       getPosCatalog(input: { search?: string }): Promise<PosCatalogRow[]>;
       listSuspendedCarts(): Promise<PosSuspendedCart[]>;
-      saveSuspendedCart(input:{label:string;lines:Array<{variantId:string;quantityMilli:number}>;customerId?:string|null;note?:string|null}):Promise<PosSuspendedCart>;
+      saveSuspendedCart(input:{discount?:string;shippingFee?:number;discounts?:Record<string,string>;label:string;lines:Array<{variantId:string;quantityMilli:number}>;customerId?:string|null;note?:string|null}):Promise<PosSuspendedCart>;
       deleteSuspendedCart(input:{cartId:string}):Promise<{deleted:true}>;
       getPosPaymentMethods(): Promise<PosPaymentMethod[]>;
       listPosCustomers(input: { search?: string }): Promise<PosCustomer[]>;
@@ -156,7 +161,7 @@ declare global {
       getPendingCheckout():Promise<{clientTxId:string;payload:Parameters<typeof window.bizni.checkoutPos>[0]}|null>;
       clearPendingCheckout(input:{clientTxId:string}):Promise<{cleared:true}>;
       cancelPendingCheckout(input:{clientTxId:string}):Promise<{cancelled:true}>;
-      checkoutPos(input: { dueAmount?:number; dueDate?:string|null; lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; cashSessionId: string; tendered?: number; payments?: Array<{paymentMethodId:string;amount:number;tendered:number}>; note?: string | null; customerId?: string | null; redeemPoints?:number; clientTxId?:string }): Promise<PosCheckoutResult>;
+      checkoutPos(input: { discounts?:Record<string,string>;discount?:string;shippingFee?:number;dueAmount?:number; dueDate?:string|null; lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; cashSessionId: string; tendered?: number; payments?: Array<{paymentMethodId:string;amount:number;tendered:number}>; note?: string | null; customerId?: string | null; redeemPoints?:number; clientTxId?:string }): Promise<PosCheckoutResult>;
       listCustomers(input: { search?: string }): Promise<CustomerRow[]>;
       saveCustomer(input: { customer: { id?: string|null; name:string; whatsapp?:string|null; email?:string|null; address?:string|null; memberNumber?:string|null; membershipId?:string|null; isMember?:boolean; creditLimit?:number|null; note?:string|null } }): Promise<{id:string;created:boolean}>;
       getCustomerSalesHistory(input:{customerId:string}):Promise<CustomerSaleHistoryRow[]>;
@@ -169,6 +174,9 @@ declare global {
       listProducts(input: { search?: string; status?: "active" | "inactive" | "all" }): Promise<ProductRow[]>;
       getProduct(input: { productId: string }): Promise<ProductRow | null>;
       getProductOptions(): Promise<ProductOptions>;
+      saveMaster(input:MasterInput):Promise<{id:string}>;
+      getProfile():Promise<{fullName:string;phone:string|null}>;
+      saveProfile(input:ProfileInput):Promise<{fullName:string}>;
       saveProduct(input: { product: ProductSaveInput }): Promise<{ id: string; created: boolean; variantsSaved: number }>;
       archiveProduct(input: { productId: string }): Promise<{ success: true }>;
       previewProductImport(): Promise<ProductImportPreview | null>;
@@ -201,6 +209,8 @@ declare global {
 
       listTeamRoles():Promise<TeamRole[]>;
       listTeamStaff():Promise<TeamStaff[]>;
+      branchDetails():Promise<import("../../../../packages/database/src/store-tools").BranchDetails>;
+      updateBranch(input:import("../../../../packages/database/src/store-tools").BranchDetails):Promise<{name:string}>;
       listBranches():Promise<Array<{id:string;code:string;name:string}>>;
       createBranch(input:{code:string;name:string}):Promise<{id:string}>;
       switchBranch(input:{id:string}):Promise<BizniSession>;
@@ -376,27 +386,136 @@ function renderRecovery(): void {
     }
   });
 }
+function toolDialog(title:string, html:string){
+ const d=document.createElement("dialog");
+ d.className="store-dialog";
+ d.innerHTML=`<div class="section-heading"><h2>${escapeHtml(title)}</h2><button class="secondary" data-close>Tutup</button></div>${html}<p role="alert" class="message error"></p>`;
+ document.body.append(d);
+ d.querySelector<HTMLButtonElement>("[data-close]")!.onclick=()=>d.close();
+ d.onclose=()=>d.remove();
+ d.addEventListener("keydown",e=>e.stopPropagation());
+ d.showModal();
+ return d;
+}
+const toolError=(d:HTMLDialogElement,e:unknown)=>{d.querySelector('[role=alert]')!.textContent=e instanceof Error?e.message:String(e)};
+async function openProfile(){
+ const profile=await window.bizni.getProfile();
+ const d=toolDialog("Profil saya",`<form><label>Nama lengkap<input name="fullName" required minlength="2" maxlength="120" value="${escapeHtml(profile.fullName)}"></label>
+ <label>Telepon<input name="phone" value="${escapeHtml(profile.phone??"")}" maxlength="20"></label>
+ <label>Kata sandi saat ini<input type="password" name="password" required autocomplete="current-password"></label>
+ <label>Kata sandi baru (opsional)<input type="password" name="newPassword" minlength="8" autocomplete="new-password"></label>
+ <label>PIN pemulihan baru (opsional)<input type="password" name="newPin" pattern="[0-9]{6}" placeholder="6 angka"></label>
+ <button>Simpan profil</button></form>`);
+ const form=d.querySelector("form")!;
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const data=new FormData(form);
+  const read=(k:string)=>String(data.get(k)||"");
+  try{
+   await window.bizni.saveProfile({fullName:read("fullName"),phone:read("phone"),password:read("password"),newPassword:read("newPassword"),newPin:read("newPin")});
+   d.close();const s=await window.bizni.getSession();if(s.authenticated)await renderHome(s);
+  }catch(err){toolError(d,err)}
+ };
+}
+async function openMaster(kind:MasterInput["kind"]="categories"){
+ const options=await window.bizni.getProductOptions();
+ const d=toolDialog("Data produk",`<form><select name="kind"><option value="categories">Kategori</option><option value="brands">Merek</option><option value="units">Satuan</option></select>
+ <select name="id"><option value="">Tambah baru</option>${options[kind].map(v=>`<option value="${escapeHtml(v.id)}">${escapeHtml(v.name)}</option>`).join("")}</select>
+ <label>Nama<input required name="name" maxlength="${kind==="units"?30:80}"></label>
+ ${kind==="units"?'<label><input type="checkbox" name="decimal"> Izinkan kuantitas desimal</label>':""}
+ <div class="row"><button>Simpan</button><button class="danger" value="remove" hidden>Hapus</button></div></form>`);
+ const form=d.querySelector("form")!;
+ const select=form.querySelector("select")!;
+ select.value=kind;
+ select.onchange=()=>{d.close();void openMaster(select.value as MasterInput["kind"]).catch(e=>alert(e.message))};
+ const id=form.querySelector<HTMLSelectElement>("[name=id]")!;
+ const name=form.querySelector<HTMLInputElement>("[name=name]")!;
+ const decimal=form.querySelector<HTMLInputElement>("[name=decimal]");
+ id.onchange=()=>{
+  name.value=options[kind].find(v=>v.id===id.value)?.name??"";
+  form.querySelector<HTMLButtonElement>("[value=remove]")!.hidden=!id.value;
+  if(decimal){decimal.disabled=!!id.value;decimal.checked=!!options.units.find(u=>u.id===id.value)?.allowDecimal}
+ };
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const remove=(e as SubmitEvent).submitter?.getAttribute("value")==="remove";
+  if(remove&&!confirm("Hapus data terpilih?"))return;
+  try{await window.bizni.saveMaster({kind,name:name.value,id:id.value||undefined,allowDecimal:decimal?.checked,remove});
+   d.close();await openMaster(kind);
+  }catch(err){toolError(d,err)}
+ };
+}
+function labelDialog(product:ProductRow){
+ const d=toolDialog("Cetak label",`<form><select>${product.variants.map((v,i)=>`<option value="${i}">${escapeHtml(v.sku+" · "+v.name)}</option>`).join("")}</select>
+ <label>Ukuran label<select name="size"><option>50 × 30 mm</option><option>40 × 25 mm</option><option>60 × 40 mm</option></select></label>
+ <label>Jumlah label<input name="count" type="number" value="1" min="1" max="500" required></label>
+ <label><input name="price" type="checkbox" checked> Tampilkan harga jual dasar</label>
+ <section class="labels"></section><button>Cetak label</button></form>`);
+ const form=d.querySelector("form")!,host=form.querySelector("section")!;
+ const style=document.createElement("style");d.append(style);
+ function draw(){
+  host.replaceChildren();
+  const v=product.variants[form.querySelector("select")!.selectedIndex]!;
+  const [w,h]=[[50,30],[40,25],[60,40]][form.querySelector<HTMLSelectElement>("[name=size]")!.selectedIndex]!;
+  style.textContent=`@media print{@page{size:${w}mm ${h}mm;margin:0}}`;
+  const label=document.createElement("div");
+  label.style.cssText=`width:${w}mm;height:${h}mm;padding:2mm;box-sizing:border-box;text-align:center;overflow:hidden;break-after:page;font:9pt Arial;color:#000;background:white`;
+  label.innerHTML=`<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(product.name+" "+v.name)}</div><svg style="width:100%;height:${h!-13}mm;display:block"></svg>${form.querySelector<HTMLInputElement>("[name=price]")!.checked?escapeHtml(moneyFormat(v.sellPrice)):""}`;
+  try{
+   JsBarcode(label.querySelector("svg")!,v.barcode||v.sku,{format:v.barcode?v.barcodeFormat||"CODE128":"CODE128",margin:4,height:52,fontSize:17});
+   d.querySelector("[role=alert]")!.textContent="";
+   host.append(label);
+  }catch{toolError(d,"Barcode tidak valid untuk format ini. Edit produk terlebih dahulu.")}
+ }
+ form.onchange=draw;draw();
+ form.onsubmit=e=>{
+  e.preventDefault();draw();if(!host.firstChild)return;
+  const copies=Number(new FormData(form).get("count"));
+  const sheet=document.createElement("div");sheet.id="label-sheet";
+  for(let i=0;i<copies;i++)sheet.append(host.firstChild.cloneNode(true));
+  document.body.append(sheet);
+  window.addEventListener("afterprint",()=>sheet.remove(),{once:true});
+  window.print();
+ };
+}
+
 async function renderHome(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
   if (!appRoot) return;
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
     <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-    <div class="heading-actions"><button id="branch-button" class="secondary" type="button">Cabang</button><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="loyalty-button" class="secondary" type="button">Member & poin</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="receivables-button" class="secondary" type="button">Piutang</button><button id="reports-button" class="secondary" type="button">Laporan</button><button id="cash-history-button" class="secondary" type="button">Riwayat kas</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
+    <div class="heading-actions"><button id="profile-btn" class="secondary">Profil</button><button id="branch-button" class="secondary" type="button">Cabang</button><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="loyalty-button" class="secondary" type="button">Member & poin</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="receivables-button" class="secondary" type="button">Piutang</button><button id="reports-button" class="secondary" type="button">Laporan</button><button id="cash-history-button" class="secondary" type="button">Riwayat kas</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
       <article class="stat-card"><span>Produk aktif</span><strong id="active-products">—</strong></article>
       <article class="stat-card"><span>Varian stok menipis</span><strong id="low-stock">—</strong></article>
     </section>
+    <section id="week-panel" class="panel recent-panel" hidden></section>
     <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">AKTIVITAS</p><h2>Transaksi terbaru</h2></div></div><div id="recent-sales"><p class="muted">Memuat transaksi…</p></div></section>
     <div class="dashboard-footer"><span>Data tersimpan di perangkat ini.</span></div>`;
   document.onkeydown = null;
+  document.querySelector<HTMLButtonElement>("#profile-btn")!.onclick=()=>void openProfile().catch(e=>alert(e.message));
   document.querySelector<HTMLButtonElement>("#branch-button")!.onclick = async () => {
     try {
       const branches = await window.bizni.listBranches();
-      const answer = await askText("Pilih nomor cabang atau ketik + untuk menambah cabang.\n" +
+      const answer = await askText("Pilih nomor cabang, + untuk cabang baru, atau E untuk mengedit cabang aktif.\n" +
         branches.map((b,i)=> (i+1)+". "+b.code+" · "+b.name).join("\n"));
       if (answer === null) return;
+      if(answer.trim().toLowerCase()==="e"){
+        const current=await window.bizni.branchDetails();
+        const d=toolDialog("Edit cabang aktif",`<form>${(["code","name","address","phone"] as const).map((key,i)=>`<label>${["Kode","Nama","Alamat","Telepon"][i]}<input name="${key}" value="${escapeHtml(current[key])}"></label>`).join("")}<button>Simpan cabang</button></form>`);
+        const form=d.querySelector("form")!;
+        form.onsubmit=async ev=>{
+          ev.preventDefault();
+          const data=new FormData(form);
+          try{
+            const saved=await window.bizni.updateBranch({name:String(data.get("name")),code:String(data.get("code")),address:String(data.get("address")),phone:String(data.get("phone"))});
+            d.close();await renderHome({...session,branchName:saved.name});
+          }catch(error){toolError(d,error)}
+        };
+        return;
+      }
       let id = branches[Number(answer)-1]?.id;
       if (answer.trim()==="+") {
         const code = await askText("Kode cabang baru (maksimal 12 karakter)");
@@ -428,6 +547,20 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
     const setText = (id: string, value: string) => { const el = document.getElementById(id); if (el) el.textContent = value; };
     setText("today-sales", moneyFormat(summary.todaySales)); setText("today-transactions", number.format(summary.todayTransactions));
     setText("active-products", number.format(summary.activeProducts)); setText("low-stock", number.format(summary.lowStockVariants));
+    const panel=document.getElementById("week-panel");
+    if(panel&&summary.week){
+      const {days,best}=summary.week;
+      const max=Math.max(1,...days.map(d=>d.revenue));
+      const revenue=days.reduce((n,d)=>n+d.revenue,0);
+      const orders=days.reduce((n,d)=>n+d.orders,0);
+      const refunds=days.reduce((n,d)=>n+d.refunds,0);
+      const profit=days.every(d=>d.profit!==null)?moneyFormat(days.reduce((n,d)=>n+(d.profit??0),0)):"Lengkapi harga modal";
+      panel.hidden=false;
+      panel.innerHTML=`<p class="eyebrow">7 HARI TERAKHIR · WIB</p><h2>Penjualan bersih ${moneyFormat(revenue-refunds)}</h2>
+        <p>Rata-rata transaksi ${orders?moneyFormat(Math.round(revenue/orders)):"—"} · Retur ${moneyFormat(refunds)} · Estimasi laba kotor ${profit}</p>
+        <div class="form-grid"><div><h3>Penjualan sebelum retur</h3>${days.map(d=>`<div style="display:grid;grid-template-columns:50px 1fr auto;gap:12px;align-items:center;margin:9px 0"><span>${d.day.slice(5).split("-").reverse().join("/")}</span><div style="border-radius:5px;background:var(--primary,#845630);height:10px;width:${100*d.revenue/max}%"></div><span>${moneyFormat(d.revenue)}</span></div>`).join("")}</div>
+        <div><h3>Produk terlaris</h3>${best.map(b=>`<div class="row"><span>${escapeHtml(b.name)} · ${escapeHtml(b.sku)}</span><strong>${quantityFormat(b.quantity)}</strong></div>`).join("")||"Belum ada penjualan."}</div></div>`;
+    }
     const recent = document.getElementById("recent-sales");
     if (recent) recent.innerHTML = summary.recentSales.length
       ? `<div class="sales-list">${summary.recentSales.map(sale => `<div class="sale-row"><div><strong>${escapeHtml(sale.invoiceNumber)}</strong><span>${escapeHtml(new Date(sale.createdAt).toLocaleString("id-ID"))}</span></div><strong>${moneyFormat(sale.grandTotal)}</strong></div>`).join("")}</div>`
@@ -716,7 +849,7 @@ async function renderSaleDetail(session: Extract<BizniSession, { authenticated: 
           const quantity=Number(answer);
           if(!Number.isFinite(quantity)||quantity<0||Math.round(quantity*1000)!==quantity*1000||quantity*1000>remaining){window.alert("Jumlah retur tidak valid.");return;}
           const quantityMilli=Math.round(quantity*1000);
-          if(quantityMilli>0){selected.push({saleItemId:item.id,quantityMilli});estimatedRefund+=Math.floor(item.lineTotal*quantityMilli/item.quantityMilli);}
+          if(quantityMilli>0){selected.push({saleItemId:item.id,quantityMilli});estimatedRefund+=refundShare(sale.items,sale.grandTotal-sale.shippingFee,item.id,quantityMilli);}
         }
         if(!selected.length){window.alert("Belum ada barang yang dipilih.");return;}
         const reason=await askText("Alasan retur:");if(reason===null)return;
@@ -999,6 +1132,14 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
         <label>Email<input name="email" type="email" maxlength="254" value="${escapeHtml(business.email ?? "")}" /></label>
       </div>
       <label>Alamat usaha<textarea name="address" maxlength="500" rows="2">${escapeHtml(business.address ?? "")}</textarea></label>
+      <h2 class="settings-section-title">Nota & barcode</h2>
+      <div class="form-grid">
+        <label>Teks atas nota<textarea maxlength="300" name="receiptHeader">${escapeHtml(business.receiptHeader??"")}</textarea></label>
+        <label>Teks bawah nota<textarea maxlength="300" name="receiptFooter">${escapeHtml(business.receiptFooter??"")}</textarea></label>
+        <label>Prefix EAN-13<input name="barcodePrefix" maxlength="6" pattern="[0-9]{0,6}" value="${escapeHtml(business.barcodePrefix??"20")}"></label>
+        <label>Format barcode<select name="barcodeFormat">${["CODE128","CODE39","EAN13","EAN8","UPC"].map(f=>`<option ${business.barcodeFormat===f?"selected":""}>${f}</option>`).join("")}</select></label>
+      </div>
+      <label><input type="checkbox" name="allowNegativeStock" ${business.allowNegativeStock?"checked":""}> Izinkan penjualan melebihi stok (saldo bisa negatif)</label>
       <h2 class="settings-section-title">Pajak & transaksi</h2>
       <div class="form-grid">
         <label>Label pajak<input name="taxLabel" maxlength="24" required value="${escapeHtml(business.taxLabel)}" /></label>
@@ -1091,6 +1232,8 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
         address:String(data.get("address")??"")||null,whatsapp:String(data.get("whatsapp")??"")||null,email:String(data.get("email")??"")||null,
         taxEnabled:data.get("taxEnabled")==="on",taxRateBp:Math.round(Number(data.get("taxRate"))*100),taxInclusive:data.get("taxInclusive")==="on",
         taxLabel:String(data.get("taxLabel")),invoicePrefix:String(data.get("invoicePrefix")),invoiceReset:String(data.get("invoiceReset")) as BusinessSettings["invoiceReset"],
+        allowNegativeStock:data.get("allowNegativeStock")==="on",receiptHeader:String(data.get("receiptHeader")??""),receiptFooter:String(data.get("receiptFooter")??""),
+        barcodePrefix:String(data.get("barcodePrefix")??""),barcodeFormat:String(data.get("barcodeFormat")??"CODE128"),
         allowCreditSales:data.get("allowCreditSales")==="on",maxCashierDiscountBp:Math.round(Number(data.get("maxDiscount"))*100),
       }});
       if(message){message.className="message success";message.textContent="Profil dan pengaturan operasional berhasil disimpan ke database lokal."}
@@ -1922,10 +2065,11 @@ async function renderProducts(session: Extract<BizniSession, { authenticated: tr
   if (!appRoot) return;
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">KATALOG</p><h1>Produk</h1><p class="description">Kelola produk, varian, harga, barcode, dan stok awal.</p></div>
-    <div class="heading-actions"><button id="export-products" class="secondary" type="button">Export Excel</button><button id="import-products" class="secondary" type="button">Import Excel/CSV</button><button id="new-product" type="button">+ Tambah produk</button><button id="back-dashboard" class="secondary" type="button">Dashboard</button></div></div>
+    <div class="heading-actions"><button id="masters" class="secondary">Kategori, merek & satuan</button><button id="export-products" class="secondary" type="button">Export Excel</button><button id="import-products" class="secondary" type="button">Import Excel/CSV</button><button id="new-product" type="button">+ Tambah produk</button><button id="back-dashboard" class="secondary" type="button">Dashboard</button></div></div>
     <form id="product-search" class="search-bar"><input name="search" value="${escapeHtml(search)}" placeholder="Cari nama produk atau SKU…" /><button type="submit">Cari</button></form>
     <div id="product-list" class="product-list"><p class="muted">Memuat produk…</p></div>`;
   document.querySelector<HTMLButtonElement>("#back-dashboard")?.addEventListener("click", () => void renderHome(session));
+  document.querySelector<HTMLButtonElement>("#masters")!.onclick=()=>void openMaster().catch(e=>alert(e.message));
   document.querySelector<HTMLButtonElement>("#new-product")?.addEventListener("click", () => void renderProductForm(session));
   document.querySelector<HTMLButtonElement>("#import-products")?.addEventListener("click", () => void openProductImport(session, search));
   document.querySelector<HTMLButtonElement>("#export-products")?.addEventListener("click", async () => {
@@ -1954,8 +2098,9 @@ async function renderProducts(session: Extract<BizniSession, { authenticated: tr
       const stock = product.trackStock ? activeVariants.reduce((sum, v) => sum + v.stockMilli, 0) : null;
       return `<article class="product-row"><div class="product-info"><strong>${escapeHtml(product.name)}</strong><span>${escapeHtml(product.categoryName ?? "Tanpa kategori")} · ${activeVariants.length} varian · ${product.status === "active" ? "Aktif" : "Nonaktif"}</span><small>${activeVariants.map(v => escapeHtml(v.sku)).join(" · ")}</small></div>
         <div class="product-meta"><strong>${price}</strong><span>${stock === null ? "Stok tidak dilacak" : "Stok " + quantityFormat(stock)}</span></div>
-        <div class="row-actions"><button class="secondary small" data-edit="${product.id}" type="button">Edit</button><button class="danger small" data-archive="${product.id}" type="button">Arsipkan</button></div></article>`;
+        <div class="row-actions"><button class="secondary small" data-label="${product.id}">Label</button><button class="secondary small" data-edit="${product.id}" type="button">Edit</button><button class="danger small" data-archive="${product.id}" type="button">Arsipkan</button></div></article>`;
     }).join("");
+    list.querySelectorAll<HTMLButtonElement>("[data-label]").forEach(b=>b.onclick=()=>labelDialog(rows.find(r=>r.id===b.dataset.label)!));
     list.querySelectorAll<HTMLButtonElement>("[data-edit]").forEach(button => button.addEventListener("click", () => void renderProductForm(session, button.dataset.edit)));
     list.querySelectorAll<HTMLButtonElement>("[data-archive]").forEach(button => button.addEventListener("click", async () => {
       const id = button.dataset.archive; if (!id || !confirm("Arsipkan produk ini? Produk tidak akan muncul di katalog aktif.")) return;
@@ -2059,6 +2204,8 @@ function variantCard(variant: Partial<ProductVariant> & { initialStockMilli?: nu
       <label>Harga member (Rp)<input data-field="memberPrice" type="number" min="0" step="1" value="${val(variant.memberPrice)}" /></label>
       <label>Minimal stok (qty)<input data-field="minStock" type="number" min="0" step="0.001" value="${quantityFormat(variant.minStockMilli ?? 0)}" /></label>
       <label>Barcode<input data-field="barcode" maxlength="64" value="${escapeHtml(val(variant.barcode))}" /></label>
+      <button type="button" class="secondary" data-generate>Buat EAN-13</button>
+      <label>Barcode tambahan (pisahkan dengan koma)<input data-field="extra" value="${escapeHtml(variant.alternateBarcodes?.join(", ")||"")}"></label>
       <label>Format barcode<select data-field="barcodeFormat">${["CODE128","CODE39","EAN13","EAN8","UPC"].map(format => `<option value="${format}" ${(variant.barcodeFormat ?? "CODE128") === format ? "selected" : ""}>${format}</option>`).join("")}</select></label>
       <label>Stok awal (qty)<input data-field="initialStock" type="number" min="0" step="0.001" value="${variant.initialStockMilli == null ? "" : quantityFormat(variant.initialStockMilli)}" /></label>
       <label>Status<select data-field="status"><option value="active" ${(variant.status ?? "active") === "active" ? "selected" : ""}>Aktif</option><option value="inactive" ${variant.status === "inactive" ? "selected" : ""}>Nonaktif</option></select></label>
@@ -2096,6 +2243,16 @@ async function renderProductForm(session: Extract<BizniSession, { authenticated:
       </form>`;
     document.querySelector<HTMLButtonElement>("#cancel-product")?.addEventListener("click", () => void renderProducts(session));
     const variantList = document.getElementById("variant-list");
+    if(!product)variantList?.querySelectorAll<HTMLSelectElement>('[data-field="barcodeFormat"]').forEach(s=>s.value=options.barcodeFormat??"CODE128");
+    variantList?.addEventListener("click",event=>{
+      const button=(event.target as Element).closest("[data-generate]");
+      const card=button?.closest("[data-variant]");if(!card)return;
+      const field=card.querySelector<HTMLInputElement>('[data-field="barcode"]')!;
+      if(field.value&&!confirm("Ganti barcode saat ini?"))return;
+      const prefix=options.barcodePrefix??"20";
+      field.value=generateInternalEan13(crypto.getRandomValues(new Uint32Array(1))[0]!%10**(12-prefix.length),prefix);
+      card.querySelector<HTMLSelectElement>('[data-field="barcodeFormat"]')!.value="EAN13";
+    });
     const refreshVariantEvents = () => {
       variantList?.querySelectorAll<HTMLButtonElement>("[data-remove-variant]").forEach(button => button.onclick = () => {
         const cards = variantList.querySelectorAll<HTMLElement>("[data-variant]");
@@ -2110,7 +2267,7 @@ async function renderProductForm(session: Extract<BizniSession, { authenticated:
     document.querySelector<HTMLButtonElement>("#add-variant")?.addEventListener("click", () => {
       const count = variantList?.querySelectorAll("[data-variant]").length ?? 0;
       if (count >= 200) { showMessage("Maksimal 200 varian per produk."); return; }
-      variantList?.insertAdjacentHTML("beforeend", variantCard({ sku: "SKU-" + Date.now().toString(36).toUpperCase(), costPrice: 0, sellPrice: 0 }, count));
+      variantList?.insertAdjacentHTML("beforeend", variantCard({ barcodeFormat:options.barcodeFormat,sku: "SKU-" + Date.now().toString(36).toUpperCase(), costPrice: 0, sellPrice: 0 }, count));
       refreshVariantEvents();
     });
     document.querySelector<HTMLFormElement>("#product-form")?.addEventListener("submit", async (event) => {
@@ -2128,7 +2285,7 @@ async function renderProductForm(session: Extract<BizniSession, { authenticated:
             costPrice: parseMoney(field("costPrice"), "Harga modal"), sellPrice: parseMoney(field("sellPrice"), "Harga jual"),
             wholesalePrice: optionalNumber("wholesalePrice"), wholesaleMinQtyMilli: optionalNumber("wholesaleMinQty") === null ? null : parseQuantity(field("wholesaleMinQty"), "Minimal grosir"),
             memberPrice: optionalNumber("memberPrice"), minStockMilli: parseQuantity(field("minStock"), "Minimal stok"),
-            barcode: field("barcode") || null, barcodeFormat: field("barcodeFormat"),
+            alternateBarcodes: field("extra").split(",").map(s=>s.trim()).filter(Boolean), barcode: field("barcode") || null, barcodeFormat: field("barcodeFormat"),
             initialStockMilli: field("initialStock").trim() === "" ? null : parseQuantity(field("initialStock"), "Stok awal"),
             status: field("status") as "active" | "inactive",
           };
@@ -2199,7 +2356,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       <div class="heading-actions"><button id="pos-back" class="secondary" type="button">Dashboard</button></div></div>
     <div class="pos-layout">
       <section class="pos-catalog panel">
-        <form id="pos-search" class="search-bar"><input name="search" placeholder="Cari nama, SKU, atau barcode…" /><button type="submit">Cari</button></form>
+        <form id="pos-search" class="search-bar"><button class="secondary" type="button" id="scan-camera">Kamera</button><input name="search" placeholder="Cari nama, SKU, atau barcode…" /><button type="submit">Cari</button></form>
         <div id="pos-items" class="pos-items"><p class="muted">Memuat katalog…</p></div>
       </section>
       <aside class="pos-checkout panel">
@@ -2216,6 +2373,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
               <button id="pos-payment-close" class="secondary small" type="button">Tutup</button></div>
             <div class="payment-total"><span>Total belanja</span><strong id="pos-payment-total">Rp0</strong></div>
             <label>Pelanggan (opsional)<select id="pos-customer"><option value="">Pelanggan umum</option></select></label>
+            <div class="form-grid"><label>Diskon transaksi<input id="pos-discount" maxlength="16" placeholder="5000 atau 10%"></label><label>Ongkir (Rp)<input id="pos-shipping" type="number" min="0" step="1" value="0"></label></div>
             <label>Tukar poin (opsional)<input id="pos-redeem-points" type="number" min="0" step="1" value="0" /></label>
             <p id="pos-loyalty-hint" class="muted">Pilih pelanggan untuk menukar poin.</p>
             <label>Metode pembayaran pertama<select id="pos-payment"></select></label>
@@ -2275,12 +2433,18 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   const paymentModal = document.getElementById("pos-payment-modal");
   const paymentMessage = document.getElementById("pos-payment-message");
   const message = document.getElementById("pos-message");
+  const discounts=new Map<string,string>();
+  const orderDiscount=document.querySelector<HTMLInputElement>("#pos-discount")!;
+  const shipping=document.querySelector<HTMLInputElement>("#pos-shipping")!;
+  let pricingError="";
   let quoteTotal = 0;
   let quoteSubtotal = 0;
   const selectedMethod = () => paymentMethods.find(method => method.id === paymentSelect?.value);
   const renderTotals = () => {
     const lines = [...cart.values()];
-    if (!lines.length) { quoteTotal = 0; quoteSubtotal = 0; }
+    pricingError="";
+    if (!lines.length) { quoteTotal = 0; quoteSubtotal = 0; discounts.clear();shipping.value="0";orderDiscount.value="";dueInput.value="0"; }
+
     else {
       const priced = new Map<string, PricedVariant>(lines.map(({item}) => [item.variantId, {
         variantId: item.variantId, sellPrice: item.sellPrice, branchPrice: item.branchPrice,
@@ -2292,9 +2456,20 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       const loyalty = taxConfig.loyalty;
       const loyaltyDiscount = selectedCustomer() && Number.isSafeInteger(points) && points > 0 && loyalty.isActive
         ? points * loyalty.pointValue : 0;
-      const totals = computeCart({lines: lines.map(line => ({variantId: line.item.variantId, quantity: line.quantityMilli / 1000})),
-        transactionDiscount: loyaltyDiscount > 0 ? {kind:"amount",value:loyaltyDiscount} : null},
-        priced, {isMember:selectedCustomer()?.isMember === true, tax:taxConfig});
+      const inputs=lines.map(line=>({variantId:line.item.variantId,quantity:line.quantityMilli/1000,discount:parseDiscount(discounts.get(line.item.variantId)??"")}));
+      const context={isMember:selectedCustomer()?.isMember===true,tax:taxConfig};
+      let totals;
+      try {
+        const base=computeCart({lines:inputs,transactionDiscount:parseDiscount(orderDiscount.value),shippingFee:Number(shipping.value)},priced,context);
+        if(loyaltyDiscount>base.taxableAmount)throw Error("Diskon dan poin melebihi nilai barang.");
+        totals=loyaltyDiscount?computeCart({lines:inputs,transactionDiscount:{kind:"amount",value:base.transactionDiscount+loyaltyDiscount},shippingFee:base.shippingFee},priced,context):base;
+      }catch(error){
+        pricingError=error instanceof Error?error.message:"Harga tidak valid.";
+        if(paymentMessage)paymentMessage.textContent=pricingError;
+        if(checkoutButton)checkoutButton.disabled=true;
+        return;
+      }
+      if(paymentMessage&&!pendingCheckoutPayload)paymentMessage.textContent="";
       const hint = document.getElementById("pos-loyalty-hint");
       if (hint) hint.textContent = !selectedCustomer()
         ? "Pilih pelanggan untuk menukar poin."
@@ -2340,7 +2515,8 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         wholesaleMinQty: item.wholesaleMinQtyMilli == null ? null : item.wholesaleMinQtyMilli / 1000,
         allowDecimal: item.allowDecimal,
       }, quantityMilli / 1000, selectedCustomer()?.isMember === true).price;
-      const lineTotal = Math.round(unitPrice * quantityMilli / 1000);
+      const lineBase=Math.round(unitPrice*quantityMilli/1000);
+      const lineTotal=lineBase-computeDiscount(lineBase,parseDiscount(discounts.get(item.variantId)??""));
       const projectedStock = item.quantityMilli - quantityMilli;
       const stockWarning = item.trackStock && projectedStock < 0
         ? `<small class="stock-negative">Stok akan minus: ${quantityFormat(projectedStock)}</small>`
@@ -2348,17 +2524,24 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
           ? '<small class="stock-zero">Stok akan habis</small>' : "";
       return `<article class="pos-cart-row">
         <div class="pos-cart-info"><strong>${escapeHtml(item.productName)}${item.variantName ? " · " + escapeHtml(item.variantName) : ""}</strong>
-          <span>${escapeHtml(item.sku)} · ${moneyFormat(unitPrice)}</span>${stockWarning}</div>
+          <span>${escapeHtml(item.sku)} · ${moneyFormat(unitPrice)}</span>${stockWarning}<button class="secondary small" data-discount="${item.variantId}">Diskon ${escapeHtml(discounts.get(item.variantId)??"")}</button></div>
         <div class="pos-quantity"><button type="button" class="secondary small" data-minus="${item.variantId}">−</button>
           <input data-qty="${item.variantId}" type="number" min="0.001" step="${item.allowDecimal ? "0.001" : "1"}" value="${quantityFormat(quantityMilli)}" />
           <button type="button" class="secondary small" data-plus="${item.variantId}">+</button></div>
         <strong class="pos-line-total">${moneyFormat(lineTotal)}</strong>
       </article>`;
     }).join("");
+    cartElement.querySelectorAll<HTMLButtonElement>("[data-discount]").forEach(button=>button.onclick=async()=>{
+      const id=button.dataset.discount!;
+      const value=await askText("Diskon barang dalam rupiah atau persen. Kosongkan untuk menghapus.",discounts.get(id)??"");
+      if(value===null)return;
+      try{if(parseDiscount(value))discounts.set(id,value.trim());else discounts.delete(id);renderCart();renderTotals()}
+      catch(error){alert(error instanceof Error?error.message:"Diskon tidak valid.")}
+    });
     cartElement.querySelectorAll<HTMLButtonElement>("[data-minus]").forEach(button => button.addEventListener("click", () => {
       const id = button.dataset.minus!; const line = cart.get(id); if (!line) return;
       line.quantityMilli -= 1000;
-      if (line.quantityMilli <= 0) cart.delete(id);
+      if (line.quantityMilli <= 0) {cart.delete(id);discounts.delete(id);}
       renderCart(); renderTotals();
     }));
     cartElement.querySelectorAll<HTMLButtonElement>("[data-plus]").forEach(button => button.addEventListener("click", () => {
@@ -2401,20 +2584,48 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       if (message) message.textContent = "";
     }));
   };
+  document.querySelector<HTMLButtonElement>("#scan-camera")!.onclick=async()=>{
+    const d=toolDialog("Pindai barcode",'<video muted playsinline style="width:100%"></video>');
+    try{
+      const {BrowserMultiFormatReader}=await import("@zxing/browser");
+      if(!d.open)return;
+      const reader=new BrowserMultiFormatReader();
+      const controls=await reader.decodeFromVideoDevice(undefined,d.querySelector("video")!,result=>{
+        if(!result||!d.open)return;
+        const form=document.querySelector<HTMLFormElement>("#pos-search")!;
+        form.querySelector("input")!.value=result.getText();
+        d.close();form.requestSubmit();
+      });
+      if(!d.open)controls.stop();else d.addEventListener("close",()=>controls.stop(),{once:true});
+    }catch{toolError(d,"Kamera tidak tersedia. Periksa izin kamera atau gunakan pemindai USB.")}
+  };
   document.querySelector<HTMLFormElement>("#pos-search")?.addEventListener("submit", async event => {
     event.preventDefault();
     const data = new FormData(event.currentTarget as HTMLFormElement);
     if (itemsElement) itemsElement.innerHTML = '<p class="muted">Mencari produk…</p>';
-    try { catalog = await window.bizni.getPosCatalog({search:String(data.get("search") ?? "")}); renderCatalog(); }
+    try {
+      const term=String(data.get("search")??"").trim();
+      catalog=await window.bizni.getPosCatalog({search:term});renderCatalog();
+      const matches=catalog.filter(item=>item.barcode===term||item.sku===term);
+      if(term && matches.length===1 && !checkoutRecoveryRequired && !checkoutInProgress){
+        const button=Array.from(itemsElement?.querySelectorAll<HTMLButtonElement>("[data-add]")??[]).find(b=>b.dataset.add===matches[0]!.variantId);
+        button?.click();
+        const field=document.querySelector<HTMLInputElement>("#pos-search input")!;
+        if(field.value.trim()===term)field.value="";
+        field.focus();
+      }
+    }
     catch(error) { if(itemsElement) itemsElement.textContent = error instanceof Error ? error.message : "Katalog gagal dimuat."; }
   });
   document.querySelector<HTMLButtonElement>("#pos-clear")?.addEventListener("click", () => { cart.clear(); renderCart(); renderTotals(); });
   document.querySelector<HTMLButtonElement>("#pos-suspend")?.addEventListener("click", async () => {
     if (!cart.size) { window.alert("Keranjang masih kosong."); return; }
+    if(pricingError){alert(pricingError);return;}
     const label = await askText("Nama keranjang / nama pelanggan:", "Pesanan tertunda");
     if (label === null) return;
     try {
       await window.bizni.saveSuspendedCart({
+        discounts:Object.fromEntries(discounts),discount:orderDiscount.value,shippingFee:Number(shipping.value),
         label,
         lines:[...cart.values()].map(line=>({variantId:line.item.variantId,quantityMilli:line.quantityMilli})),
         customerId:customerSelect?.value || null,
@@ -2462,6 +2673,11 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         if(!item)throw new Error("Salah satu produk pada keranjang tersimpan sudah tidak aktif atau tidak ditemukan. Keranjang tidak diubah.");
         restored.set(line.variantId,{item,quantityMilli:line.quantityMilli});
       }
+      discounts.clear();
+      for(const [id,value] of Object.entries(selected.discounts??{}))discounts.set(id,value);
+      orderDiscount.value=selected.discount??"";
+      shipping.value=String(selected.shippingFee??0);
+      dueInput.value="0";dueDate.value="";
       cart.clear(); for(const [id,line] of restored)cart.set(id,line);
       if(customerSelect)customerSelect.value=selected.customerId&&posCustomers.some(c=>c.id===selected.customerId)?selected.customerId:"";
       if(redeemPointsInput)redeemPointsInput.value="0";
@@ -2505,6 +2721,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   });
   document.querySelector<HTMLButtonElement>("#pos-payment-close")?.addEventListener("click", closePayment);
   paymentModal?.addEventListener("click", event => { if (event.target === paymentModal) closePayment(); });
+  for(const input of [shipping,orderDiscount])input.addEventListener("input",renderTotals);
   dueInput.addEventListener("input", () => {
     if (tenderedInput) tenderedInput.value = "0";
     renderTotals();
@@ -2549,7 +2766,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     }
   });
   const completeCheckout = async () => {
-    if (checkoutRecoveryRequired && !pendingCheckoutPayload) return;
+    if ((checkoutRecoveryRequired || pricingError) && !pendingCheckoutPayload) return;
     const method = selectedMethod();
     const secondMethod = paymentMethods.find(item => item.id === secondPaymentSelect?.value);
     const secondAmount = secondMethod ? Number(secondAmountInput?.value ?? 0) : 0;
@@ -2586,7 +2803,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       wholesaleMinQty: item.wholesaleMinQtyMilli == null ? null : item.wholesaleMinQtyMilli / 1000,
       allowDecimal: item.allowDecimal,
     }]));
-    const receiptTotals = recoveringPersistedCheckout ? {lines:[]} : computeCart({lines:[...cart.values()].map(line => ({variantId:line.item.variantId,quantity:line.quantityMilli/1000}))},
+    const receiptTotals = recoveringPersistedCheckout ? {lines:[]} : computeCart({lines:[...cart.values()].map(line => ({variantId:line.item.variantId,quantity:line.quantityMilli/1000,discount:parseDiscount(discounts.get(line.item.variantId)??"")})),transactionDiscount:parseDiscount(orderDiscount.value),shippingFee:Number(shipping.value)},
       receiptPriced, {isMember:customer?.isMember === true, tax:taxConfig});
     const receiptLines = receiptTotals.lines.map(line => {
       const item = cart.get(line.variantId)!.item;
@@ -2597,6 +2814,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (!pendingCheckoutPayload) {
       pendingCheckoutPayload = {
         lines: [...cart.values()].map(line => ({variantId:line.item.variantId,quantityMilli:line.quantityMilli})),
+        discounts:Object.fromEntries(discounts),discount:orderDiscount.value,shippingFee:Number(shipping.value),
         dueAmount, dueDate: dueAmount ? dueDate.value : null, paymentMethodId: method!.id, tendered: firstTendered, cashSessionId: cashSession.id, note,
         ...(secondMethod ? {payments:[{paymentMethodId:method!.id,amount:firstAmount,tendered:firstTendered},{paymentMethodId:secondMethod.id,amount:secondAmount,tendered:secondAmount}]} : {}),
         customerId: customer?.id ?? null,
@@ -2626,16 +2844,19 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       appRoot.innerHTML = `
         <section class="receipt-print">
           <div class="receipt-brand">${readBranding().logo ? `<img src="${readBranding().logo}" alt="Logo" />` : "<strong>BIZNI</strong>"}</div>
-          <h2>${escapeHtml(session.businessName)}</h2><p>${escapeHtml(session.branchName)}</p>
+          <h2>${escapeHtml(taxConfig.storeName||session.businessName)}</h2><p style="white-space:pre-line">${escapeHtml(taxConfig.receiptHeader??"")}</p><p>${escapeHtml(session.branchName)}</p>
           <hr /><p>No. ${escapeHtml(result.invoiceNumber)}</p><p>${receiptTime}</p>${customer ? `<p>Pelanggan: ${escapeHtml(customer.name)}${customer.isMember ? " · Member" : ""}</p>` : ""}<hr />
           ${receiptLines.map(line => `<div class="receipt-line"><span>${escapeHtml(line.name)}<br />${quantityFormat(line.quantity)} × ${moneyFormat(line.price)}</span><strong>${moneyFormat(line.lineTotal)}</strong></div>`).join("")}
+          ${"transactionDiscount" in receiptTotals && receiptTotals.transactionDiscount ? `<div class="receipt-line"><span>Diskon transaksi</span><span>−${moneyFormat(receiptTotals.transactionDiscount)}</span></div>` : ""}
+          ${Number(shipping.value)?`<div class="receipt-line"><span>Ongkir</span><span>${moneyFormat(Number(shipping.value))}</span></div>`:""}
+          ${"taxAmount" in receiptTotals && receiptTotals.taxAmount && !result.pointsRedeemed ? `<div class="receipt-line"><span>Pajak${taxConfig.inclusive?" (termasuk)":""}</span><span>${moneyFormat(receiptTotals.taxAmount)}</span></div>`:""}
           ${result.pointsRedeemed > 0 ? `<div class="receipt-line"><span>Penukaran ${result.pointsRedeemed} poin</span><strong>−${moneyFormat(result.loyaltyDiscount)}</strong></div>` : ""}
           <hr /><div class="receipt-line"><strong>Total</strong><strong>${moneyFormat(result.grandTotal)}</strong></div>
           ${(secondMethod ? [{name:method!.name,amount:firstAmount},{name:secondMethod.name,amount:secondAmount}] : [{name:method!.name,amount:result.paidAmount}]).map(payment => `<div class="receipt-line"><span>${escapeHtml(payment.name)}</span><span>${moneyFormat(payment.amount)}</span></div>`).join("")}
           ${dueAmount ? `<div class="receipt-line"><span>Sisa tagihan</span><strong>${moneyFormat(dueAmount)}</strong></div><p>Jatuh tempo ${escapeHtml(dueDate.value)}</p>` : ""}
           <div class="receipt-line"><span>Kembalian</span><strong>${moneyFormat(result.changeAmount)}</strong></div>
           ${note ? `<p>Catatan: ${escapeHtml(note)}</p>` : ""}
-          <hr /><p class="receipt-thanks">Terima kasih telah berbelanja.</p>
+          <hr /><p class="receipt-thanks" style="white-space:pre-line">${escapeHtml(taxConfig.receiptFooter??"Terima kasih telah berbelanja.")}</p>
         </section>
         <div class="receipt-actions"><p class="message success">Transaksi tersimpan. Mengirim nota ke printer…</p><button id="receipt-return" type="button">Kembali ke kasir</button><button id="receipt-reprint" class="secondary" type="button">Cetak ulang</button></div>`;
       const print = async (): Promise<boolean> => {

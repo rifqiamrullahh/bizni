@@ -2,6 +2,7 @@ import { assertLocalAuthorization } from "./authorization";
 import type { SqliteMigrationAdapter } from "./migrations";
 
 export interface LocalBusinessSettings {
+  allowNegativeStock?:boolean;receiptHeader?:string;receiptFooter?:string;barcodePrefix?:string;barcodeFormat?:string;
   businessName: string;
   storeName: string;
   address: string | null;
@@ -24,16 +25,17 @@ export async function getLocalBusinessSettings(
 ): Promise<LocalBusinessSettings> {
   await assertLocalAuthorization(database, { ...input, permission: "settings.manage" });
   const rows = await database.query<{
-    business_name: string; store_name: string; address: string | null; whatsapp: string | null; email: string | null;
+    allow_negative_stock:number;receipt_header:string;receipt_footer:string;barcode_prefix:string;barcode_format:string;business_name: string; store_name: string; address: string | null; whatsapp: string | null; email: string | null;
     tax_enabled: number; tax_rate_bp: number; tax_inclusive: number; tax_label: string; invoice_prefix: string;
     invoice_reset: "daily" | "monthly" | "yearly" | "never"; allow_credit_sales: number; max_cashier_discount_bp: number;
-  }>(`SELECT t.name AS business_name, s.store_name, s.address, s.whatsapp, s.email,
+  }>(`SELECT t.name AS business_name, s.allow_negative_stock,s.receipt_header,s.receipt_footer,s.barcode_prefix,s.barcode_format,s.store_name, s.address, s.whatsapp, s.email,
       s.tax_enabled, s.tax_rate_bp, s.tax_inclusive, s.tax_label, s.invoice_prefix, s.invoice_reset,
       s.allow_credit_sales, s.max_cashier_discount_bp
     FROM tenants t JOIN store_settings s ON s.tenant_id=t.id WHERE t.id=? LIMIT 1;`, [input.tenantId]);
   const row = rows[0];
   if (!row) throw new Error("Pengaturan usaha tidak ditemukan.");
   return {
+    allowNegativeStock:row.allow_negative_stock===1,receiptHeader:row.receipt_header,receiptFooter:row.receipt_footer,barcodePrefix:row.barcode_prefix,barcodeFormat:row.barcode_format,
     businessName: row.business_name, storeName: row.store_name, address: row.address, whatsapp: row.whatsapp,
     email: row.email, taxEnabled: row.tax_enabled === 1, taxRateBp: Number(row.tax_rate_bp),
     taxInclusive: row.tax_inclusive === 1, taxLabel: row.tax_label, invoicePrefix: row.invoice_prefix,
@@ -69,6 +71,9 @@ export async function saveLocalBusinessSettings(
       tax_inclusive=?,tax_label=?,invoice_prefix=?,invoice_reset=?,allow_credit_sales=?,max_cashier_discount_bp=?,updated_at=?
       WHERE tenant_id=? RETURNING tenant_id;`, [storeName,address,whatsapp,email,s.taxEnabled?1:0,s.taxRateBp,s.taxInclusive?1:0,
       taxLabel,invoicePrefix,s.invoiceReset,s.allowCreditSales?1:0,s.maxCashierDiscountBp,now,input.tenantId]);
+    if(s.barcodePrefix!==undefined&&!/^\d{0,6}$/.test(s.barcodePrefix))throw Error("Prefix barcode maksimal 6 angka.");
+    await database.query("UPDATE store_settings SET allow_negative_stock=COALESCE(?,allow_negative_stock),receipt_header=COALESCE(?,receipt_header),receipt_footer=COALESCE(?,receipt_footer),barcode_prefix=COALESCE(?,barcode_prefix),barcode_format=COALESCE(?,barcode_format) WHERE tenant_id=?",
+     [s.allowNegativeStock===undefined?null:Number(s.allowNegativeStock),s.receiptHeader??null,s.receiptFooter??null,s.barcodePrefix??null,s.barcodeFormat??null,input.tenantId]);
     return getLocalBusinessSettings(database, { userId: input.userId, tenantId: input.tenantId });
   });
 }

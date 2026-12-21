@@ -48,11 +48,12 @@ export interface LocalProductListRow {
     id: string; sku: string; name: string; costPrice: number; sellPrice: number;
     wholesalePrice: number | null; wholesaleMinQtyMilli: number | null;
     memberPrice: number | null; minStockMilli: number; barcode: string | null;
-    barcodeFormat: BarcodeFormat | null; stockMilli: number; status: ProductStatus;
+    alternateBarcodes?:string[]; barcodeFormat: BarcodeFormat | null; stockMilli: number; status: ProductStatus;
   }>;
 }
 
 export interface LocalProductOptions {
+  barcodePrefix?:string;barcodeFormat?:string;
   categories: Array<{ id: string; name: string }>;
   brands: Array<{ id: string; name: string }>;
   units: Array<{ id: string; name: string; allowDecimal: boolean }>;
@@ -147,7 +148,7 @@ function validateProduct(input: LocalProductInput): Required<Omit<LocalProductIn
 
 export async function listLocalProducts(
   database: SqliteMigrationAdapter,
-  input: { userId: string; tenantId: string; branchId: string; search?: string; status?: ProductStatus | "all" },
+  input: { userId: string; tenantId: string; branchId: string; productId?:string; search?: string; status?: ProductStatus | "all" },
 ): Promise<LocalProductListRow[]> {
   await assertLocalAuthorization(database, { userId: input.userId, tenantId: input.tenantId, permission: "products.view", branchId: input.branchId });
   const term = (input.search ?? "").trim().slice(0, 100);
@@ -161,13 +162,13 @@ export async function listLocalProducts(
      FROM products p LEFT JOIN categories c
        ON c.tenant_id = p.tenant_id AND c.id = p.category_id AND c.deleted_at IS NULL
      WHERE p.tenant_id = ? AND p.deleted_at IS NULL
-       AND (? = '' OR p.name LIKE '%' || ? || '%' OR EXISTS (
+       AND (? IS NULL OR p.id=?) AND (? = '' OR p.name LIKE '%' || ? || '%' OR EXISTS (
          SELECT 1 FROM product_variants pv WHERE pv.tenant_id = p.tenant_id
-           AND pv.product_id = p.id AND pv.deleted_at IS NULL AND pv.sku LIKE '%' || ? || '%'
+           AND pv.product_id = p.id AND pv.deleted_at IS NULL AND (pv.sku LIKE '%' || ? || '%' OR EXISTS(SELECT 1 FROM product_barcodes bc WHERE bc.tenant_id=p.tenant_id AND bc.variant_id=pv.id AND bc.barcode=?))
        ))
        AND (? = 'all' OR p.status = ?)
      ORDER BY p.name COLLATE NOCASE LIMIT 500;`,
-    [input.tenantId, term, term, term, input.status ?? "all", input.status ?? "all"],
+    [input.tenantId,input.productId??null,input.productId??null, term, term, term,term, input.status ?? "all", input.status ?? "all"],
   );
   if (products.length === 0) return [];
   const ids = products.map((p) => p.id);
@@ -175,15 +176,16 @@ export async function listLocalProducts(
   const variants = await database.query<{
     id: string; product_id: string; sku: string; name: string; cost_price: number; sell_price: number;
     wholesale_price: number | null; wholesale_min_qty_milli: number | null; member_price: number | null;
-    min_stock_milli: number; barcode: string | null; barcode_format: BarcodeFormat | null;
+    min_stock_milli: number; barcode: string | null; extra_codes:string; barcode_format: BarcodeFormat | null;
     stock_milli: number | null; status: ProductStatus;
   }>(
     `SELECT pv.id, pv.product_id, pv.sku, pv.name, pv.cost_price, pv.sell_price,
        pv.wholesale_price, pv.wholesale_min_qty_milli, pv.member_price, pv.min_stock_milli,
+       (SELECT json_group_array(pb.barcode) FROM product_barcodes pb WHERE pb.tenant_id=pv.tenant_id AND pb.variant_id=pv.id AND pb.is_primary=0) AS extra_codes,
        (SELECT pb.barcode FROM product_barcodes pb WHERE pb.tenant_id = pv.tenant_id
-          AND pb.variant_id = pv.id ORDER BY pb.is_primary DESC LIMIT 1) AS barcode,
+          AND pb.variant_id = pv.id AND pb.is_primary=1 LIMIT 1) AS barcode,
        (SELECT pb.format FROM product_barcodes pb WHERE pb.tenant_id = pv.tenant_id
-          AND pb.variant_id = pv.id ORDER BY pb.is_primary DESC LIMIT 1) AS barcode_format,
+          AND pb.variant_id = pv.id AND pb.is_primary=1 LIMIT 1) AS barcode_format,
        sb.quantity_milli AS stock_milli, pv.status
      FROM product_variants pv
      LEFT JOIN warehouses w ON w.tenant_id = pv.tenant_id AND w.branch_id = ? AND w.is_default = 1
@@ -200,7 +202,7 @@ export async function listLocalProducts(
       wholesalePrice: v.wholesale_price == null ? null : Number(v.wholesale_price),
       wholesaleMinQtyMilli: v.wholesale_min_qty_milli == null ? null : Number(v.wholesale_min_qty_milli),
       memberPrice: v.member_price == null ? null : Number(v.member_price),
-      minStockMilli: Number(v.min_stock_milli), barcode: v.barcode, barcodeFormat: v.barcode_format,
+      minStockMilli: Number(v.min_stock_milli), barcode: v.barcode, alternateBarcodes:JSON.parse(v.extra_codes), barcodeFormat: v.barcode_format,
       stockMilli: Number(v.stock_milli ?? 0), status: v.status,
     });
     grouped.set(v.product_id, list);
@@ -217,13 +219,14 @@ export async function getLocalProductOptions(
   input: { userId: string; tenantId: string; branchId: string },
 ): Promise<LocalProductOptions> {
   await assertLocalAuthorization(database, { userId: input.userId, tenantId: input.tenantId, permission: "products.view", branchId: input.branchId });
+  const [config]=await database.query<{barcode_prefix:string;barcode_format:string}>("SELECT barcode_prefix,barcode_format FROM store_settings WHERE tenant_id=?",[input.tenantId]);
   const [categories, brands, units] = await Promise.all([
     database.query<{ id: string; name: string }>("SELECT id, name FROM categories WHERE tenant_id = ? AND deleted_at IS NULL ORDER BY name;", [input.tenantId]),
     database.query<{ id: string; name: string }>("SELECT id, name FROM brands WHERE tenant_id = ? AND deleted_at IS NULL ORDER BY name;", [input.tenantId]),
     database.query<{ id: string; name: string; allow_decimal: number }>("SELECT id, name, allow_decimal FROM units WHERE tenant_id = ? ORDER BY name;", [input.tenantId]),
   ]);
   return {
-    categories, brands,
+    barcodePrefix:config?.barcode_prefix,barcodeFormat:config?.barcode_format,categories, brands,
     units: units.map((u) => ({ id: u.id, name: u.name, allowDecimal: u.allow_decimal === 1 })),
   };
 }

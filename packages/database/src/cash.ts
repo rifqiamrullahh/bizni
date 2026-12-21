@@ -366,8 +366,8 @@ export async function listLocalCashSessionHistory(
      LEFT JOIN cash_reconciliation_reviews cr ON cr.tenant_id=cs.tenant_id AND cr.cash_session_id=cs.id
      LEFT JOIN profiles rp ON rp.id=cr.reviewed_by
      WHERE cs.tenant_id=? AND cs.branch_id=?
-       AND (? IS NULL OR date(cs.opened_at) >= date(?))
-       AND (? IS NULL OR date(cs.opened_at) <= date(?))
+       AND (? IS NULL OR date(cs.opened_at,'+7 hours') >= date(?))
+       AND (? IS NULL OR date(cs.opened_at,'+7 hours') <= date(?))
      ORDER BY cs.opened_at DESC LIMIT 200;`,
     [input.tenantId, input.branchId, input.startDate ?? null, input.startDate ?? null, input.endDate ?? null, input.endDate ?? null],
   );
