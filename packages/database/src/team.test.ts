@@ -42,7 +42,11 @@ describe("local team and role management",()=>{
   await createDatabase();
   expect(await listLocalTeamBranches(database!,owner)).toHaveLength(2);
   const roles=await listLocalTeamRoles(database!,owner);
-  expect(roles).toHaveLength(1);
+  expect(roles).toHaveLength(5);
+  expect(roles.map(role=>role.code).sort()).toEqual(["admin","cashier","owner","supervisor","warehouse"]);
+  expect(roles.find(role=>role.code==="cashier")?.permissions).toContain("sales.create");
+  expect(roles.find(role=>role.code==="cashier")?.permissions).not.toContain("roles.manage");
+  expect(await listLocalTeamRoles(database!,owner)).toEqual(roles);
   expect(roles[0]).toMatchObject({id:"role-owner",isSystem:true,memberCount:1});
   expect(roles[0]!.permissions).toContain("users.manage");
  });
