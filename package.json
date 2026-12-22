@@ -71,6 +71,14 @@
       "unzipper": "0.12.5",
       "uuid": "11.1.1"
     },
-    "tar": "8.0.2"
+    "tar": "8.0.2",
+    "plist": "5.0.1",
+    "@electron/universal": {
+      "minimatch@^9.0.3": "11.0.13"
+    },
+    "app-builder-lib": {
+      "minimatch@^10.2.5": "11.0.13",
+      "semver@~7.7.3": "7.8.6"
+    }
   }
 }
