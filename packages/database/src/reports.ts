@@ -1,3 +1,4 @@
+import { divRoundHalfUp, toSafeNumber } from "../../domain/src/money";
 import { assertLocalAuthorization } from "./authorization";
 import type { SqliteMigrationAdapter } from "./migrations";
 
@@ -16,9 +17,20 @@ export interface LocalReportPayment {
 export interface LocalReportProduct {
   productName:string;variantName:string;sku:string;quantityMilli:number;netSales:number;
 }
+export interface LocalStockValueRow {
+  warehouseId:string;warehouseName:string;productName:string;variantName:string;sku:string;
+  quantityMilli:number;costPrice:number;value:number|null;
+}
+export interface LocalSupplierReportRow {
+  supplierId:string;supplierName:string;orders:number;orderedAmount:number;paidInPeriod:number;
+  returnedInPeriod:number;balance:number;overdueBalance:number;
+}
 export interface LocalReportData {
   summary:LocalReportSummary;daily:LocalReportDaily[];
   payments:LocalReportPayment[];topProducts:LocalReportProduct[];
+  branch:{id:string;name:string};
+  stock:{rows:LocalStockValueRow[];knownValue:number;missingCostRows:number;negativeRows:number;warehouseCount:number};
+  purchasing:{suppliers:LocalSupplierReportRow[];orders:number;orderedAmount:number;paidInPeriod:number;returnedInPeriod:number;balance:number;overdueBalance:number};
 }
 
 function dateRange(startDate:string,endDate:string):{start:string;end:string}{
@@ -31,12 +43,72 @@ function dateRange(startDate:string,endDate:string):{start:string;end:string}{
   return{start:new Date(startDay-7*60*60*1000).toISOString(),end:new Date(endDay+86_400_000-7*60*60*1000).toISOString()};
 }
 
+/** Report balances reflect the live database, not a historical inventory snapshot.
+ * Zero cost is treated as unverified, not as a free product. Negative stock
+ * remains visible and signed so discrepancies cannot be silently hidden. */
+async function stockValue(database:SqliteMigrationAdapter,tenantId:string,branchId:string):Promise<LocalReportData["stock"]>{
+ const rows=await database.query<{warehouse_id:string;warehouse_name:string;product_name:string;variant_name:string;sku:string;quantity_milli:number;cost_price:number}>(
+  `SELECT w.id AS warehouse_id,w.name AS warehouse_name,p.name AS product_name,v.name AS variant_name,
+   v.sku,b.quantity_milli,v.cost_price
+   FROM stock_balances b JOIN warehouses w ON w.tenant_id=b.tenant_id AND w.id=b.warehouse_id
+   JOIN product_variants v ON v.tenant_id=b.tenant_id AND v.id=b.variant_id
+   JOIN products p ON p.tenant_id=v.tenant_id AND p.id=v.product_id
+   WHERE b.tenant_id=? AND w.branch_id=? AND b.quantity_milli<>0
+   ORDER BY w.name,p.name,v.sku;`,[tenantId,branchId]);
+ const result=rows.map(row=>{
+  const quantity=Number(row.quantity_milli),cost=Number(row.cost_price);
+  const value=cost===0?null:toSafeNumber(divRoundHalfUp(BigInt(cost)*BigInt(Math.abs(quantity)),1000n)*(quantity<0?-1n:1n));
+  return{warehouseId:row.warehouse_id,warehouseName:row.warehouse_name,productName:row.product_name,variantName:row.variant_name,
+   sku:row.sku,quantityMilli:quantity,costPrice:cost,value};
+ });
+ const warehouseCount=(await database.query<{count:number}>("SELECT COUNT(*) AS count FROM warehouses WHERE tenant_id=? AND branch_id=?",[tenantId,branchId]))[0]!.count;
+ return{rows:result,knownValue:toSafeNumber(result.reduce((total,row)=>total+BigInt(row.value??0),0n)),
+  missingCostRows:result.filter(row=>row.value===null).length,negativeRows:result.filter(row=>row.quantityMilli<0).length,warehouseCount};
+}
+
+async function purchasingReport(database:SqliteMigrationAdapter,tenantId:string,branchId:string,start:string,end:string):Promise<LocalReportData["purchasing"]>{
+ const now=new Date().toISOString(),today=new Date(Date.parse(now)+7*3600000).toISOString().slice(0,10);
+ // Aggregate each ledger independently: joining items, payments and returns
+ // directly would multiply amounts for orders with several ledger entries.
+ const rows=await database.query<{supplier_id:string;supplier_name:string;orders:number;ordered_amount:number;paid:number;returned:number;balance:number;overdue:number}>(
+  `WITH scoped AS (
+    SELECT * FROM purchases WHERE tenant_id=? AND branch_id=? AND status NOT IN ('draft','canceled')
+   ), orders AS (
+    SELECT supplier_id,COUNT(CASE WHEN created_at>=? AND created_at<? THEN 1 END) AS orders,
+     SUM(CASE WHEN created_at>=? AND created_at<? THEN grand_total ELSE 0 END) AS ordered_amount,
+     SUM(MAX(0,grand_total-paid_amount-returned_amount)) AS balance,
+     SUM(CASE WHEN due_date<? THEN MAX(0,grand_total-paid_amount-returned_amount) ELSE 0 END) AS overdue
+    FROM scoped GROUP BY supplier_id
+   ), payments AS (
+    SELECT p.supplier_id,SUM(pp.amount) AS amount FROM scoped p JOIN purchase_payments pp ON pp.tenant_id=p.tenant_id AND pp.purchase_id=p.id
+    WHERE pp.paid_at>=? AND pp.paid_at<? GROUP BY p.supplier_id
+   ), returns AS (
+    SELECT p.supplier_id,SUM(pr.total_amount) AS amount FROM scoped p JOIN purchase_returns pr ON pr.tenant_id=p.tenant_id AND pr.purchase_id=p.id
+    WHERE pr.created_at>=? AND pr.created_at<? GROUP BY p.supplier_id
+   )
+   SELECT s.id AS supplier_id,s.name AS supplier_name,o.orders,o.ordered_amount,COALESCE(pp.amount,0) AS paid,
+    COALESCE(pr.amount,0) AS returned,o.balance,o.overdue
+   FROM orders o JOIN suppliers s ON s.tenant_id=? AND s.id=o.supplier_id
+   LEFT JOIN payments pp ON pp.supplier_id=o.supplier_id LEFT JOIN returns pr ON pr.supplier_id=o.supplier_id
+   WHERE o.orders>0 OR o.balance>0 OR COALESCE(pp.amount,0)>0 OR COALESCE(pr.amount,0)>0
+   ORDER BY o.balance DESC,s.name;`,[tenantId,branchId,start,end,start,end,today,start,end,start,end,tenantId]);
+ const suppliers=rows.map(row=>({supplierId:row.supplier_id,supplierName:row.supplier_name,orders:Number(row.orders),
+  orderedAmount:Number(row.ordered_amount),paidInPeriod:Number(row.paid),returnedInPeriod:Number(row.returned),
+  balance:Number(row.balance),overdueBalance:Number(row.overdue)}));
+ const totals=suppliers.reduce((total,row)=>({orders:total.orders+row.orders,orderedAmount:total.orderedAmount+row.orderedAmount,
+  paidInPeriod:total.paidInPeriod+row.paidInPeriod,returnedInPeriod:total.returnedInPeriod+row.returnedInPeriod,
+  balance:total.balance+row.balance,overdueBalance:total.overdueBalance+row.overdueBalance}),
+  {orders:0,orderedAmount:0,paidInPeriod:0,returnedInPeriod:0,balance:0,overdueBalance:0});
+ return{...totals,suppliers};
+}
+
 export async function getLocalReportData(
  database:SqliteMigrationAdapter,input:{userId:string;tenantId:string;branchId:string;startDate:string;endDate:string},
 ):Promise<LocalReportData>{
+ return database.transaction(async()=>{
  await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"reports.view",branchId:input.branchId});
  const range=dateRange(input.startDate,input.endDate),{start,end}=range;
- const [sales,refunds,receivables,collections,cash,daily,productRows,salePaymentRows,receivablePaymentRows]=await Promise.all([
+ const [sales,refunds,receivables,collections,cash,daily,productRows,salePaymentRows,receivablePaymentRows,stock,purchasing,branches]=await Promise.all([
   database.query<{transactions:number;gross_sales:number;discounts:number;tax:number;paid:number;outstanding:number}>(
    `SELECT COUNT(CASE WHEN status<>'voided' THEN 1 END) AS transactions,
      COALESCE(SUM(CASE WHEN status<>'voided' THEN grand_total ELSE 0 END),0) AS gross_sales,
@@ -103,6 +175,9 @@ export async function getLocalReportData(
     WHERE r.tenant_id=? AND r.branch_id=? AND rp.paid_at>=? AND rp.paid_at<?
     GROUP BY pm.name,pm.type;`,
    [input.tenantId,input.branchId,start,end]),
+  stockValue(database,input.tenantId,input.branchId),
+  purchasingReport(database,input.tenantId,input.branchId,start,end),
+  database.query<{id:string;name:string}>("SELECT id,name FROM branches WHERE tenant_id=? AND id=?",[input.tenantId,input.branchId]),
  ]);
  const sale=sales[0]!,refund=Number(refunds[0]?.amount??0);
  const paymentMap=new Map<string,LocalReportPayment>();
@@ -112,6 +187,7 @@ export async function getLocalReportData(
   else paymentMap.set(key,{methodName:row.method_name,type:row.type,amount:Number(row.amount),transactionCount:Number(row.transactions)});
  }
  return{
+  branch:branches[0]!,stock,purchasing,
   summary:{startDate:input.startDate,endDate:input.endDate,transactions:Number(sale.transactions),grossSales:Number(sale.gross_sales),
    refunds:refund,netSales:Number(sale.gross_sales)-refund,discounts:Number(sale.discounts),tax:Number(sale.tax),
    paidAtSale:salePaymentRows.reduce((total,row)=>total+Number(row.amount),0),currentOutstanding:Number(sale.outstanding),outstandingAtSale:Number(receivables[0]?.amount??0),
@@ -122,5 +198,5 @@ export async function getLocalReportData(
   payments:[...paymentMap.values()].sort((a,b)=>b.amount-a.amount),
   topProducts:productRows.map(row=>({productName:row.product_name,variantName:row.variant_name,sku:row.sku,
    quantityMilli:Number(row.quantity_milli),netSales:Number(row.net_sales)})),
- };
+ }; });
 }

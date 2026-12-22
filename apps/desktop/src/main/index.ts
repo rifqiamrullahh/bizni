@@ -1338,7 +1338,7 @@ function registerApplicationIpc(): void {
         id: randomUUID(), tenantId: session.tenantId,
         supplierId: requiredText(value.supplierId, "Supplier", 1, 64),
         branchId: session.branchId, warehouseId: warehouses[0].id,
-        clientTxId: requiredText(value.clientTxId,"ID transaksi",1,64), poNumber, orderDate: timestamp.slice(0, 10),
+        clientTxId: requiredText(value.clientTxId,"ID transaksi",1,64), poNumber, orderDate: new Date(Date.parse(timestamp)+7*3600000).toISOString().slice(0,10),
         dueDate: value.dueDate == null || value.dueDate === "" ? null : requiredText(value.dueDate, "Tanggal jatuh tempo", 10, 10),
         createdAt: timestamp, createdBy: session.user.id,
         note: value.note == null ? null : requiredText(value.note, "Catatan", 0, 500),
@@ -1484,7 +1484,7 @@ function registerApplicationIpc(): void {
       if(!session)throw new Error("Silakan login untuk membuka laporan.");
       const value=inputObject(raw);
       return getLocalReportData(requireDatabase(),{
-        userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,
+        userId:session.user.id,tenantId:session.tenantId,branchId:value.branchId==null?session.branchId:requiredText(value.branchId,"Cabang",1,64),
         startDate:requiredText(value.startDate,"Tanggal awal",10,10),
         endDate:requiredText(value.endDate,"Tanggal akhir",10,10),
       });

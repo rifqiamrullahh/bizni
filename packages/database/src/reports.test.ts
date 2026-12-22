@@ -5,6 +5,8 @@ import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
 import { setupLocalBusiness } from "./setup";
 import { getLocalReportData } from "./reports";
+import { createLocalPurchaseOrder, payLocalSupplier, returnLocalPurchase } from "./purchasing";
+import { createLocalBranch, saveLocalTeamRole, saveLocalTeamStaff } from "./team";
 
 describe("offline local reports",()=>{
  let database:NodeSqliteAdapter|undefined;
@@ -65,6 +67,53 @@ describe("offline local reports",()=>{
   expect(report.daily).toEqual([{date:"2026-12-18",transactions:1,grossSales:10000,refunds:2000,netSales:8000,paid:10000}]);
   expect(report.payments).toEqual([{methodName:"Tunai",type:"cash",amount:10000,transactionCount:1}]);
   expect(report.topProducts).toEqual([{productName:"Kopi",variantName:"250 gram",sku:"KOPI-01",quantityMilli:800,netSales:8000}]);
+ });
+
+ it("reports supplier ledgers once and shows present balances independently of date filters",async()=>{
+  await createDatabase();await addActivity();
+  const db=database!,ts="2026-12-17T18:00:00.000Z"; // Already 18 December WIB
+  await db.query("INSERT INTO suppliers(id,tenant_id,name,created_at,updated_at) VALUES('sp','tenant-1','Supplier Kopi',?,?)",[ts,ts]);
+  await createLocalPurchaseOrder(db,{id:"po",tenantId:owner.tenantId,branchId:owner.branchId,warehouseId:"warehouse-1",supplierId:"sp",
+   clientTxId:"po-tx",poNumber:"PO-1",orderDate:"2026-12-18",dueDate:"2000-01-01",createdAt:ts,createdBy:owner.userId,
+   subtotal:60000,discountAmount:0,additionalCost:0,taxAmount:0,grandTotal:60000,receiveImmediately:true,
+   items:[{id:"pi",variantId:"v1",quantityMilli:10000,unitCost:6000,discountAmount:0,lineTotal:60000}]});
+  for(const [id,amount,paidAt] of [["one",5000,"2026-12-18T01:00:00.000Z"],["two",10000,"2026-12-18T02:00:00.000Z"],["later",10000,"2026-12-19T01:00:00.000Z"]] as const){
+   await payLocalSupplier(db,{id,tenantId:owner.tenantId,purchaseId:"po",paymentMethodId:"transfer",clientTxId:"pay-"+id,amount,paidAt,createdBy:owner.userId});
+  }
+  await returnLocalPurchase(db,{id:"pr",tenantId:owner.tenantId,purchaseId:"po",clientTxId:"return-po",returnNumber:"RET-PO-1",warehouseId:"warehouse-1",
+   totalAmount:6000,reason:"Rusak",createdBy:owner.userId,createdAt:"2026-12-18T04:00:00.000Z",
+   items:[{id:"pri",purchaseItemId:"pi",variantId:"v1",quantityMilli:1000,amount:6000}]});
+  const report=await getLocalReportData(db,{...owner,startDate:"2026-12-18",endDate:"2026-12-18"});
+  expect(report.purchasing).toMatchObject({orders:1,orderedAmount:60000,paidInPeriod:15000,returnedInPeriod:6000,balance:29000,overdueBalance:29000});
+  expect(report.purchasing.suppliers).toHaveLength(1);
+  expect(report.stock).toMatchObject({knownValue:55200,missingCostRows:0,warehouseCount:1});
+  expect(report.stock.rows[0]).toMatchObject({quantityMilli:9200,value:55200});
+  const later=await getLocalReportData(db,{...owner,startDate:"2026-12-19",endDate:"2026-12-19"});
+  expect(later.purchasing).toMatchObject({orders:0,orderedAmount:0,paidInPeriod:10000,returnedInPeriod:0,balance:29000});
+ });
+
+ it("isolates stock valuation by branch, exposes missing cost and fractional quantities, and enforces staff scope",async()=>{
+  await createDatabase();await addActivity();
+  const db=database!,ts="2026-12-18T00:00:00.000Z";
+  const branch=await createLocalBranch(db,{...owner,code:"B2",name:"Cabang 2"});
+  const warehouse=(await db.query<{id:string}>("SELECT id FROM warehouses WHERE branch_id=?",[branch.id]))[0]!.id;
+  await db.query("INSERT INTO product_variants(id,tenant_id,product_id,sku,name,cost_price,sell_price,status,created_at,updated_at) VALUES('v2','tenant-1','p1','NO-COST','Tanpa modal',0,10000,'active',?,?)",[ts,ts]);
+  for(const [id,variant,qty] of [["warehouse-1","v1",2300],["warehouse-1","v2",1000],[warehouse,"v1",500]] as const){
+   await db.query("INSERT INTO stock_movements(id,tenant_id,branch_id,warehouse_id,variant_id,movement_type,quantity_milli,reference_type,reference_id,created_at) VALUES(?, 'tenant-1',?,?,?,'adjustment_in',?,'manual_adjustment',?,?)",[id+variant,id==="warehouse-1"?owner.branchId:branch.id,id,variant,qty,id+variant,ts]);
+  }
+  const date={startDate:"2026-12-18",endDate:"2026-12-18"};
+  const first=await getLocalReportData(db,{...owner,...date});
+  expect(first.stock).toMatchObject({knownValue:15000,missingCostRows:1,negativeRows:0});
+  expect(first.stock.rows.find(row=>row.sku==="NO-COST")?.value).toBeNull();
+  const second=await getLocalReportData(db,{...owner,...date,branchId:branch.id});
+  expect(second.branch.name).toBe("Cabang 2");
+  expect(second.stock).toMatchObject({knownValue:3000,missingCostRows:0,negativeRows:0});
+  expect(second.summary.transactions).toBe(0);
+  expect(second.purchasing.balance).toBe(0);
+  const role=await saveLocalTeamRole(db,{...owner,name:"Petugas laporan",permissions:["reports.view"]});
+  const staff=await saveLocalTeamStaff(db,{...owner,username:"reporter",fullName:"Petugas",passwordHash:"test-hash",roleId:role.id,branchIds:[owner.branchId]});
+  expect((await getLocalReportData(db,{...owner,...date,userId:staff.id})).branch.id).toBe(owner.branchId);
+  await expect(getLocalReportData(db,{...owner,...date,userId:staff.id,branchId:branch.id})).rejects.toThrow(/akses ke cabang/);
  });
 
  it("returns empty totals for an empty date range",async()=>{

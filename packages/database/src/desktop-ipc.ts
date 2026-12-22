@@ -107,7 +107,7 @@ export interface DesktopCommandMap {
   "inventory:stocktake-get": { input: { stocktakeId: string }; output: LocalStocktake | null };
   "inventory:stocktake-save": { input: { stocktakeId: string; counts: Array<{ itemId: string; countedQuantityMilli: number }> }; output: { saved: number } };
   "inventory:stocktake-finalize": { input: { stocktakeId: string }; output: { completed: true; movements: number; duplicate: boolean } };
-  "reports:get": { input: { startDate: string; endDate: string }; output: LocalReportData };
+  "reports:get": { input: { startDate: string; endDate: string; branchId?: string }; output: LocalReportData };
   "receivables:list": { input: { search?: string; status?: "open" | "partial" | "paid" | "all" }; output: LocalReceivableRow[] };
   "receivables:get": { input: { receivableId: string }; output: LocalReceivableDetail | null };
   "receivables:payment-methods": { input: undefined; output: LocalReceivablePaymentMethod[] };

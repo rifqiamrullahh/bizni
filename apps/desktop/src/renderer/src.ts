@@ -60,12 +60,7 @@ interface StockTransferSummary {
 interface ReceivableRow {id:string;invoiceNumber:string;customerName:string;branchName:string;originalAmount:number;paidAmount:number;balance:number;status:"open"|"partial"|"paid";dueDate:string|null;createdAt:string;paymentCount:number}
 interface ReceivablePaymentMethod {id:string;name:string;type:string}
 interface ReceivableDetail extends ReceivableRow {customerWhatsapp:string|null;payments:Array<{id:string;amount:number;reference:string|null;paidAt:string;methodName:string;createdByName:string}>}
-interface ReportData {
- summary:{startDate:string;endDate:string;transactions:number;grossSales:number;refunds:number;netSales:number;discounts:number;tax:number;paidAtSale:number;outstandingAtSale:number;currentOutstanding:number;receivablesCreated:number;receivablesCollected:number;cashIn:number;cashOut:number;expenses:number};
- daily:Array<{date:string;transactions:number;grossSales:number;refunds:number;netSales:number;paid:number}>;
- payments:Array<{methodName:string;type:string;amount:number;transactionCount:number}>;
- topProducts:Array<{productName:string;variantName:string;sku:string;quantityMilli:number;netSales:number}>;
-}
+type ReportData = import("../../../../packages/database/src/reports").LocalReportData;
 interface TeamRole {id:string;code:string;name:string;description:string|null;isSystem:boolean;permissions:Permission[];memberCount:number}
 interface TeamStaff {id:string;username:string;fullName:string;phone:string|null;status:"active"|"disabled";roleId:string;roleName:string;allBranches:boolean;branchIds:string[];createdAt:string;lastLoginAt:string|null}
 interface TeamBranch {id:string;code:string;name:string;status:"active"|"inactive"}
@@ -202,7 +197,7 @@ declare global {
       saveStocktake(input: { stocktakeId: string; counts: Array<{ itemId: string; countedQuantityMilli: number }> }): Promise<{ saved: number }>;
       finalizeStocktake(input: { stocktakeId: string }): Promise<{ completed: true; movements: number; duplicate: boolean }>;
       adjustInventory(input: { variantId: string; deltaMilli: number; unitCost: number; reason: string; clientTxId: string }): Promise<{ id: string; duplicate: boolean; quantityMilli: number }>;
-      getReports(input:{startDate:string;endDate:string}):Promise<ReportData>;
+      getReports(input:{startDate:string;endDate:string;branchId?:string}):Promise<ReportData>;
       listReceivables(input:{search?:string;status?:"open"|"partial"|"paid"|"all"}):Promise<ReceivableRow[]>;
       getReceivable(input:{receivableId:string}):Promise<ReceivableDetail|null>;
       listReceivablePaymentMethods():Promise<ReceivablePaymentMethod[]>;
@@ -1039,23 +1034,44 @@ async function renderReceivableDetail(session:Extract<BizniSession,{authenticate
   });
  }catch(error){host.textContent=error instanceof Error?error.message:"Detail piutang gagal dimuat.";}
 }
-async function renderReports(session:Extract<BizniSession,{authenticated:true}>,startDate?:string,endDate?:string):Promise<void>{
+function reportCards(cards:Array<[string,string]>):string {
+ return `<section class="stats-grid report-stats">${cards.map(([label,value])=>`<article class="stat-card"><span>${label}</span><strong>${value}</strong></article>`).join("")}</section>`;
+}
+function renderPurchaseReport(report:ReportData):string {
+ const p=report.purchasing,number=new Intl.NumberFormat("id-ID");
+ return `<div class="report-view" data-report-view="purchasing" hidden>
+ ${reportCards([["Jumlah pesanan (periode)",number.format(p.orders)],["Nilai pesanan (periode)",moneyFormat(p.orderedAmount)],["Dibayar (periode)",moneyFormat(p.paidInPeriod)],["Retur (periode)",moneyFormat(p.returnedInPeriod)],["Sisa tagihan saat ini",moneyFormat(p.balance)],["Lewat jatuh tempo saat ini",moneyFormat(p.overdueBalance)]])}
+ <section class="panel"><div class="section-heading"><div><h2>Rincian supplier</h2><p class="muted">Sisa tagihan dari seluruh pesanan aktif dikurangi pembayaran dan retur; mencakup barang yang belum diterima. Jatuh tempo kosong tidak dihitung terlambat.</p></div></div>
+ ${p.suppliers.length?`<div class="report-table-wrap" tabindex="0" role="region" aria-label="Rincian supplier"><table class="report-table"><thead><tr><th>Supplier</th><th>Pesanan</th><th>Nilai pesanan</th><th>Dibayar</th><th>Retur</th><th>Sisa saat ini</th><th>Terlambat saat ini</th></tr></thead><tbody>${p.suppliers.map(row=>`<tr><td>${escapeHtml(row.supplierName)}</td><td>${number.format(row.orders)}</td><td>${moneyFormat(row.orderedAmount)}</td><td>${moneyFormat(row.paidInPeriod)}</td><td>${moneyFormat(row.returnedInPeriod)}</td><td>${moneyFormat(row.balance)}</td><td>${moneyFormat(row.overdueBalance)}</td></tr>`).join("")}</tbody></table></div>`:'<p class="empty-state">Belum ada transaksi atau tagihan supplier.</p>'}</section>
+ </div>`;
+}
+function renderStockReport(report:ReportData):string {
+ const s=report.stock,number=new Intl.NumberFormat("id-ID");
+ return `<div class="report-view" data-report-view="stock" hidden>
+ ${reportCards([["Estimasi nilai stok bermodal",moneyFormat(s.knownValue)],["Gudang",number.format(s.warehouseCount)],["Stok tanpa harga modal",number.format(s.missingCostRows)],["Baris stok negatif",number.format(s.negativeRows)]])}
+ <section class="panel"><div class="section-heading"><div><h2>Persediaan per gudang</h2><p class="muted">Snapshot saat laporan dimuat, bukan nilai historis. Kuantitas × harga modal master saat ini; stok tanpa harga modal tidak termasuk estimasi. Stok negatif tetap ditampilkan.</p></div></div>
+ ${s.rows.length?`<label>Cari barang atau gudang<input type="search" id="stock-report-search" placeholder="Nama, SKU atau gudang" /></label><div class="report-table-wrap" tabindex="0" role="region" aria-label="Nilai persediaan"><table class="report-table"><thead><tr><th>Gudang</th><th>Produk</th><th>SKU</th><th>Kuantitas</th><th>Harga modal</th><th>Estimasi nilai</th></tr></thead><tbody id="stock-report-rows">${s.rows.map(row=>`<tr><td>${escapeHtml(row.warehouseName)}</td><td>${escapeHtml(row.productName)} · ${escapeHtml(row.variantName)}</td><td>${escapeHtml(row.sku)}</td><td>${quantityFormat(row.quantityMilli)}</td><td>${row.costPrice===0?"Belum diisi":moneyFormat(row.costPrice)}</td><td>${row.value===null?"—":moneyFormat(row.value)}</td></tr>`).join("")}</tbody></table></div><p id="stock-report-count" class="muted" role="status">${s.rows.length} baris stok</p>`:'<p class="empty-state">Belum ada saldo persediaan pada cabang ini.</p>'}</section>
+ </div>`;
+}
+async function renderReports(session:Extract<BizniSession,{authenticated:true}>,startDate?:string,endDate?:string,branchId=session.branchId,tab="sales"):Promise<void>{
  if(!appRoot)return;
  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const from=startDate??new Date(Date.parse(today+"T00:00:00Z")-6*86_400_000).toISOString().slice(0,10);
  const to=endDate??today;
+ const branches=await window.bizni.listBranches().catch(()=>[{id:session.branchId,name:session.branchName,code:""}]);
+ const selectedBranch=branches.some(branch=>branch.id===branchId)?branchId:session.branchId;
  appRoot.innerHTML=`
- <div class="page-heading"><div><p class="eyebrow">ANALISIS USAHA</p><h1>Laporan usaha</h1><p class="description">Ringkasan penjualan, retur, pembayaran, produk, piutang dan pergerakan kas. Periode mengikuti tanggal operasional WIB.</p></div><div class="heading-actions"><button id="reports-back" class="secondary" type="button">Dashboard</button></div></div>
- <section class="panel"><form id="reports-filter" class="form-grid"><label>Tanggal awal<input type="date" name="startDate" value="${escapeHtml(from)}" required/></label><label>Tanggal akhir<input type="date" name="endDate" value="${escapeHtml(to)}" required/></label><div class="form-actions"><button type="submit">Tampilkan laporan</button></div></form></section>
+ <div class="page-heading"><div><h1>Laporan usaha</h1><p class="description">Laporan penjualan, supplier, kas, dan persediaan per cabang.</p></div><div class="heading-actions"><button id="reports-back" class="secondary" type="button">Dashboard</button></div></div>
+ <section class="panel"><form id="reports-filter" class="report-filter"><label>Cabang<select name="branchId" id="report-branch">${branches.map(branch=>`<option value="${escapeHtml(branch.id)}" ${branch.id===selectedBranch?"selected":""}>${escapeHtml(branch.name)}</option>`).join("")}</select></label><label>Tanggal awal<input type="date" name="startDate" value="${escapeHtml(from)}" required/></label><label>Tanggal akhir<input type="date" name="endDate" value="${escapeHtml(to)}" required/></label><div class="form-actions"><button type="submit">Tampilkan laporan</button></div></form></section>
  <div id="report-content"><p class="muted">Memuat laporan…</p></div>`;
  document.querySelector("#reports-back")?.addEventListener("click",()=>void renderHome(session));
  document.querySelector<HTMLFormElement>("#reports-filter")?.addEventListener("submit",event=>{
   event.preventDefault();const data=new FormData(event.currentTarget as HTMLFormElement);
-  void renderReports(session,String(data.get("startDate")),String(data.get("endDate")));
+  void renderReports(session,String(data.get("startDate")),String(data.get("endDate")),String(data.get("branchId")),document.querySelector("[data-report-tab][aria-pressed=true]")?.getAttribute("data-report-tab")??"sales");
  });
  const host=document.getElementById("report-content");
  try{
-  const report=await window.bizni.getReports({startDate:from,endDate:to});if(!host)return;
+  const report=await window.bizni.getReports({startDate:from,endDate:to,branchId:selectedBranch});if(!host)return;
   const summary=report.summary,number=new Intl.NumberFormat("id-ID");
   const cards=[
    ["Transaksi",number.format(summary.transactions)],["Penjualan kotor",moneyFormat(summary.grossSales)],
@@ -1067,7 +1083,13 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
    ["Pengeluaran",moneyFormat(summary.expenses)]
   ];
   host.innerHTML=`
-   <div class="section-heading"><div><p class="eyebrow">EKSPOR DATA</p><h2>Unduh laporan</h2></div><button id="export-report-csv" class="secondary" type="button">Ekspor CSV</button></div>
+   <div class="report-toolbar"><div><strong id="report-branch-name">${escapeHtml(report.branch.name)}</strong><p class="muted">${escapeHtml(from)} – ${escapeHtml(to)} · WIB</p></div><button id="export-report-csv" class="secondary" type="button">Ekspor semua (CSV)</button></div>
+   <div class="report-tabs" role="group" aria-label="Jenis laporan">
+    <button type="button" class="secondary" data-report-tab="sales" aria-pressed="false">${svgIcon("chart")} Penjualan & kas</button>
+    <button type="button" class="secondary" data-report-tab="purchasing" aria-pressed="false">${svgIcon("truck")} Pembelian & supplier</button>
+    <button type="button" class="secondary" data-report-tab="stock" aria-pressed="false">${svgIcon("warehouse")} Nilai persediaan</button>
+   </div>
+   <div class="report-view" data-report-view="sales" hidden>
    <section class="stats-grid report-stats">${cards.map(([label,value])=>`<article class="stat-card"><span>${label}</span><strong>${value}</strong></article>`).join("")}</section>
    <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">TREN HARIAN</p><h2>Penjualan per hari</h2></div></div>
     ${report.daily.length?`<div class="report-table-wrap"><table class="report-table"><thead><tr><th>Tanggal</th><th>Transaksi</th><th>Penjualan kotor</th><th>Retur</th><th>Penjualan bersih</th><th>Dibayar saat transaksi</th></tr></thead><tbody>${report.daily.map(row=>`<tr><td>${escapeHtml(new Date(row.date+"T00:00:00+07:00").toLocaleDateString("id-ID"))}</td><td>${number.format(row.transactions)}</td><td>${moneyFormat(row.grossSales)}</td><td>${moneyFormat(row.refunds)}</td><td>${moneyFormat(row.netSales)}</td><td>${moneyFormat(row.paid)}</td></tr>`).join("")}</tbody></table></div>`:'<p class="muted">Belum ada transaksi pada periode ini.</p>'}
@@ -1077,12 +1099,26 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
    </section>
    <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">PRODUK TERLARIS</p><h2>Penjualan per produk</h2></div></div>
     ${report.topProducts.length?`<div class="report-table-wrap"><table class="report-table"><thead><tr><th>Produk</th><th>SKU</th><th>Qty bersih</th><th>Penjualan bersih item</th></tr></thead><tbody>${report.topProducts.map(row=>`<tr><td>${escapeHtml(row.productName)} · ${escapeHtml(row.variantName)}</td><td>${escapeHtml(row.sku)}</td><td>${quantityFormat(row.quantityMilli)}</td><td>${moneyFormat(row.netSales)}</td></tr>`).join("")}</tbody></table></div>`:'<p class="muted">Belum ada penjualan produk pada periode ini.</p>'}
-   </section>`;
+   </section></div>
+   ${renderPurchaseReport(report)}
+   ${renderStockReport(report)}`;
+  function chooseReportTab(value:string){
+   host!.querySelectorAll<HTMLButtonElement>("[data-report-tab]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.reportTab===value)));
+   host!.querySelectorAll<HTMLElement>("[data-report-view]").forEach(view=>view.hidden=view.dataset.reportView!==value);
+  }
+  host.querySelectorAll<HTMLButtonElement>("[data-report-tab]").forEach(button=>button.addEventListener("click",()=>chooseReportTab(button.dataset.reportTab!)));
+  chooseReportTab(["sales","purchasing","stock"].includes(tab)?tab:"sales");
+  host.querySelector<HTMLInputElement>("#stock-report-search")?.addEventListener("input",event=>{
+   const query=(event.currentTarget as HTMLInputElement).value.trim().toLocaleLowerCase("id-ID");
+   let visible=0;host.querySelectorAll<HTMLTableRowElement>("#stock-report-rows tr").forEach((row,index)=>{const data=report.stock.rows[index]!;row.hidden=![data.warehouseName,data.productName,data.variantName,data.sku].join(" ").toLocaleLowerCase("id-ID").includes(query);if(!row.hidden)visible++;});
+   host.querySelector("#stock-report-count")!.textContent=visible+" dari "+report.stock.rows.length+" baris stok";
+  });
   document.querySelector<HTMLButtonElement>("#export-report-csv")?.addEventListener("click",()=>{
-   const cell=(v:string|number)=>String.fromCharCode(34)+String(v).replace(/"/g,String.fromCharCode(34,34))+String.fromCharCode(34);
+   const cell=(v:string|number)=>{const raw=String(v);const safe=typeof v==="string"&&/^[\s]*[=+@-]/.test(raw)&&!/^[-+]?[0-9]+(?:\.[0-9]+)?$/.test(raw)?"'"+raw:raw;return '"'+safe.replace(/"/g,'""')+'"';};
    const rows:string[][]=[
     ["Bagian","Tanggal/Produk/Metode","Rincian","Jumlah","Nominal"],
     ["Periode",from,to,"",""],
+    ["Cabang",report.branch.name,"","",""],
     ["Ringkasan","Transaksi","","",String(summary.transactions)],
     ["Ringkasan","Penjualan kotor","","",String(summary.grossSales)],
     ["Ringkasan","Retur","","",String(summary.refunds)],
@@ -1099,12 +1135,16 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
     ["Ringkasan","Pengeluaran","","",String(summary.expenses)],
     ...report.daily.map(row=>["Harian",row.date,String(row.transactions)+" transaksi",String(row.netSales),String(row.paid)]),
     ...report.payments.map(row=>["Pembayaran",row.methodName,row.type,String(row.transactionCount),String(row.amount)]),
-    ...report.topProducts.map(row=>["Produk",row.productName,row.variantName+" · "+row.sku,String(row.quantityMilli/1000),String(row.netSales)])
+    ...report.topProducts.map(row=>["Produk",row.productName,row.variantName+" · "+row.sku,String(row.quantityMilli/1000),String(row.netSales)]),
+    [],["Pembelian","Supplier","Pesanan periode","Nilai pesanan periode","Dibayar periode","Retur periode","Sisa saat ini","Lewat jatuh tempo saat ini"],
+    ...report.purchasing.suppliers.map(row=>["Supplier",row.supplierName,String(row.orders),String(row.orderedAmount),String(row.paidInPeriod),String(row.returnedInPeriod),String(row.balance),String(row.overdueBalance)]),
+    [],["Stok saat ini","Gudang","Produk","Varian","SKU","Kuantitas","Harga modal saat ini","Estimasi nilai"],
+    ...report.stock.rows.map(row=>["Stok",row.warehouseName,row.productName,row.variantName,row.sku,String(row.quantityMilli/1000),row.costPrice===0?"Belum diisi":String(row.costPrice),row.value===null?"":String(row.value)])
    ];
    const content=String.fromCharCode(0xfeff)+rows.map(row=>row.map(cell).join(",")).join(String.fromCharCode(13,10));
    const blob=new Blob([content],{type:"text/csv;charset=utf-8"});
    const url=URL.createObjectURL(blob),link=document.createElement("a");
-   link.href=url;link.download="bizni-laporan-"+from+"-"+to+".csv";
+   link.href=url;link.download="bizni-laporan-"+report.branch.name.replace(/[^a-zA-Z0-9_-]/g,"-")+"-"+from+"-"+to+".csv";
    document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
   });
  }catch(error){if(host)host.innerHTML=`<p class="message error">${escapeHtml(error instanceof Error?error.message:"Laporan gagal dimuat.")}</p>`;}

@@ -1,6 +1,16 @@
 # Bizni Desktop — Feature Parity Register
 Lihat [perubahan operasional 0.1.2](OFFLINE_012.md) untuk pembaruan setelah audit di bawah.
 
+## Pembaruan 0.1.5
+
+- Laporan usaha memiliki filter cabang dengan akses berdasarkan peran, tanpa mengubah cabang aktif kasir.
+- Laporan pembelian memisahkan nilai pesanan, pembayaran, dan retur pada periode WIB dari sisa tagihan/komitmen pesanan saat ini, termasuk jatuh tempo. Tidak menyamakan pesanan belum diterima dengan hutang faktur terverifikasi.
+- Laporan persediaan menampilkan saldo per gudang dikalikan harga modal master saat ini. Harga modal nol ditandai belum terisi dan dikecualikan dari estimasi. Ini bukan valuasi historis, FIFO, atau laporan akuntansi.
+- Ekspor CSV gabungan memuat cabang, periode, penjualan/kas, pembelian/supplier dan persediaan. Pencarian stok berdasarkan SKU, produk atau gudang.
+- Tetap menggunakan SQLite skema 22. Tidak diperlukan koneksi untuk fitur di atas.
+- Pengujian SQLite mencakup pengembalian barang, pembayaran bertahap, pemisahan cabang, harga modal kosong, dan penolakan akses cabang yang tidak ditugaskan. Lihat CI artefak build untuk status pengujian Windows.
+
+
 Updated: 19 December 2026  
 Target branch: `desktop-migration`  
 Reference: existing SaaS application on this repository  
