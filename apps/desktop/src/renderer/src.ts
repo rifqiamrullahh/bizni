@@ -5,6 +5,7 @@ import type {MasterInput,ProfileInput} from "../../../../packages/database/src/s
 import { computeDiscount, computeCart, resolveUnitPrice, type PricedVariant } from "../../../../packages/domain/src/pricing";
 import type { Permission } from "../../../../packages/domain/src/permissions";
 export {};
+declare const __BIZNI_BUILD__: string;
 
 interface BizniAppVersion { version: string; platform: string }
 interface BizniDatabaseStatus { ready: boolean; schemaVersion: number }
@@ -484,7 +485,8 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
   appRoot.innerHTML = `
     <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
     <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-    <div class="heading-actions"><button id="profile-btn" class="secondary">Profil</button><button id="branch-button" class="secondary" type="button">Cabang</button><button id="pos-button" type="button">Buka kasir</button><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="loyalty-button" class="secondary" type="button">Member & poin</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="receivables-button" class="secondary" type="button">Piutang</button><button id="reports-button" class="secondary" type="button">Laporan</button><button id="cash-history-button" class="secondary" type="button">Riwayat kas</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></div>
+<div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button></div></div>
+    <div class="dashboard-workspace"><nav class="dashboard-nav panel" aria-label="Menu operasional"><div class="dashboard-nav-group"><p>Operasional</p><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="loyalty-button" class="secondary" type="button">Member & poin</button></div><div class="dashboard-nav-group"><p>Keuangan</p><button id="receivables-button" class="secondary" type="button">Piutang</button><button id="reports-button" class="secondary" type="button">Laporan</button><button id="cash-history-button" class="secondary" type="button">Riwayat kas</button></div><div class="dashboard-nav-group"><p>Pengaturan</p><button id="branch-button" class="secondary" type="button">Cabang</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="profile-btn" class="secondary">Profil</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></nav><div class="dashboard-content">
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
@@ -493,7 +495,7 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
     </section>
     <section id="week-panel" class="panel recent-panel" hidden></section>
     <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">AKTIVITAS</p><h2>Transaksi terbaru</h2></div></div><div id="recent-sales"><p class="muted">Memuat transaksi…</p></div></section>
-    <div class="dashboard-footer"><span>Data tersimpan di perangkat ini.</span></div>`;
+    <div class="dashboard-footer"><span>Data tersimpan di perangkat ini.</span></div></div></div>`;
   document.onkeydown = null;
   document.querySelector<HTMLButtonElement>("#profile-btn")!.onclick=()=>void openProfile().catch(e=>alert(e.message));
   document.querySelector<HTMLButtonElement>("#branch-button")!.onclick = async () => {
@@ -1026,7 +1028,7 @@ const PERMISSION_LABELS:Record<Permission,string>={
 async function renderTeam(session:Extract<BizniSession,{authenticated:true}>):Promise<void>{
  if(!appRoot)return;
  let roles:TeamRole[]=[],staff:TeamStaff[]=[],branches:TeamBranch[]=[];
- try{[roles,staff,branches]=await Promise.all([window.bizni.listTeamRoles(),window.bizni.listTeamStaff(),window.bizni.listTeamBranches()]);}
+ try{roles=await window.bizni.listTeamRoles(); [staff,branches]=await Promise.all([window.bizni.listTeamStaff(),window.bizni.listTeamBranches()]);}
  catch(error){appRoot.innerHTML=`<div class="page-heading"><div><p class="eyebrow">PENGELOLAAN TIM</p><h1>Staf & hak akses</h1><p class="description">${escapeHtml(error instanceof Error?error.message:"Data tim tidak dapat dimuat.")}</p></div><button id="team-back" class="secondary" type="button">Dashboard</button></div>`;document.querySelector("#team-back")?.addEventListener("click",()=>void renderHome(session));return;}
  const groups=[
   {name:"Dashboard & kasir",codes:["dashboard.view","pos.access"]},
@@ -1039,14 +1041,14 @@ async function renderTeam(session:Extract<BizniSession,{authenticated:true}>):Pr
  appRoot.innerHTML=`
  <div class="page-heading"><div><p class="eyebrow">PENGELOLAAN TIM</p><h1>Staf & hak akses</h1><p class="description">Buat akun staf lokal, atur peran, dan batasi akses berdasarkan cabang. Akun disimpan di perangkat ini.</p></div><div class="heading-actions"><button id="team-back" class="secondary" type="button">Dashboard</button></div></div>
  <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">AKUN PENGGUNA</p><h2>Daftar staf</h2></div><button id="new-staff" type="button">+ Tambah staf</button></div>
- <div id="team-staff-list">${staff.length?staff.map(person=>`<div class="sale-row"><div><strong>${escapeHtml(person.fullName)}</strong><span>@${escapeHtml(person.username)} · ${escapeHtml(person.roleName)} · ${person.allBranches?"Semua cabang":person.branchIds.length+" cabang"}</span><span>${person.status==="active"?"Aktif":"Dinonaktifkan"}</span></div><button class="secondary team-edit-staff" data-id="${escapeHtml(person.id)}" type="button">Ubah</button></div>`).join(""):'<p class="muted">Belum ada akun staf.</p>'}</div>
+ <div id="team-staff-list">${staff.length?staff.map(person=>`<div class="sale-row"><div><strong>${escapeHtml(person.fullName)}</strong><span>@${escapeHtml(person.username)} · ${escapeHtml(person.roleName)} · ${person.allBranches?"Semua cabang":person.branchIds.length+" cabang"}</span><span>${person.status==="active"?"Aktif":"Dinonaktifkan"}</span></div>${roles.find(role=>role.id===person.roleId)?.code==="owner"?"":`<button class="secondary team-edit-staff" data-id="${escapeHtml(person.id)}" type="button">Ubah</button>`}</div>`).join(""):'<p class="muted">Belum ada akun staf.</p>'}</div>
  <form id="team-staff-form" class="panel form-grid" hidden><input type="hidden" name="id"/>
  <h2 id="staff-form-title">Tambah staf</h2>
  <label>Nama lengkap<input name="fullName" required minlength="2" maxlength="120"/></label>
  <label>Username<input name="username" required minlength="3" maxlength="60" autocomplete="off"/></label>
  <label>Kata sandi <span class="muted">(wajib untuk staf baru, kosongkan saat tidak diubah)</span><input name="password" type="password" minlength="8" maxlength="256" autocomplete="new-password"/></label>
  <label>Nomor telepon<input name="phone" maxlength="20"/></label>
- <label>Peran<select name="roleId" required>${roles.filter(role=>!role.isSystem).map(role=>`<option value="${escapeHtml(role.id)}">${escapeHtml(role.name)}</option>`).join("")}</select></label>
+ <label>Peran<select name="roleId" required><option value="">Pilih peran</option>${roles.filter(role=>!role.isSystem && role.code!=="owner").map(role=>`<option value="${escapeHtml(role.id)}">${escapeHtml(role.name)}</option>`).join("")}</select></label>
  <label>Status<select name="status"><option value="active">Aktif</option><option value="disabled">Nonaktif</option></select></label>
  <fieldset class="team-branches"><legend>Akses cabang</legend><div class="checkbox-grid">${branches.filter(b=>b.status==="active").map(b=>`<label><input type="checkbox" name="branchIds" value="${escapeHtml(b.id)}"/> ${escapeHtml(b.name)}</label>`).join("")}</div><label><input type="checkbox" name="allBranches"/> Akses semua cabang (termasuk cabang baru)</label></fieldset>
  <p id="team-staff-message" class="message" role="status"></p><div class="form-actions"><button type="submit">Simpan staf</button><button id="cancel-staff" class="secondary" type="button">Batal</button></div></form>
@@ -1063,7 +1065,7 @@ async function renderTeam(session:Extract<BizniSession,{authenticated:true}>):Pr
  const roleForm=document.querySelector<HTMLFormElement>("#team-role-form")!;
  const resetStaff=()=>{staffForm.reset();staffForm.hidden=true;staffForm.querySelector<HTMLInputElement>('input[name="id"]')!.value="";};
  const resetRole=()=>{roleForm.reset();roleForm.hidden=true;roleForm.querySelector<HTMLInputElement>('input[name="id"]')!.value="";};
- document.querySelector("#new-staff")?.addEventListener("click",()=>{resetStaff();staffForm.hidden=false;document.getElementById("staff-form-title")!.textContent="Tambah staf";staffForm.querySelector<HTMLInputElement>('input[name="branchIds"]')?.click();staffForm.scrollIntoView({behavior:"smooth",block:"center"});staffForm.querySelector<HTMLInputElement>('input[name="fullName"]')?.focus();});
+ document.querySelector("#new-staff")?.addEventListener("click",()=>{resetStaff();staffForm.hidden=false;document.getElementById("staff-form-title")!.textContent="Tambah staf";const branch=staffForm.querySelector<HTMLInputElement>('input[name="branchIds"]');if(branch)branch.checked=true;const cashier=roles.find(role=>role.code==="cashier"&&!role.isSystem);if(cashier)(staffForm.elements.namedItem("roleId") as HTMLSelectElement).value=cashier.id;staffForm.scrollIntoView({behavior:"smooth",block:"center"});staffForm.querySelector<HTMLInputElement>('input[name="fullName"]')?.focus();});
  document.querySelector("#new-role")?.addEventListener("click",()=>{resetRole();roleForm.hidden=false;roleForm.scrollIntoView({behavior:"smooth",block:"center"});});
  document.querySelector("#cancel-staff")?.addEventListener("click",resetStaff);
  document.querySelector("#cancel-role")?.addEventListener("click",resetRole);
@@ -2372,6 +2374,12 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
             <div class="section-heading"><div><p class="eyebrow">PEMBAYARAN</p><h2 id="pos-payment-title">Selesaikan pembayaran</h2></div>
               <button id="pos-payment-close" class="secondary small" type="button">Tutup</button></div>
             <div class="payment-total"><span>Total belanja</span><strong id="pos-payment-total">Rp0</strong></div>
+            <p id="pos-method-summary" class="payment-method-summary">Tunai</p>
+            <label>Jumlah pembayaran (Rp)<input id="pos-tendered" type="number" min="0" step="1" value="" inputmode="numeric" /></label>
+            <div class="pos-change"><span>Kembalian</span><strong id="pos-change">Rp0</strong></div>
+            <p id="pos-payment-message" class="message" role="alert"></p>
+            <button id="pos-checkout" class="pos-submit" type="button" disabled>Enter · Simpan & cetak nota</button>
+            <details class="payment-options"><summary>Metode lain, pelanggan, diskon & piutang</summary><div class="payment-option-fields">
             <label>Pelanggan (opsional)<select id="pos-customer"><option value="">Pelanggan umum</option></select></label>
             <div class="form-grid"><label>Diskon transaksi<input id="pos-discount" maxlength="16" placeholder="5000 atau 10%"></label><label>Ongkir (Rp)<input id="pos-shipping" type="number" min="0" step="1" value="0"></label></div>
             <label>Tukar poin (opsional)<input id="pos-redeem-points" type="number" min="0" step="1" value="0" /></label>
@@ -2382,11 +2390,8 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
             <p id="pos-payment-breakdown" class="muted">Pembayaran pertama: Rp0</p>
             <label>Sisa yang dijadikan piutang (Rp)<input id="pos-due" type="number" min="0" step="1" value="0" /></label>
             <label id="due-label" hidden>Jatuh tempo<input type="date" id="pos-due-date" /></label>
-            <label>Uang diterima metode pertama (Rp)<input id="pos-tendered" type="number" min="0" step="1" value="0" /></label>
-            <div class="pos-change"><span>Kembalian</span><strong id="pos-change">Rp0</strong></div>
             <label>Catatan (opsional)<input id="pos-note" maxlength="500" placeholder="Catatan transaksi" /></label>
-            <p id="pos-payment-message" class="message" role="alert"></p>
-            <button id="pos-checkout" class="pos-submit" type="button" disabled>Selesaikan Transaksi & Cetak Nota</button>
+            </div></details>
             <button id="pos-cancel-recovery" class="secondary" type="button" hidden>Batalkan transaksi tertahan</button>
           </section>
         </div>
@@ -2496,8 +2501,10 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       tenderedInput.disabled = firstAmount <= 0 || method?.type !== "cash";
       if (firstAmount <= 0) tenderedInput.value = "0";
       if (method?.type !== "cash") tenderedInput.value = String(Math.max(0, firstAmount));
-      else if (Number(tenderedInput.value) === 0 || Number(tenderedInput.value) === quoteTotal) tenderedInput.value = String(Math.max(0, firstAmount));
+
     }
+    const methodSummary = document.getElementById("pos-method-summary");
+    if (methodSummary) methodSummary.textContent = method?.name ?? "Metode pembayaran belum tersedia";
     const changeEl = document.getElementById("pos-change");
     const tendered = Number(tenderedInput?.value ?? 0);
     if (changeEl) changeEl.textContent = moneyFormat(Math.max(0, tendered - firstAmount));
@@ -2599,23 +2606,30 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       if(!d.open)controls.stop();else d.addEventListener("close",()=>controls.stop(),{once:true});
     }catch{toolError(d,"Kamera tidak tersedia. Periksa izin kamera atau gunakan pemindai USB.")}
   };
-  document.querySelector<HTMLFormElement>("#pos-search")?.addEventListener("submit", async event => {
+  let scanQueue = Promise.resolve();
+  let pendingScans = 0;
+  document.querySelector<HTMLFormElement>("#pos-search")?.addEventListener("submit", event => {
     event.preventDefault();
-    const data = new FormData(event.currentTarget as HTMLFormElement);
-    if (itemsElement) itemsElement.innerHTML = '<p class="muted">Mencari produk…</p>';
-    try {
-      const term=String(data.get("search")??"").trim();
-      catalog=await window.bizni.getPosCatalog({search:term});renderCatalog();
-      const matches=catalog.filter(item=>item.barcode===term||item.sku===term);
-      if(term && matches.length===1 && !checkoutRecoveryRequired && !checkoutInProgress){
-        const button=Array.from(itemsElement?.querySelectorAll<HTMLButtonElement>("[data-add]")??[]).find(b=>b.dataset.add===matches[0]!.variantId);
-        button?.click();
-        const field=document.querySelector<HTMLInputElement>("#pos-search input")!;
-        if(field.value.trim()===term)field.value="";
-        field.focus();
-      }
-    }
-    catch(error) { if(itemsElement) itemsElement.textContent = error instanceof Error ? error.message : "Katalog gagal dimuat."; }
+    if (checkoutInProgress || checkoutRecoveryRequired || !paymentModal?.hidden) return;
+    const field = (event.currentTarget as HTMLFormElement).querySelector<HTMLInputElement>('input[name="search"]')!;
+    const term = field.value.trim();
+    field.value = "";
+    field.focus();
+    pendingScans++;
+    scanQueue = scanQueue.then(async () => {
+      try {
+        catalog = await window.bizni.getPosCatalog({search:term});
+        if (!field.isConnected) return;
+        renderCatalog();
+        const matches=catalog.filter(item=>item.barcode===term||item.sku===term);
+        if (term && matches.length===1 && !checkoutRecoveryRequired && !checkoutInProgress) {
+          const button=Array.from(itemsElement?.querySelectorAll<HTMLButtonElement>("[data-add]")??[]).find(b=>b.dataset.add===matches[0]!.variantId);
+          button?.click();
+        }
+      } catch(error) {
+        if(itemsElement) itemsElement.textContent = error instanceof Error ? error.message : "Katalog gagal dimuat.";
+      } finally { pendingScans--; }
+    });
   });
   document.querySelector<HTMLButtonElement>("#pos-clear")?.addEventListener("click", () => { cart.clear(); renderCart(); renderTotals(); });
   document.querySelector<HTMLButtonElement>("#pos-suspend")?.addEventListener("click", async () => {
@@ -2707,18 +2721,26 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       if (message) { message.className = "message error"; message.textContent = error instanceof Error ? error.message : "Gagal menutup kas."; }
     }
   });
-  paymentSelect?.addEventListener("change", renderTotals);
+  paymentSelect?.addEventListener("change", () => { if(tenderedInput) tenderedInput.value=""; renderTotals(); if(selectedMethod()?.type==="cash") tenderedInput?.focus(); });
   customerSelect?.addEventListener("change", () => { if(redeemPointsInput && !customerSelect.value) redeemPointsInput.value="0"; renderCart(); renderTotals(); });
   redeemPointsInput?.addEventListener("input", renderTotals);
-  const closePayment = () => { if (checkoutRecoveryRequired || checkoutInProgress) return; if (paymentModal) paymentModal.hidden = true; };
-  openPaymentButton?.addEventListener("click", () => {
-    if (!cart.size || !paymentModal) return;
+  const closePayment = () => { if (checkoutRecoveryRequired || checkoutInProgress) return; if (paymentModal) paymentModal.hidden = true; document.querySelector<HTMLInputElement>('#pos-search input[name="search"]')?.focus(); };
+  const openPayment = async () => {
+    if (pendingScans) await scanQueue;
+    if (!cart.size || !paymentModal || !paymentModal.isConnected || checkoutInProgress || checkoutRecoveryRequired) return;
+    if (paymentModal.hidden) {
+      const cashMethod=paymentMethods.find(method=>method.type==="cash");
+      if(cashMethod && paymentSelect) paymentSelect.value=cashMethod.id;
+      if(tenderedInput) tenderedInput.value="";
+      const details=paymentModal.querySelector("details"); if(details) details.open=false;
+    }
     if (paymentMessage) { paymentMessage.textContent = ""; paymentMessage.className = "message"; }
     paymentModal.hidden = false;
     renderTotals();
     if (selectedMethod()?.type === "cash") { tenderedInput?.focus(); tenderedInput?.select(); }
-    else paymentSelect?.focus();
-  });
+    else { const details=paymentModal.querySelector("details"); if(details) details.open=true; paymentSelect?.focus(); }
+  };
+  openPaymentButton?.addEventListener("click", () => void openPayment());
   document.querySelector<HTMLButtonElement>("#pos-payment-close")?.addEventListener("click", closePayment);
   paymentModal?.addEventListener("click", event => { if (event.target === paymentModal) closePayment(); });
   for(const input of [shipping,orderDiscount])input.addEventListener("input",renderTotals);
@@ -2839,6 +2861,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         document.querySelector<HTMLButtonElement>("#receipt-return")?.addEventListener("click", () => void renderPos(session));
         return;
       }
+      document.onkeydown = null;
       const receiptTime = new Date().toLocaleString("id-ID");
       document.documentElement.style.setProperty("--receipt-width", readPrintSettings().paperWidth + "mm");
       appRoot.innerHTML = `
@@ -2889,26 +2912,31 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   });
   document.onkeydown = event => {
     if (document.querySelector("dialog[open]")) return;
+    if (checkoutInProgress) { event.preventDefault(); return; }
     const target = event.target as HTMLElement | null;
     const typing = !!target && (target.matches("input,textarea,select") || target.isContentEditable);
     if (event.key === "Escape") {
       event.preventDefault();
-      if (paymentModal && !paymentModal.hidden) { closePayment(); openPaymentButton?.focus(); return; }
+      if (paymentModal && !paymentModal.hidden) { closePayment(); return; }
       if (cart.size && !window.confirm("Keranjang masih berisi barang. Keluar ke dashboard dan membuang keranjang?")) return;
       document.onkeydown = null; void renderHome(session); return;
     }
     if (event.key === "F2") {
-      event.preventDefault(); const search = document.querySelector<HTMLInputElement>('#pos-search input[name="search"]'); search?.focus(); search?.select(); return;
+      event.preventDefault(); if (paymentModal && !paymentModal.hidden) return; const search = document.querySelector<HTMLInputElement>('#pos-search input[name="search"]'); search?.focus(); search?.select(); return;
     }
     if (event.key === "F8") {
       event.preventDefault();
-      if (!cart.size) { if (message) message.textContent = "Tambahkan barang terlebih dahulu."; return; }
-      if (checkoutInProgress || checkoutRecoveryRequired) return;
-      if (paymentModal?.hidden && paymentSelect) {
-        const cashMethod = paymentMethods.find(method => method.type === "cash");
-        if (cashMethod) paymentSelect.value = cashMethod.id;
+      if (!cart.size && !pendingScans) { if (message) message.textContent = "Tambahkan barang terlebih dahulu."; return; }
+      void openPayment();
+      return;
+    }
+    if (paymentModal && !paymentModal.hidden) {
+      if (event.key === "Tab") {
+        const controls=[...paymentModal.querySelectorAll<HTMLElement>("button, input, select, summary")].filter(el=>!el.matches(":disabled") && el.getClientRects().length>0);
+        const first=controls[0],last=controls.at(-1);
+        if(event.shiftKey && document.activeElement===first){event.preventDefault();last?.focus();}
+        else if(!event.shiftKey && document.activeElement===last){event.preventDefault();first?.focus();}
       }
-      openPaymentButton?.click();
       return;
     }
     if (!typing && event.ctrlKey && event.key === "Backspace") {
@@ -2956,7 +2984,10 @@ async function initialize(): Promise<void> {
   try {
     applyBranding();
     const [appVersion, database] = await Promise.all([window.bizni.getVersion(), window.bizni.getDatabaseStatus()]);
-    if (version) version.textContent = `Versi ${appVersion.version} · ${appVersion.platform} · SQLite ${database.schemaVersion}`;
+    document.title = `Bizni Desktop ${appVersion.version}`;
+    if (version) version.textContent = `Versi ${appVersion.version} · Build ${__BIZNI_BUILD__} · ${appVersion.platform} · SQLite ${database.schemaVersion}`;
+    const subtitle = document.querySelector(".brand-subtitle");
+    if (subtitle) subtitle.textContent = `Desktop ${appVersion.version} · Offline lokal`;
     if (!database.ready) { if (appRoot) appRoot.innerHTML = '<h1>Database belum siap.</h1><p class="description">Periksa log aplikasi sebelum melanjutkan.</p>'; return; }
     const setup = await window.bizni.getSetupStatus();
     if (!setup.initialized) { renderSetup(); return; }

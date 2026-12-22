@@ -411,3 +411,31 @@ input:focus,.form-grid input:focus,.form-grid select:focus { border-color:var(--
   .pos-payment-dialog { max-height:calc(100vh - 24px); }
  }
 }
+
+/* 0.1.3: grouped navigation and cash-first checkout. */
+@media screen {
+  .dashboard-workspace { display:grid; grid-template-columns:244px minmax(0,1fr); gap:24px; align-items:start; }
+  .dashboard-nav { gap:20px; padding:16px; position:sticky; top:12px; }
+  .dashboard-nav-group { display:grid; gap:4px; }
+  .dashboard-nav-group p { margin:0 8px 5px; color:var(--muted); font-size:12px; font-weight:700; }
+  .dashboard-nav button { min-height:44px; text-align:left; background:transparent; color:var(--ink); padding:8px 10px; }
+  .dashboard-nav button:hover { background:#e9edf3; }
+  .dashboard-content { min-width:0; display:grid; gap:16px; }
+  .dashboard-content .stats-grid { margin:0; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); }
+  .dashboard-content .recent-panel { margin:0; }
+  .payment-method-summary { margin:0; color:#236144; font-weight:700; font-size:14px; }
+  .pos-payment-dialog { width:min(100%,580px); gap:12px; }
+  .pos-payment-dialog #pos-tendered { min-height:64px; font-size:32px; font-weight:700; }
+  .payment-options { border-top:1px solid var(--line); padding-top:8px; }
+  .payment-options summary { cursor:pointer; padding:12px 0; font-weight:650; color:var(--ink); }
+  .payment-options summary:focus-visible { outline:3px solid #2563eb; outline-offset:3px; }
+  .payment-option-fields { display:grid; gap:12px; padding:8px 0; }
+  @media(max-width:900px) {
+    .dashboard-workspace { grid-template-columns:minmax(0,1fr); gap:16px; }
+    .dashboard-nav { position:static; grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr)); }
+  }
+  @media(max-width:600px) {
+    .dashboard-nav { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .pos-payment-dialog { padding:18px; }
+  }
+}

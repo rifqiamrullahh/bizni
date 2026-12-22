@@ -26,6 +26,7 @@ export default defineConfig({
     },
   },
   renderer: {
+    define: { __BIZNI_BUILD__: JSON.stringify(process.env.GITHUB_SHA?.slice(0, 12) ?? "lokal") },
     root: resolve(projectDirectory, "src/renderer"),
     build: {
       rollupOptions: {

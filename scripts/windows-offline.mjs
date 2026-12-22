@@ -42,6 +42,7 @@ const run = (method, input) =>
 await boot();
 try {
   assert.equal((await run("getDatabaseStatus")).schemaVersion, 22);
+  assert.equal((await run("getVersion")).version, "0.1.3");
   const login = { username: "smoketest", password: "Local-test-321!" };
   await run("createBusiness", {
     ...login,
@@ -321,6 +322,80 @@ try {
   await run("login", { ...login, password: "New-test-987!" });
   assert.equal((await catalog()).quantityMilli, 2000);
   console.log("offline recovery OK");
+
+  // Exercise the installed renderer, not just IPC: owner creates a cashier,
+  // the new cashier scans two barcodes and completes F8 -> cash -> Enter.
+  await run("saveProduct", { product: { name: "Tas Uji", trackStock: true,
+    variants: [{ sku: "TAS-UI", barcode: "TAS001", name: "Biru",
+      sellPrice: 12000, costPrice: 5000, initialStockMilli: 3000 }] } });
+  await page.reload();
+  await page.locator("#team-button").click();
+  await page.locator("#new-staff").click();
+  const staffForm = page.locator("#team-staff-form");
+  const cashierOption = staffForm.locator('select[name="roleId"] option').filter({ hasText: /^Kasir$/ });
+  assert.equal(await cashierOption.count(), 1);
+  await staffForm.locator('[name="fullName"]').fill("Kasir UI");
+  await staffForm.locator('[name="username"]').fill("kasir.ui");
+  await staffForm.locator('[name="password"]').fill("Kasir-test-123!");
+  await staffForm.locator('[name="roleId"]').selectOption({ label: "Kasir" });
+  await staffForm.getByLabel("Pusat", { exact: true }).check();
+  await staffForm.locator('button[type="submit"]').click();
+  await page.locator("#team-staff-list").getByText("Kasir UI", { exact: true }).waitFor();
+  await page.locator("#team-back").click();
+  await page.locator("#logout-button").click();
+  await page.locator('#login-form [name="username"]').fill("kasir.ui");
+  await page.locator('#login-form [name="password"]').fill("Kasir-test-123!");
+  await page.locator('#login-form button[type="submit"]').click();
+  await page.locator("#pos-button").click();
+  await page.locator('#cash-open-form [name="openingCash"]').fill("0");
+  await page.locator('#cash-open-form button[type="submit"]').click();
+
+  // Replace only the physical printer boundary on the runner. The actual
+  // installed UI, Electron IPC, pricing and SQLite commit are exercised.
+  await app.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents;
+    globalThis.__bizniPrintJobs = [];
+    contents.getPrintersAsync = async () => [];
+    contents.print = (options, callback) => {
+      contents.executeJavaScript('document.querySelector(".receipt-print")?.textContent').then(receipt => {
+        globalThis.__bizniPrintJobs.push({ options, receipt });
+        callback(true, "");
+      }, error => callback(false, String(error)));
+    };
+  });
+  const search = page.locator('#pos-search input[name="search"]');
+  await page.waitForFunction(() => document.activeElement?.matches('#pos-search input'));
+  await search.fill("KAIN001");
+  await search.press("Enter");
+  await search.fill("TAS001");
+  await search.press("Enter");
+  await page.keyboard.press("F8");
+  const tender = page.locator("#pos-tendered");
+  await page.waitForFunction(() => document.activeElement?.id === "pos-tendered");
+  assert.equal(await tender.inputValue(), "");
+  assert.match(await page.locator("#pos-payment-total").textContent(), /32[.\s]?000/);
+  await tender.pressSequentially("10000");
+  assert.equal(await tender.inputValue(), "10000");
+  await tender.press("Enter");
+  await page.waitForFunction(() => document.querySelector("#pos-payment-message")?.textContent?.includes("belum mencukupi"));
+  await tender.fill("");
+  await tender.pressSequentially("50000");
+  assert.equal(await tender.inputValue(), "50000");
+  assert.match(await page.locator("#pos-change").textContent(), /18[.\s]?000/);
+  await tender.press("Enter");
+  await page.waitForFunction(() => document.activeElement?.matches('#pos-search input'), undefined, { timeout: 20000 });
+  const printed = await app.evaluate(() => globalThis.__bizniPrintJobs);
+  assert.equal(printed.length, 1);
+  assert.equal(printed[0].options.silent, true);
+  assert.match(printed[0].receipt, /Kain/);
+  assert.match(printed[0].receipt, /Tas Uji/);
+  assert.match(printed[0].receipt, /18[.\s]?000/);
+  const remaining = await run("getPosCatalog", {});
+  assert.equal(remaining.find(row => row.sku === "KA-1").quantityMilli, 1000);
+  assert.equal(remaining.find(row => row.sku === "TAS-UI").quantityMilli, 2000);
+  assert.equal((await run("listSales", {})).filter(row => row.grandTotal === 32000).length, 1);
+  assert.equal(await run("getPendingCheckout"), null);
+  console.log("0.1.3 installed UI: role, staff login, sequential scans, F8 focus, insufficient cash, Enter, print and stock OK");
 } finally {
   await app.close();
 }
