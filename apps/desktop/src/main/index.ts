@@ -1358,11 +1358,13 @@ function registerApplicationIpc(): void {
         ? null : requiredText(value.reference, "Referensi pembayaran", 1, 120);
       const paidAt = value.paidAt == null || value.paidAt === ""
         ? new Date().toISOString() : requiredText(value.paidAt, "Tanggal pembayaran", 10, 40);
+      if(!Number.isFinite(Date.parse(paidAt)))throw new Error("Tanggal pembayaran tidak valid.");
       return payLocalSupplier(requireDatabase(), {
-        id: randomUUID(), tenantId: session.tenantId,
+        id: randomUUID(), tenantId: session.tenantId, branchId:session.branchId,
+        cashSessionId:value.cashSessionId==null?null:requiredText(value.cashSessionId,"Sesi kas",1,64),
         purchaseId: requiredText(value.purchaseId, "ID pembelian", 1, 64),
         paymentMethodId: requiredText(value.paymentMethodId, "Metode pembayaran", 1, 64),
-        clientTxId: requiredText(value.clientTxId,"ID transaksi",1,64), amount: Number(value.amount), paidAt,
+        clientTxId: requiredText(value.clientTxId,"ID transaksi",1,64), amount: Number(value.amount), paidAt:new Date(paidAt).toISOString(),
         reference, createdBy: session.user.id,
       });
     },

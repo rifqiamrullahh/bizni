@@ -1,6 +1,14 @@
 # Bizni Desktop — Feature Parity Register
 Lihat [perubahan operasional 0.1.2](OFFLINE_012.md) untuk pembaruan setelah audit di bawah.
 
+## Pembaruan 0.1.6
+
+- Tab Laba rugi dan Arus dana, dengan filter tanggal WIB/cabang dan ekspor CSV. Pendapatan barang tidak termasuk pajak; HPP berdasarkan snapshot transaksi. Retur serta void dicatat pada tanggal kejadian; HPP retur dipulihkan hanya jika stok dikembalikan. Laba tidak ditaksir apabila harga modal terkait kosong. Dashboard memakai estimasi laba kotor yang sama.
+- Arus dana mencakup pembayaran penjualan nonkredit, pelunasan piutang, refund, void, pembayaran supplier, dan pergerakan kas manual. Pencatatan otomatis ke laci kas tidak dihitung dua kali.
+- Pembayaran supplier menggunakan formulir terpadu dengan nominal, metode, referensi, dan pilihan laci kas aktif untuk tunai. Pembayaran dan ledger kas disimpan atomik, dengan izin kas, cakupan cabang, serta idempotensi.
+- Laporan operasional berdasarkan kejadian tercatat, bukan pembukuan akrual lengkap, saldo bank, atau perhitungan pajak resmi. Tidak ada integrasi pembayaran eksternal otomatis. Tidak ada perubahan skema SQLite; LAN antarkomputer dan pengujian printer fisik masih terpisah.
+- Pengujian lokal serta CI Windows harus lulus sebelum installer dianggap terverifikasi.
+
 ## Pembaruan 0.1.5
 
 - Laporan usaha memiliki filter cabang dengan akses berdasarkan peran, tanpa mengubah cabang aktif kasir.

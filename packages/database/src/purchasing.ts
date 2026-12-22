@@ -52,6 +52,8 @@ export interface PurchaseReceiptInput {
 export interface SupplierPaymentInput {
   id: string;
   tenantId: string;
+  branchId?: string;
+  cashSessionId?: string | null;
   purchaseId: string;
   paymentMethodId: string;
   clientTxId: string;
@@ -281,16 +283,35 @@ export async function payLocalSupplier(
       "SELECT branch_id FROM purchases WHERE tenant_id = ? AND id = ?;",
       [input.tenantId, input.purchaseId],
     );
-    if (!purchase[0]) throw new Error("Pesanan pembelian tidak ditemukan.");
+    if (!purchase[0] || (input.branchId && purchase[0].branch_id!==input.branchId)) throw new Error("Pesanan pembelian tidak ditemukan di cabang ini.");
     await assertLocalAuthorization(database, {
       userId: input.createdBy, tenantId: input.tenantId,
       permission: "purchases.manage", branchId: purchase[0].branch_id,
     });
-    const existing = await database.query<{ id: string }>(
-      "SELECT id FROM purchase_payments WHERE tenant_id = ? AND client_tx_id = ?;",
-      [input.tenantId, input.clientTxId],
-    );
-    if (existing[0]) return { id: existing[0].id, duplicate: true };
+    const existing = await database.query<{id:string;purchase_id:string;payment_method_id:string;amount:number;reference:string|null;created_by:string;cash_session_id:string|null}>(
+      `SELECT p.id,p.purchase_id,p.payment_method_id,p.amount,p.reference,p.created_by,m.cash_session_id
+       FROM purchase_payments p LEFT JOIN cash_movements m ON m.tenant_id=p.tenant_id AND m.id='supplier-cash-'||p.id
+       WHERE p.tenant_id=? AND p.client_tx_id=?`,[input.tenantId,input.clientTxId]);
+    if(existing[0]){
+      const e=existing[0];
+      if(e.purchase_id!==input.purchaseId||e.payment_method_id!==input.paymentMethodId||e.amount!==input.amount||
+         e.reference!==(input.reference??null)||e.created_by!==input.createdBy||e.cash_session_id!==(input.cashSessionId??null))
+        throw new Error("ID pembayaran supplier sudah digunakan untuk data yang berbeda.");
+      return {id:e.id,duplicate:true};
+    }
+    if(input.cashSessionId){
+      const [method]=await database.query<{type:string;is_active:number}>("SELECT type,is_active FROM payment_methods WHERE tenant_id=? AND id=?",[input.tenantId,input.paymentMethodId]);
+      if(method?.type!=="cash"||method.is_active!==1)throw new Error("Kas laci hanya dapat digunakan untuk metode tunai aktif.");
+      await assertLocalAuthorization(database,{userId:input.createdBy,tenantId:input.tenantId,branchId:purchase[0].branch_id,permission:"cash.manage"});
+      const [session]=await database.query<{id:string}>(
+        "SELECT id FROM cash_sessions WHERE tenant_id=? AND id=? AND branch_id=? AND cashier_id=? AND closed_at IS NULL",
+        [input.tenantId,input.cashSessionId,purchase[0].branch_id,input.createdBy]);
+      if(!session)throw new Error("Sesi kas aktif milik pengguna pada cabang pembelian tidak ditemukan.");
+      await database.query(
+        `INSERT INTO cash_movements(id,tenant_id,cash_session_id,type,amount,reason,created_by,created_at)
+         VALUES(?,?,?,'cash_out',?,?,?,?)`,
+        ['supplier-cash-'+input.id,input.tenantId,input.cashSessionId,input.amount,'Pembayaran supplier '+input.purchaseId,input.createdBy,input.paidAt]);
+    }
     await database.query(
       `INSERT INTO purchase_payments (
         id, tenant_id, purchase_id, payment_method_id, client_tx_id,

@@ -6,6 +6,7 @@ import {
   verifyLocalPassword,
 } from "./credentials";
 import type { SqliteMigrationAdapter } from "./migrations";
+import { getLocalProfitReport } from "./finance-report";
 
 export interface MasterInput {
   kind: "categories" | "brands" | "units";
@@ -192,13 +193,9 @@ export async function dashboardWeek(
   const series = await db.query<{
     day: string;
     revenue: number;
-    profit: number;
-    missing: number;
     orders: number;
   }>(
-    `SELECT date(s.created_at,'+7 hours') AS day,SUM(s.grand_total) AS revenue,COUNT(*) AS orders,
-    SUM(s.taxable_amount-CASE WHEN s.tax_inclusive=1 THEN s.tax_amount ELSE 0 END-s.total_cost) AS profit,
-    MAX(EXISTS(SELECT 1 FROM sale_items i WHERE i.tenant_id=s.tenant_id AND i.sale_id=s.id AND i.unit_cost=0)) AS missing
+    `SELECT date(s.created_at,'+7 hours') AS day,SUM(s.grand_total) AS revenue,COUNT(*) AS orders
    FROM sales s WHERE s.tenant_id=? AND s.branch_id=? AND s.created_at>=? AND s.created_at<? AND s.status<>'voided' GROUP BY day`,
     args,
   );
@@ -224,8 +221,8 @@ export async function dashboardWeek(
       orders: row?.orders ?? 0,
       revenue: row?.revenue ?? 0,
       refunds,
-      profit: row?.missing ? null : (row?.profit ?? 0) - refunds,
     };
   });
-  return { days, best };
+  const profit = await getLocalProfitReport(db, { tenantId: tenant, branchId: branch, start: since, end });
+  return { days, best, grossProfit: profit.grossProfit };
 }

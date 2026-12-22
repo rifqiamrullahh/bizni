@@ -1,3 +1,4 @@
+import { getLocalFundsReport, getLocalProfitReport, type LocalProfitReport, type LocalFundsReport } from "./finance-report";
 import { divRoundHalfUp, toSafeNumber } from "../../domain/src/money";
 import { assertLocalAuthorization } from "./authorization";
 import type { SqliteMigrationAdapter } from "./migrations";
@@ -29,6 +30,7 @@ export interface LocalReportData {
   summary:LocalReportSummary;daily:LocalReportDaily[];
   payments:LocalReportPayment[];topProducts:LocalReportProduct[];
   branch:{id:string;name:string};
+  profit:LocalProfitReport;funds:LocalFundsReport;
   stock:{rows:LocalStockValueRow[];knownValue:number;missingCostRows:number;negativeRows:number;warehouseCount:number};
   purchasing:{suppliers:LocalSupplierReportRow[];orders:number;orderedAmount:number;paidInPeriod:number;returnedInPeriod:number;balance:number;overdueBalance:number};
 }
@@ -108,7 +110,7 @@ export async function getLocalReportData(
  return database.transaction(async()=>{
  await assertLocalAuthorization(database,{userId:input.userId,tenantId:input.tenantId,permission:"reports.view",branchId:input.branchId});
  const range=dateRange(input.startDate,input.endDate),{start,end}=range;
- const [sales,refunds,receivables,collections,cash,daily,productRows,salePaymentRows,receivablePaymentRows,stock,purchasing,branches]=await Promise.all([
+ const [sales,refunds,receivables,collections,cash,daily,productRows,salePaymentRows,receivablePaymentRows,stock,purchasing,branches,profit,funds]=await Promise.all([
   database.query<{transactions:number;gross_sales:number;discounts:number;tax:number;paid:number;outstanding:number}>(
    `SELECT COUNT(CASE WHEN status<>'voided' THEN 1 END) AS transactions,
      COALESCE(SUM(CASE WHEN status<>'voided' THEN grand_total ELSE 0 END),0) AS gross_sales,
@@ -178,6 +180,8 @@ export async function getLocalReportData(
   stockValue(database,input.tenantId,input.branchId),
   purchasingReport(database,input.tenantId,input.branchId,start,end),
   database.query<{id:string;name:string}>("SELECT id,name FROM branches WHERE tenant_id=? AND id=?",[input.tenantId,input.branchId]),
+  getLocalProfitReport(database,{...input,start,end}),
+  getLocalFundsReport(database,{...input,start,end}),
  ]);
  const sale=sales[0]!,refund=Number(refunds[0]?.amount??0);
  const paymentMap=new Map<string,LocalReportPayment>();
@@ -187,7 +191,7 @@ export async function getLocalReportData(
   else paymentMap.set(key,{methodName:row.method_name,type:row.type,amount:Number(row.amount),transactionCount:Number(row.transactions)});
  }
  return{
-  branch:branches[0]!,stock,purchasing,
+  branch:branches[0]!,stock,purchasing,profit,funds,
   summary:{startDate:input.startDate,endDate:input.endDate,transactions:Number(sale.transactions),grossSales:Number(sale.gross_sales),
    refunds:refund,netSales:Number(sale.gross_sales)-refund,discounts:Number(sale.discounts),tax:Number(sale.tax),
    paidAtSale:salePaymentRows.reduce((total,row)=>total+Number(row.amount),0),currentOutstanding:Number(sale.outstanding),outstandingAtSale:Number(receivables[0]?.amount??0),

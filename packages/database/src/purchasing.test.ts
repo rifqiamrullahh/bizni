@@ -160,6 +160,23 @@ describe("atomic local purchasing workflows", () => {
   });
 
 
+  it("records a supplier cash payment and drawer movement atomically, with safe retries",async()=>{
+    const {ts}=await setup();const db=database!;
+    await createLocalPurchaseOrder(db,order(ts));
+    await db.query("INSERT INTO payment_methods(id,tenant_id,type,name,created_at,updated_at) VALUES('cash','tenant-1','cash','Tunai',?,?)",[ts,ts]);
+    await db.query("INSERT INTO cash_sessions(id,tenant_id,branch_id,cashier_id,opened_at,opening_cash) VALUES('shift','tenant-1','branch-1','user-1',?,20000)",[ts]);
+    const input={id:"pay",tenantId:"tenant-1",branchId:"branch-1",purchaseId:"purchase-1",cashSessionId:"shift",
+      paymentMethodId:"cash",clientTxId:"cash-tx",amount:5000,paidAt:ts,createdBy:"user-1"};
+    expect(await payLocalSupplier(db,input)).toEqual({id:"pay",duplicate:false});
+    expect(await payLocalSupplier(db,{...input,id:"retry"})).toEqual({id:"pay",duplicate:true});
+    await expect(payLocalSupplier(db,{...input,amount:6000})).rejects.toThrow(/data yang berbeda/);
+    await expect(payLocalSupplier(db,{...input,cashSessionId:null})).rejects.toThrow(/data yang berbeda/);
+    await expect(payLocalSupplier(db,{...input,id:"over",clientTxId:"over",amount:20000})).rejects.toThrow();
+    await expect(payLocalSupplier(db,{...input,id:"wrong",clientTxId:"wrong",paymentMethodId:"transfer-1"})).rejects.toThrow(/tunai/);
+    expect(await db.query("SELECT paid_amount FROM purchases WHERE id='purchase-1'")).toEqual([{paid_amount:5000}]);
+    expect(await db.query("SELECT id,type,amount FROM cash_movements")).toEqual([{id:"supplier-cash-pay",type:"cash_out",amount:5000}]);
+  });
+
   it("checks branch scope before returning idempotent receipt, payment, and return retries", async () => {
     const { ts } = await setup();
     await createLocalPurchaseOrder(database!, order(ts));

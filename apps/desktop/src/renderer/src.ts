@@ -220,7 +220,7 @@ declare global {
       getPurchase(input: { purchaseId: string }): Promise<PurchaseDetail | null>;
       createPurchase(input: { clientTxId:string; supplierId: string; receiveImmediately?:boolean; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
       receivePurchase(input: { clientTxId:string; purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
-      payPurchase(input: { clientTxId:string; purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }): Promise<{ id: string; duplicate: boolean }>;
+      payPurchase(input: { clientTxId:string; purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null; cashSessionId?:string|null }): Promise<{ id: string; duplicate: boolean }>;
       returnPurchase(input: { clientTxId:string; purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; quantityMilli: number }> }): Promise<{ id: string; duplicate: boolean }>;
       createBusiness(input: { businessName: string; ownerName: string; username: string; password: string; pin: string; branchName: string }): Promise<{ success: true }>;
       login(input: { username: string; password: string }): Promise<{ success: true; user: BizniUser; businessName: string; branchName: string; branchId: string }>;
@@ -641,15 +641,15 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
     setText("active-products", number.format(summary.activeProducts)); setText("low-stock", number.format(summary.lowStockVariants));
     const panel=document.getElementById("week-panel");
     if(panel&&summary.week){
-      const {days,best}=summary.week;
+      const {days,best,grossProfit}=summary.week;
       const max=Math.max(1,...days.map(d=>d.revenue));
       const revenue=days.reduce((n,d)=>n+d.revenue,0);
       const orders=days.reduce((n,d)=>n+d.orders,0);
       const refunds=days.reduce((n,d)=>n+d.refunds,0);
-      const profit=days.every(d=>d.profit!==null)?moneyFormat(days.reduce((n,d)=>n+(d.profit??0),0)):"Lengkapi harga modal";
+      const profit=grossProfit===null||grossProfit===undefined?"Lengkapi harga modal":moneyFormat(grossProfit);
       panel.hidden=false;
       panel.innerHTML=`<p class="eyebrow">7 HARI TERAKHIR · WIB</p><h2>Penjualan bersih ${moneyFormat(revenue-refunds)}</h2>
-        <p>Rata-rata transaksi ${orders?moneyFormat(Math.round(revenue/orders)):"—"} · Retur ${moneyFormat(refunds)} · Estimasi laba kotor ${profit}</p>
+        <p>Rata-rata transaksi ${orders?moneyFormat(Math.round(revenue/orders)):"—"} · Retur ${moneyFormat(refunds)} · Estimasi laba kotor barang ${profit}</p>
         <div class="form-grid"><div><h3>Penjualan sebelum retur</h3>${days.map(d=>`<div style="display:grid;grid-template-columns:50px 1fr auto;gap:12px;align-items:center;margin:9px 0"><span>${d.day.slice(5).split("-").reverse().join("/")}</span><div style="border-radius:5px;background:var(--primary,#845630);height:10px;width:${100*d.revenue/max}%"></div><span>${moneyFormat(d.revenue)}</span></div>`).join("")}</div>
         <div><h3>Produk terlaris</h3>${best.map(b=>`<div class="row"><span>${escapeHtml(b.name)} · ${escapeHtml(b.sku)}</span><strong>${quantityFormat(b.quantity)}</strong></div>`).join("")||"Belum ada penjualan."}</div></div>`;
     }
@@ -1053,6 +1053,42 @@ function renderStockReport(report:ReportData):string {
  ${s.rows.length?`<label>Cari barang atau gudang<input type="search" id="stock-report-search" placeholder="Nama, SKU atau gudang" /></label><div class="report-table-wrap" tabindex="0" role="region" aria-label="Nilai persediaan"><table class="report-table"><thead><tr><th>Gudang</th><th>Produk</th><th>SKU</th><th>Kuantitas</th><th>Harga modal</th><th>Estimasi nilai</th></tr></thead><tbody id="stock-report-rows">${s.rows.map(row=>`<tr><td>${escapeHtml(row.warehouseName)}</td><td>${escapeHtml(row.productName)} · ${escapeHtml(row.variantName)}</td><td>${escapeHtml(row.sku)}</td><td>${quantityFormat(row.quantityMilli)}</td><td>${row.costPrice===0?"Belum diisi":moneyFormat(row.costPrice)}</td><td>${row.value===null?"—":moneyFormat(row.value)}</td></tr>`).join("")}</tbody></table></div><p id="stock-report-count" class="muted" role="status">${s.rows.length} baris stok</p>`:'<p class="empty-state">Belum ada saldo persediaan pada cabang ini.</p>'}</section>
  </div>`;
 }
+function statementRows(rows:Array<[string,number|null,boolean?]>):string{
+ return rows.map(([label,value,total])=>`<tr class="${total?"finance-total-row":""}"><th scope="row">${escapeHtml(label)}</th><td>${value===null?"Belum dapat dihitung":moneyFormat(value)}</td></tr>`).join("");
+}
+function profitRows(report:ReportData):Array<[string,number|null,boolean?]>{
+ const p=report.profit;
+ return [["Penjualan barang tanpa pajak",p.merchandiseSales],["Retur barang tanpa pajak",-p.merchandiseReturns],
+  ["Pembatalan barang tanpa pajak",-p.merchandiseVoids],["Pendapatan barang bersih",p.netMerchandise,true],
+  ["Harga pokok penjualan",-p.salesCost],["Pemulihan modal retur masuk stok",p.restoredReturnCost],
+  ["Pemulihan modal pembatalan",p.restoredVoidCost],["Laba kotor barang",p.grossProfit,true],
+  ["Pendapatan ongkos kirim",p.shippingIncome],["Biaya operasional tercatat",-p.operatingExpenses],["Estimasi laba operasional",p.operatingProfit,true]];
+}
+function fundsRows(report:ReportData):Array<[string,number|null,boolean?]>{
+ const f=report.funds;
+ return [["Penerimaan penjualan",f.saleReceipts],["Penerimaan cicilan piutang",f.receivableReceipts],
+  ["Kas masuk manual",f.manualCashIn],["Total dana masuk",f.totalIn,true],["Pengembalian retur",-f.refundOut],
+  ["Pengembalian pembatalan",-f.voidRefundOut],["Pembayaran supplier",-f.supplierPayments],["Kas keluar manual",-f.manualCashOut],
+  ["Biaya operasional",-f.expenses],["Total dana keluar",-f.totalOut,true],["Perubahan dana tercatat",f.netMovement,true]];
+}
+function renderProfitReport(report:ReportData):string{
+ const p=report.profit,profit=(value:number|null)=>value===null?"Belum lengkap":moneyFormat(value);
+ return `<div class="report-view" data-report-view="profit" hidden>
+ ${reportCards([["Pendapatan barang bersih",moneyFormat(p.netMerchandise)],["HPP tercatat",moneyFormat(p.netCost)],["Laba kotor barang",profit(p.grossProfit)],["Estimasi laba operasional",profit(p.operatingProfit)]])}
+ ${p.missingCostLines?`<div class="finance-warning" role="status"><strong>Harga modal belum lengkap</strong><p>${p.missingCostLines} baris transaksi terkait memiliki harga modal nol. Laba disembunyikan agar tidak menampilkan angka yang menyesatkan.</p></div>`:""}
+ <section class="panel"><div class="section-heading"><div><h2>Laba rugi operasional</h2><p class="muted">Penjualan diakui saat transaksi, retur dan void pada tanggal terjadinya. HPP memakai harga modal saat penjualan; biaya hanya dari pengeluaran operasional yang tercatat.</p></div></div>
+ <div class="report-table-wrap" role="region" aria-label="Rincian laba rugi" tabindex="0"><table class="report-table finance-statement"><thead><tr><th>Komponen</th><th>Nominal</th></tr></thead><tbody>${statementRows(profitRows(report))}</tbody></table></div>
+ <div class="finance-note"><strong>Pajak penjualan bersih: ${moneyFormat(p.netTax)}</strong><p class="muted">Pajak tidak termasuk pendapatan; alokasi pajak retur berdasarkan proporsi refund. Ongkos kirim dipisahkan dari penjualan barang. Belum mencakup depresiasi, biaya di luar aplikasi, pajak penghasilan, dan penyesuaian akuntansi lainnya.</p></div></section></div>`;
+}
+function renderFundsReport(report:ReportData):string{
+ const f=report.funds;
+ return `<div class="report-view" data-report-view="funds" hidden>
+ ${reportCards([["Dana masuk tercatat",moneyFormat(f.totalIn)],["Dana keluar tercatat",moneyFormat(f.totalOut)],["Perubahan dana",moneyFormat(f.netMovement)]])}
+ <section class="panel"><div class="section-heading"><div><h2>Arus dana tercatat</h2><p class="muted">Mencakup transaksi tunai maupun non-tunai. Penerimaan piutang dan pengembalian dana yang tercatat di laci kas tidak dijumlahkan dua kali.</p></div></div>
+ <div class="report-table-wrap" role="region" aria-label="Rincian arus dana" tabindex="0"><table class="report-table finance-statement"><thead><tr><th>Komponen</th><th>Nominal</th></tr></thead><tbody>${statementRows(fundsRows(report))}</tbody></table></div>
+ <div class="finance-note"><strong>Bukan saldo rekening atau uang fisik</strong><p class="muted">Arus dana ini hanya berasal dari transaksi tercatat. Pembayaran transfer, QRIS dan refund eksternal memerlukan verifikasi mandiri. Modal awal, pindah uang antar-rekening, serta pengeluaran di luar aplikasi tidak otomatis direkonsiliasi.</p></div>
+ </section></div>`;
+}
 async function renderReports(session:Extract<BizniSession,{authenticated:true}>,startDate?:string,endDate?:string,branchId=session.branchId,tab="sales"):Promise<void>{
  if(!appRoot)return;
  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
@@ -1061,12 +1097,12 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
  const branches=await window.bizni.listBranches().catch(()=>[{id:session.branchId,name:session.branchName,code:""}]);
  const selectedBranch=branches.some(branch=>branch.id===branchId)?branchId:session.branchId;
  appRoot.innerHTML=`
- <div class="page-heading"><div><h1>Laporan usaha</h1><p class="description">Laporan penjualan, supplier, kas, dan persediaan per cabang.</p></div><div class="heading-actions"><button id="reports-back" class="secondary" type="button">Dashboard</button></div></div>
+ <div class="page-heading"><div><h1>Laporan usaha</h1><p class="description">Laporan penjualan, laba rugi, arus dana, supplier, dan persediaan per cabang.</p></div><div class="heading-actions"><button id="reports-back" class="secondary" type="button">Dashboard</button></div></div>
  <section class="panel"><form id="reports-filter" class="report-filter"><label>Cabang<select name="branchId" id="report-branch">${branches.map(branch=>`<option value="${escapeHtml(branch.id)}" ${branch.id===selectedBranch?"selected":""}>${escapeHtml(branch.name)}</option>`).join("")}</select></label><label>Tanggal awal<input type="date" name="startDate" value="${escapeHtml(from)}" required/></label><label>Tanggal akhir<input type="date" name="endDate" value="${escapeHtml(to)}" required/></label><div class="form-actions"><button type="submit">Tampilkan laporan</button></div></form></section>
  <div id="report-content"><p class="muted">Memuat laporan…</p></div>`;
  document.querySelector("#reports-back")?.addEventListener("click",()=>void renderHome(session));
  document.querySelector<HTMLFormElement>("#reports-filter")?.addEventListener("submit",event=>{
-  event.preventDefault();const data=new FormData(event.currentTarget as HTMLFormElement);
+  event.preventDefault();const form=event.currentTarget as HTMLFormElement;const button=form.querySelector<HTMLButtonElement>("button[type=submit]")!;if(button.disabled)return;button.disabled=true;form.setAttribute("aria-busy","true");const data=new FormData(form);
   void renderReports(session,String(data.get("startDate")),String(data.get("endDate")),String(data.get("branchId")),document.querySelector("[data-report-tab][aria-pressed=true]")?.getAttribute("data-report-tab")??"sales");
  });
  const host=document.getElementById("report-content");
@@ -1086,6 +1122,8 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
    <div class="report-toolbar"><div><strong id="report-branch-name">${escapeHtml(report.branch.name)}</strong><p class="muted">${escapeHtml(from)} – ${escapeHtml(to)} · WIB</p></div><button id="export-report-csv" class="secondary" type="button">Ekspor semua (CSV)</button></div>
    <div class="report-tabs" role="group" aria-label="Jenis laporan">
     <button type="button" class="secondary" data-report-tab="sales" aria-pressed="false">${svgIcon("chart")} Penjualan & kas</button>
+    <button type="button" class="secondary" data-report-tab="profit" aria-pressed="false">${svgIcon("chart")} Laba rugi</button>
+    <button type="button" class="secondary" data-report-tab="funds" aria-pressed="false">${svgIcon("wallet")} Arus dana</button>
     <button type="button" class="secondary" data-report-tab="purchasing" aria-pressed="false">${svgIcon("truck")} Pembelian & supplier</button>
     <button type="button" class="secondary" data-report-tab="stock" aria-pressed="false">${svgIcon("warehouse")} Nilai persediaan</button>
    </div>
@@ -1100,6 +1138,8 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
    <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">PRODUK TERLARIS</p><h2>Penjualan per produk</h2></div></div>
     ${report.topProducts.length?`<div class="report-table-wrap"><table class="report-table"><thead><tr><th>Produk</th><th>SKU</th><th>Qty bersih</th><th>Penjualan bersih item</th></tr></thead><tbody>${report.topProducts.map(row=>`<tr><td>${escapeHtml(row.productName)} · ${escapeHtml(row.variantName)}</td><td>${escapeHtml(row.sku)}</td><td>${quantityFormat(row.quantityMilli)}</td><td>${moneyFormat(row.netSales)}</td></tr>`).join("")}</tbody></table></div>`:'<p class="muted">Belum ada penjualan produk pada periode ini.</p>'}
    </section></div>
+   ${renderProfitReport(report)}
+   ${renderFundsReport(report)}
    ${renderPurchaseReport(report)}
    ${renderStockReport(report)}`;
   function chooseReportTab(value:string){
@@ -1107,7 +1147,7 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
    host!.querySelectorAll<HTMLElement>("[data-report-view]").forEach(view=>view.hidden=view.dataset.reportView!==value);
   }
   host.querySelectorAll<HTMLButtonElement>("[data-report-tab]").forEach(button=>button.addEventListener("click",()=>chooseReportTab(button.dataset.reportTab!)));
-  chooseReportTab(["sales","purchasing","stock"].includes(tab)?tab:"sales");
+  chooseReportTab(["sales","profit","funds","purchasing","stock"].includes(tab)?tab:"sales");
   host.querySelector<HTMLInputElement>("#stock-report-search")?.addEventListener("input",event=>{
    const query=(event.currentTarget as HTMLInputElement).value.trim().toLocaleLowerCase("id-ID");
    let visible=0;host.querySelectorAll<HTMLTableRowElement>("#stock-report-rows tr").forEach((row,index)=>{const data=report.stock.rows[index]!;row.hidden=![data.warehouseName,data.productName,data.variantName,data.sku].join(" ").toLocaleLowerCase("id-ID").includes(query);if(!row.hidden)visible++;});
@@ -1136,6 +1176,12 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
     ...report.daily.map(row=>["Harian",row.date,String(row.transactions)+" transaksi",String(row.netSales),String(row.paid)]),
     ...report.payments.map(row=>["Pembayaran",row.methodName,row.type,String(row.transactionCount),String(row.amount)]),
     ...report.topProducts.map(row=>["Produk",row.productName,row.variantName+" · "+row.sku,String(row.quantityMilli/1000),String(row.netSales)]),
+    [],["Laba rugi operasional","Komponen","Nominal"],
+    ...profitRows(report).map(([label,value])=>["Laba rugi",label,value===null?"Belum dapat dihitung":String(value)]),
+    ["Laba rugi","Pajak penjualan bersih",String(report.profit.netTax)],
+    ["Laba rugi","Baris harga modal belum lengkap",String(report.profit.missingCostLines)],
+    [],["Arus dana tercatat","Komponen","Nominal"],
+    ...fundsRows(report).map(([label,value])=>["Arus dana",label,String(value)]),
     [],["Pembelian","Supplier","Pesanan periode","Nilai pesanan periode","Dibayar periode","Retur periode","Sisa saat ini","Lewat jatuh tempo saat ini"],
     ...report.purchasing.suppliers.map(row=>["Supplier",row.supplierName,String(row.orders),String(row.orderedAmount),String(row.paidInPeriod),String(row.returnedInPeriod),String(row.balance),String(row.overdueBalance)]),
     [],["Stok saat ini","Gudang","Produk","Varian","SKU","Kuantitas","Harga modal saat ini","Estimasi nilai"],
@@ -1619,26 +1665,43 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
     try {
       const remaining = purchase.grandTotal - purchase.paidAmount - purchase.returnedAmount;
       if (remaining <= 0) throw new Error("Tagihan pembelian sudah lunas.");
-      const methods = await window.bizni.getPosPaymentMethods();
-      if (!methods.length) throw new Error("Belum ada metode pembayaran aktif.");
-      const methodPrompt = methods.map((method, index) => (index + 1) + ". " + method.name).join("\\n");
-      const methodChoice = await askText("Pilih metode pembayaran:\\n" + methodPrompt, "1");
-      if (methodChoice === null) return;
-      const methodIndex = Number(methodChoice) - 1;
-      const method = methods[methodIndex];
-      if (!Number.isInteger(methodIndex) || !method) throw new Error("Pilihan metode pembayaran tidak valid.");
-      const amountText = await askText("Sisa tagihan " + moneyFormat(remaining) + "\\nNominal pembayaran (Rp):", String(remaining));
-      if (amountText === null) return;
-      const amount = parseMoney(amountText, "Nominal pembayaran");
-      if (amount <= 0 || amount > remaining) throw new Error("Nominal harus lebih dari 0 dan tidak melebihi sisa tagihan.");
-      const reference = await askText("Nomor referensi (opsional):");
-      if (reference === null) return;
-      await submitPurchase("pay",window.bizni.payPurchase,{
-        purchaseId: purchase.id, paymentMethodId: method.id, amount,
-        reference: reference.trim() || null,
+      const [methods,cashSession]=await Promise.all([window.bizni.getPosPaymentMethods(),window.bizni.getCashSession().catch(()=>null)]);
+      if(!methods.length)throw new Error("Belum ada metode pembayaran aktif.");
+      const d=toolDialog("Catat pembayaran supplier",`<div class="purchase-detail-head"><strong>${escapeHtml(purchase.supplierName)} · ${escapeHtml(purchase.poNumber)}</strong><span>Sisa tagihan</span><strong class="supplier-payment-balance">${moneyFormat(remaining)}</strong></div>
+       <form id="supplier-payment-form">
+        <label>Nominal pembayaran (Rp)<input name="amount" id="supplier-payment-amount" type="number" min="1" max="${remaining}" step="1" value="${remaining}" required /></label>
+        <label>Metode pembayaran<select name="paymentMethodId" required>${methods.map(m=>`<option value="${escapeHtml(m.id)}" data-type="${escapeHtml(m.type)}">${escapeHtml(m.name)}</option>`).join("")}</select></label>
+        <label id="supplier-drawer-option" class="check-label" hidden><input type="checkbox" name="fromDrawer" /> Ambil uang dari laci kas aktif</label>
+        <p id="supplier-drawer-hint" class="muted"></p>
+        <label>Referensi (opsional)<input name="reference" maxlength="120" /></label>
+        <button id="supplier-payment-save" type="submit">Simpan pembayaran</button>
+       </form>`);
+      const form=d.querySelector<HTMLFormElement>("#supplier-payment-form")!,select=form.elements.namedItem("paymentMethodId") as HTMLSelectElement;
+      const drawer=form.elements.namedItem("fromDrawer") as HTMLInputElement;
+      const updateDrawer=()=>{
+        const cash=select.selectedOptions[0]?.dataset.type==="cash";
+        d.querySelector<HTMLElement>("#supplier-drawer-option")!.hidden=!cash||!cashSession;
+        if(!cash||!cashSession)drawer.checked=false;
+        d.querySelector("#supplier-drawer-hint")!.textContent=cash?(cashSession?"Centang bila pembayaran menggunakan uang dari laci kas aktif. Jika tidak, hanya tagihan supplier yang diperbarui.":"Tidak ada sesi kas aktif. Pembayaran dicatat di luar laci kas."):"Pembayaran non-tunai dicatat tanpa mengubah saldo laci kas.";
+      };
+      select.addEventListener("change",updateDrawer);updateDrawer();
+      const amountInput=form.elements.namedItem("amount") as HTMLInputElement;amountInput.focus();amountInput.select();
+      form.addEventListener("submit",async event=>{
+        event.preventDefault();
+        const save=form.querySelector<HTMLButtonElement>("#supplier-payment-save")!,close=d.querySelector<HTMLButtonElement>("[data-close]")!;
+        if(save.disabled)return;
+        const data=new FormData(form);
+        try{
+          const amount=parseMoney(String(data.get("amount")),"Nominal pembayaran");
+          if(amount<=0||amount>remaining)throw Error("Nominal harus lebih dari 0 dan tidak melebihi sisa tagihan.");
+          save.disabled=true;close.disabled=true;
+          await submitPurchase("pay",window.bizni.payPurchase,{purchaseId:purchase.id,paymentMethodId:String(data.get("paymentMethodId")),amount,
+            reference:String(data.get("reference")??"").trim()||null,cashSessionId:drawer.checked&&cashSession?cashSession.id:null});
+          d.close();await renderPurchasing(session,"Pembayaran supplier "+moneyFormat(amount)+" berhasil dicatat.");
+        }catch(error){toolError(d,error);}
+        finally{save.disabled=false;close.disabled=false;}
       });
-      alert("Pembayaran supplier berhasil dicatat.");
-      await renderPurchasing(session);
+      d.addEventListener("cancel",event=>{if(form.querySelector<HTMLButtonElement>("#supplier-payment-save")?.disabled)event.preventDefault();});
     } catch (error) {
       alert(error instanceof Error ? error.message : "Pembayaran supplier gagal dicatat.");
     }

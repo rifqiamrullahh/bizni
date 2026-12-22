@@ -67,6 +67,8 @@ describe("offline local reports",()=>{
   expect(report.daily).toEqual([{date:"2026-12-18",transactions:1,grossSales:10000,refunds:2000,netSales:8000,paid:10000}]);
   expect(report.payments).toEqual([{methodName:"Tunai",type:"cash",amount:10000,transactionCount:1}]);
   expect(report.topProducts).toEqual([{productName:"Kopi",variantName:"250 gram",sku:"KOPI-01",quantityMilli:800,netSales:8000}]);
+  expect(report.profit).toMatchObject({netMerchandise:8000,netCost:4800,grossProfit:3200,operatingExpenses:200,operatingProfit:3000});
+  expect(report.funds).toMatchObject({saleReceipts:10000,manualCashIn:500,refundOut:2000,manualCashOut:100,expenses:200,totalIn:10500,totalOut:2300,netMovement:8200});
  });
 
  it("reports supplier ledgers once and shows present balances independently of date filters",async()=>{
@@ -86,6 +88,8 @@ describe("offline local reports",()=>{
   const report=await getLocalReportData(db,{...owner,startDate:"2026-12-18",endDate:"2026-12-18"});
   expect(report.purchasing).toMatchObject({orders:1,orderedAmount:60000,paidInPeriod:15000,returnedInPeriod:6000,balance:29000,overdueBalance:29000});
   expect(report.purchasing.suppliers).toHaveLength(1);
+  expect(report.funds.supplierPayments).toBe(15000);
+  expect(report.profit.operatingProfit).toBe(3000);
   expect(report.stock).toMatchObject({knownValue:55200,missingCostRows:0,warehouseCount:1});
   expect(report.stock.rows[0]).toMatchObject({quantityMilli:9200,value:55200});
   const later=await getLocalReportData(db,{...owner,startDate:"2026-12-19",endDate:"2026-12-19"});
@@ -116,6 +120,65 @@ describe("offline local reports",()=>{
   await expect(getLocalReportData(db,{...owner,...date,userId:staff.id,branchId:branch.id})).rejects.toThrow(/akses ke cabang/);
  });
 
+ async function financeSale(id:string,inclusive:boolean,cost=1001){
+  const db=database!,ts="2026-12-19T01:00:00.000Z",base=inclusive?11100:10000;
+  await db.query(`INSERT INTO sales(id,tenant_id,client_tx_id,invoice_number,branch_id,warehouse_id,cashier_id,status,payment_status,
+    subtotal,taxable_amount,tax_rate_bp,tax_inclusive,tax_amount,shipping_fee,grand_total,paid_amount,tendered_amount,change_amount,due_amount,total_cost,created_at)
+    VALUES(?,'tenant-1',?,?,'branch-1','warehouse-1','owner-1','completed','paid',?,?,1100,?,1100,500,11600,11600,11600,0,0,?,?)`,
+    [id,id+"-tx",id+"-inv",base,base,inclusive?1:0,cost*3,ts]);
+  await db.query(`INSERT INTO sale_items(id,tenant_id,sale_id,variant_id,product_name,variant_name,sku,quantity_milli,unit_price,unit_cost,line_subtotal,line_total)
+    VALUES(?,'tenant-1',?,'v1','Kopi','250 gram','KOPI-01',3000,?,?,?,?)`,[id+"-item",id,Math.round(base/3),cost,base,base]);
+  await db.query("INSERT INTO sale_payments(id,tenant_id,sale_id,payment_method_id,type,amount,tendered,created_at) VALUES(?,'tenant-1',?,'transfer','transfer',11600,11600,?)",[id+"-payment",id,ts]);
+ }
+ it("allocates tax and restored historical costs across partial refunds, including non-restocked goods",async()=>{
+  await createDatabase();await addActivity();
+  const db=database!;
+  for(const id of ["inc","exc"]){
+   await financeSale(id,id==="inc");
+   for(let j=0;j<3;j++){
+    const rid=id+"-"+j,ts="2026-12-"+(20+j)+"T01:00:00.000Z";
+    await db.query("INSERT INTO sale_returns(id,tenant_id,sale_id,return_number,branch_id,warehouse_id,refund_amount,reason,restock,created_by,created_at) VALUES(?,'tenant-1',?,?,'branch-1','warehouse-1',3700,'Uji',?,'owner-1',?)",[rid,id,rid,j===1?0:1,ts]);
+    await db.query("INSERT INTO sale_return_items(id,tenant_id,sale_return_id,sale_item_id,variant_id,quantity_milli,refund_amount) VALUES(?,'tenant-1',?,?,'v1',1000,3700)",[rid+"-item",rid,id+"-item"]);
+   }
+  }
+  await db.query("UPDATE product_variants SET cost_price=9000 WHERE id='v1'");
+  const sold=await getLocalReportData(db,{...owner,startDate:"2026-12-19",endDate:"2026-12-19"});
+  expect(sold.profit).toMatchObject({merchandiseSales:20000,salesCost:6006,shippingIncome:1000,netTax:2200,operatingProfit:14994});
+  const split=await getLocalReportData(db,{...owner,startDate:"2026-12-21",endDate:"2026-12-21"});
+  expect(split.profit).toMatchObject({merchandiseReturns:6666,restoredReturnCost:0,netTax:-734,operatingProfit:-6666});
+  const full=await getLocalReportData(db,{...owner,startDate:"2026-12-19",endDate:"2026-12-22"});
+  expect(full.profit).toMatchObject({netMerchandise:0,salesCost:6006,restoredReturnCost:4004,netCost:2002,netTax:0,shippingIncome:1000,operatingProfit:-1002});
+  expect(full.funds).toMatchObject({saleReceipts:23200,refundOut:22200,netMovement:1000});
+ });
+ it("recognizes later voids on their event date and withholds uncertain profit when cost is zero",async()=>{
+  await createDatabase();await addActivity();
+  const db=database!;
+  await financeSale("void",false);
+  await db.query("UPDATE sales SET status='voided',voided_at='2026-12-20T01:00:00.000Z',voided_by='owner-1',void_reason='Uji batal' WHERE id='void'");
+  const original=await getLocalReportData(db,{...owner,startDate:"2026-12-19",endDate:"2026-12-19"});
+  expect(original.profit).toMatchObject({netMerchandise:10000,netCost:3003,operatingProfit:7497});
+  expect(original.funds.saleReceipts).toBe(11600);
+  const later=await getLocalReportData(db,{...owner,startDate:"2026-12-20",endDate:"2026-12-20"});
+  expect(later.profit).toMatchObject({merchandiseVoids:10000,restoredVoidCost:3003,netTax:-1100,operatingProfit:-7497});
+  expect(later.funds.voidRefundOut).toBe(11600);
+  await financeSale("unknown-cost",true,0);
+  const missing=await getLocalReportData(db,{...owner,startDate:"2026-12-19",endDate:"2026-12-19"});
+  expect(missing.profit).toMatchObject({missingCostLines:1,grossProfit:null,operatingProfit:null});
+ });
+ it("does not count mirrored cash reversals twice",async()=>{
+  await createDatabase();await addActivity();
+  const db=database!;
+  await db.query("INSERT INTO cash_movements(id,tenant_id,cash_session_id,type,amount,reason,created_by,created_at) VALUES('sale-return-refund-return-1','tenant-1','cash-session-1','cash_out',2000,'Retur','owner-1','2026-12-18T03:00:00.000Z')");
+  const ts="2026-12-18T05:00:00.000Z";
+  await db.query("INSERT INTO suppliers(id,tenant_id,name,created_at,updated_at) VALUES('mirror-sp','tenant-1','Supplier',?,?)",[ts,ts]);
+  await createLocalPurchaseOrder(db,{id:"mirror-po",tenantId:owner.tenantId,branchId:owner.branchId,warehouseId:"warehouse-1",supplierId:"mirror-sp",
+   clientTxId:"mirror-tx",poNumber:"PO-M",orderDate:"2026-12-18",createdAt:ts,createdBy:owner.userId,subtotal:6000,discountAmount:0,additionalCost:0,taxAmount:0,grandTotal:6000,
+   items:[{id:"mirror-item",variantId:"v1",quantityMilli:1000,unitCost:6000,discountAmount:0,lineTotal:6000}]});
+  await payLocalSupplier(db,{id:"mirror-pay",tenantId:owner.tenantId,branchId:owner.branchId,cashSessionId:"cash-session-1",purchaseId:"mirror-po",paymentMethodId:"cash",clientTxId:"mirror-payment",amount:3000,paidAt:ts,createdBy:owner.userId});
+  const report=await getLocalReportData(db,{...owner,startDate:"2026-12-18",endDate:"2026-12-18"});
+  expect(report.summary.cashOut).toBe(5100);
+  expect(report.funds).toMatchObject({refundOut:2000,manualCashOut:100,supplierPayments:3000,totalOut:5300});
+ });
  it("returns empty totals for an empty date range",async()=>{
   await createDatabase();
   const report=await getLocalReportData(database!,{...owner,startDate:"2026-12-18",endDate:"2026-12-18"});

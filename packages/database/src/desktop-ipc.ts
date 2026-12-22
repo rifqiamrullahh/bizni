@@ -130,7 +130,7 @@ export interface DesktopCommandMap {
   "purchases:get": { input: { purchaseId: string }; output: LocalPurchaseDetail | null };
   "purchases:create": { input: { clientTxId:string; supplierId: string; receiveImmediately?:boolean; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }; output: { id: string; duplicate: boolean } };
   "purchases:receive": { input: { clientTxId:string; purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }; output: { id: string; duplicate: boolean } };
-  "purchases:pay": { input: { clientTxId:string; purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }; output: { id: string; duplicate: boolean } };
+  "purchases:pay": { input: { clientTxId:string; purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null; cashSessionId?: string | null }; output: { id: string; duplicate: boolean } };
   "purchases:return": { input: { clientTxId:string; purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; quantityMilli: number }> }; output: { id: string; duplicate: boolean } };
   "setup:create": {
     input: { businessName: string; ownerName: string; username: string; password: string; pin: string; branchName: string };
