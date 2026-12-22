@@ -27,9 +27,10 @@ describe("local team and role management",()=>{
 
  it("creates a branch and warehouse atomically and scopes staff access",async()=>{
   await createDatabase();
-  const input={...owner,branchId:"branch-1",code:"sok",name:"Sokaraja"};
+  const input={...owner,branchId:"branch-1",code:"sok",name:"Sokaraja",address:"Jl. Uji 2",phone:"08123456789"};
   const {id}=await createLocalBranch(database!,input);
   expect(await database!.query("SELECT code,is_default FROM warehouses WHERE branch_id=?",[id])).toEqual([{code:"GD-SOK",is_default:1}]);
+  expect(await database!.query("SELECT address,phone FROM branches WHERE id=?",[id])).toEqual([{address:"Jl. Uji 2",phone:"08123456789"}]);
   expect(await accessibleBranches(database!,owner.userId,owner.tenantId)).toHaveLength(3);
   await expect(createLocalBranch(database!,input)).rejects.toThrow(/digunakan/);
   await database!.exec("UPDATE tenant_users SET all_branches=0");

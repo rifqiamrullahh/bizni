@@ -171,7 +171,7 @@ function sessionOutput() {
     authenticated: true as const,
     user: localSession.user,
     businessName: localSession.businessName,
-    branchName: localSession.branchName,
+    branchName: localSession.branchName, branchId: localSession.branchId,
   };
 }
 
@@ -1344,7 +1344,7 @@ function registerApplicationIpc(): void {
         note: value.note == null ? null : requiredText(value.note, "Catatan", 0, 500),
         subtotal, discountAmount: Number(discountAmount),
         additionalCost: Number(additionalCost), taxAmount: Number(taxAmount),
-        grandTotal, items,
+        grandTotal, items, receiveImmediately: value.receiveImmediately === true,
       });
     },
     "purchases:pay": async (raw) => {
@@ -1524,7 +1524,8 @@ function registerApplicationIpc(): void {
       const value=inputObject(raw);
       return createLocalBranch(requireDatabase(),{
         userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,
-        code:requiredText(value.code,"Kode",1,12),name:requiredText(value.name,"Nama",2,120)
+        code:requiredText(value.code,"Kode",1,12),name:requiredText(value.name,"Nama",2,120),
+        address:value.address==null?"":requiredText(value.address,"Alamat",0,300),phone:value.phone==null?"":requiredText(value.phone,"Telepon",0,30)
       });
     },
     "branches:switch": async raw => {
@@ -1688,7 +1689,7 @@ function registerApplicationIpc(): void {
       } catch (error) {
         console.error("Bizni loyalty expiry processing failed:", error);
       }
-      return { success: true as const, user: localSession.user, businessName: localSession.businessName, branchName: localSession.branchName };
+      return { success: true as const, user: localSession.user, businessName: localSession.businessName, branchName: localSession.branchName, branchId: localSession.branchId };
     },
     "auth:logout": () => { localSession = null; return { success: true as const }; },
     "auth:get-session": () => sessionOutput(),

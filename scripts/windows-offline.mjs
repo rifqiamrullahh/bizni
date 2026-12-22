@@ -42,7 +42,7 @@ const run = (method, input) =>
 await boot();
 try {
   assert.equal((await run("getDatabaseStatus")).schemaVersion, 22);
-  assert.equal((await run("getVersion")).version, "0.1.3");
+  assert.equal((await run("getVersion")).version, "0.1.4");
   const login = { username: "smoketest", password: "Local-test-321!" };
   await run("createBusiness", {
     ...login,
@@ -329,6 +329,71 @@ try {
     variants: [{ sku: "TAS-UI", barcode: "TAS001", name: "Biru",
       sellPrice: 12000, costPrice: 5000, initialStockMilli: 3000 }] } });
   await page.reload();
+
+  // Top navigation and branch management are exercised through the installed UI.
+  await page.locator("#nav-settings summary").click();
+  await page.locator("#branch-button").click();
+  await page.locator("#add-branch").click();
+  const branchForm=page.locator("#branch-form");
+  await branchForm.locator('[name="code"]').fill("UI-2");
+  await branchForm.locator('[name="name"]').fill("Cabang UI");
+  await branchForm.locator('[name="address"]').fill("Jl Uji Cabang");
+  await branchForm.locator('[name="phone"]').fill("081234567890");
+  await branchForm.locator('button[type="submit"]').click();
+  await page.locator("#branch-notice").filter({hasText:"Cabang UI berhasil ditambahkan sebagai cabang"}).waitFor();
+  await page.locator(".branch-card").filter({hasText:"Cabang UI"}).locator("[data-switch-branch]").click();
+  await page.locator("#branch-notice").filter({hasText:"Cabang aktif: Cabang UI"}).waitFor();
+  assert.equal((await run("getSession")).branchName,"Cabang UI");
+  assert.equal((await run("branchDetails")).address,"Jl Uji Cabang");
+  const branchCatalog=await run("getPosCatalog",{});
+  const testVariant=branchCatalog.find(row=>row.sku==="TAS-UI");
+  assert.equal(testVariant.quantityMilli,0);
+
+  await page.locator("#nav-operations summary").click();
+  await page.locator("#purchases-button").click();
+  const purchaseForm=page.locator("#purchase-form");
+  await purchaseForm.locator("#purchase-supplier").selectOption(supplier.id);
+  await purchaseForm.locator(".purchase-variant").selectOption(testVariant.variantId);
+  await purchaseForm.locator(".purchase-quantity").fill("100");
+  assert.equal(await purchaseForm.locator("#purchase-total-qty").textContent(),"100");
+  assert.equal(await purchaseForm.locator('[name="receiptMode"][value="receive"]').isChecked(),true);
+  await purchaseForm.locator("#purchase-save").click();
+  await page.locator("#purchase-notice").filter({hasText:"Kuantitas 100 telah diterima"}).waitFor();
+  let purchased=(await run("listPurchases"))[0];
+  assert.equal(purchased.orderedQuantityMilli,100000);
+  assert.equal(purchased.receivedQuantityMilli,100000);
+  assert.equal(purchased.status,"received");
+  assert.equal((await run("getPosCatalog",{})).find(row=>row.sku==="TAS-UI").quantityMilli,100000);
+
+  // A 1,000-unit order is not received as 1 because the numeric input
+  // is never filled using a localized thousands separator.
+  await purchaseForm.locator("#purchase-supplier").selectOption(supplier.id);
+  await purchaseForm.locator(".purchase-variant").selectOption(testVariant.variantId);
+  await purchaseForm.locator(".purchase-quantity").fill("1000");
+  await purchaseForm.locator('[name="receiptMode"][value="order"]').check();
+  await purchaseForm.locator("#purchase-save").click();
+  await page.locator("#purchase-notice").filter({hasText:"menunggu penerimaan"}).waitFor();
+  purchased=(await run("listPurchases"))[0];
+  assert.equal(purchased.orderedQuantityMilli,1000000);
+  assert.equal(purchased.receivedQuantityMilli,0);
+  await page.locator('[data-purchase-detail="'+purchased.id+'"]').click();
+  const receiptForm=page.locator("#receive-purchase-form");
+  const receiptQty=receiptForm.locator("[data-receive-item]");
+  assert.equal(await receiptQty.inputValue(),"1000");
+  await receiptQty.fill("100");
+  await receiptForm.locator("#receive-purchase-save").click();
+  await page.locator("#purchase-notice").filter({hasText:"Stok bertambah 100"}).waitFor();
+  assert.equal((await run("getPosCatalog",{})).find(row=>row.sku==="TAS-UI").quantityMilli,200000);
+  assert.equal((await run("getPurchase",{purchaseId:purchased.id})).receivedQuantityMilli,100000);
+
+  await page.locator("#nav-settings summary").click();
+  await page.locator("#branch-button").click();
+  await page.locator(".branch-card").filter({hasText:"Pusat"}).locator("[data-switch-branch]").click();
+  await page.locator("#branch-notice").filter({hasText:"Cabang aktif: Pusat"}).waitFor();
+  assert.equal((await run("getPosCatalog",{})).find(row=>row.sku==="TAS-UI").quantityMilli,3000);
+  console.log("0.1.4 installed UI: top dropdowns, create/switch branch, actual 100-unit purchase, 1000-unit order and partial receipt, stock isolation OK");
+
+  await page.locator("#nav-settings summary").click();
   await page.locator("#team-button").click();
   await page.locator("#new-staff").click();
   const staffForm = page.locator("#team-staff-form");
@@ -342,6 +407,7 @@ try {
   await staffForm.locator('button[type="submit"]').click();
   await page.locator("#team-staff-list").getByText("Kasir UI", { exact: true }).waitFor();
   await page.locator("#team-back").click();
+  await page.locator("#nav-settings summary").click();
   await page.locator("#logout-button").click();
   await page.locator('#login-form [name="username"]').fill("kasir.ui");
   await page.locator('#login-form [name="password"]').fill("Kasir-test-123!");
@@ -395,7 +461,7 @@ try {
   assert.equal(remaining.find(row => row.sku === "TAS-UI").quantityMilli, 2000);
   assert.equal((await run("listSales", {})).filter(row => row.grandTotal === 32000).length, 1);
   assert.equal(await run("getPendingCheckout"), null);
-  console.log("0.1.3 installed UI: role, staff login, sequential scans, F8 focus, insufficient cash, Enter, print and stock OK");
+  console.log("0.1.4 installed UI: role, staff login, sequential scans, F8 focus, insufficient cash, Enter, print and stock OK");
 } finally {
   await app.close();
 }

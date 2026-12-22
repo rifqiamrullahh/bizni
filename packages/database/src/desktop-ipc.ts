@@ -118,7 +118,7 @@ export interface DesktopCommandMap {
   "branches:details":{input:undefined;output:import("./store-tools").BranchDetails};
   "branches:update":{input:import("./store-tools").BranchDetails;output:{name:string}};
   "branches:list": { input:undefined;output:Array<{id:string;code:string;name:string}> };
-  "branches:create": { input:{name:string;code:string};output:{id:string} };
+  "branches:create": { input:{name:string;code:string;address?:string;phone?:string};output:{id:string} };
   "branches:switch": { input:{id:string};output:DesktopCommandMap["auth:get-session"]["output"] };
   "team:branches-list": { input: undefined; output: LocalTeamBranch[] };
   "team:role-save": { input: { id?: string | null; name: string; description?: string | null; permissions: Permission[] }; output: { id: string; created: boolean } };
@@ -128,7 +128,7 @@ export interface DesktopCommandMap {
   "suppliers:archive": { input: { supplierId: string }; output: { success: true } };
   "purchases:list": { input: undefined; output: LocalPurchaseRow[] };
   "purchases:get": { input: { purchaseId: string }; output: LocalPurchaseDetail | null };
-  "purchases:create": { input: { clientTxId:string; supplierId: string; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }; output: { id: string; duplicate: boolean } };
+  "purchases:create": { input: { clientTxId:string; supplierId: string; receiveImmediately?:boolean; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }; output: { id: string; duplicate: boolean } };
   "purchases:receive": { input: { clientTxId:string; purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }; output: { id: string; duplicate: boolean } };
   "purchases:pay": { input: { clientTxId:string; purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }; output: { id: string; duplicate: boolean } };
   "purchases:return": { input: { clientTxId:string; purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; quantityMilli: number }> }; output: { id: string; duplicate: boolean } };
@@ -139,12 +139,12 @@ export interface DesktopCommandMap {
   "auth:recover": { input: { username: string; pin: string; newPassword: string; newPin: string }; output: { success: true } };
   "auth:login": {
     input: { username: string; password: string };
-    output: { success: true; user: { id: string; username: string; fullName: string }; businessName: string; branchName: string };
+    output: { success: true; user: { id: string; username: string; fullName: string }; businessName: string; branchName: string; branchId: string };
   };
   "auth:logout": { input: undefined; output: { success: true } };
   "auth:get-session": {
     input: undefined;
-    output: { authenticated: false } | { authenticated: true; user: { id: string; username: string; fullName: string }; businessName: string; branchName: string };
+    output: { authenticated: false } | { authenticated: true; user: { id: string; username: string; fullName: string }; businessName: string; branchName: string; branchId: string };
   };
 }
 export type DesktopCommand = keyof DesktopCommandMap;

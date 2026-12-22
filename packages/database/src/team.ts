@@ -193,10 +193,11 @@ export async function accessibleBranches(db:SqliteMigrationAdapter, userId:strin
 }
 
 export async function createLocalBranch(db:SqliteMigrationAdapter,input:{
-  userId:string;tenantId:string;branchId:string;code:string;name:string;
+  userId:string;tenantId:string;branchId:string;code:string;name:string;address?:string;phone?:string;
 }) {
   const code = input.code.trim().toUpperCase();
-  const name = input.name.trim();
+  const name = input.name.trim(), address = input.address?.trim() || null, phone = input.phone?.trim() || null;
+  if ((address?.length??0) > 300 || (phone?.length??0) > 30) throw new Error("Alamat maksimal 300 dan telepon maksimal 30 karakter.");
   if (!/^[A-Z0-9-]{1,12}$/.test(code) || name.length < 2 || name.length > 120)
     throw new Error("Gunakan kode cabang 1–12 huruf, angka atau tanda hubung dan nama 2–120 karakter.");
   return db.transaction(async () => {
@@ -205,8 +206,8 @@ export async function createLocalBranch(db:SqliteMigrationAdapter,input:{
     const id = crypto.randomUUID();
     if ((await db.query("SELECT id FROM branches WHERE tenant_id=? AND code=?",[input.tenantId,code])).length)
       throw new Error("Kode cabang sudah digunakan.");
-    await db.query("INSERT INTO branches(id,tenant_id,code,name,created_at,updated_at) VALUES(?,?,?,?,?,?)",
-      [id,input.tenantId,code,name,now,now]);
+    await db.query("INSERT INTO branches(id,tenant_id,code,name,address,phone,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+      [id,input.tenantId,code,name,address,phone,now,now]);
     await db.query("INSERT INTO warehouses(id,tenant_id,branch_id,code,name,is_default,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)",
       [crypto.randomUUID(),input.tenantId,id,"GD-"+code,"Gudang "+name,now,now]);
     await db.query("INSERT INTO tenant_user_branches(tenant_id,tenant_user_id,branch_id) VALUES(?,?,?)",

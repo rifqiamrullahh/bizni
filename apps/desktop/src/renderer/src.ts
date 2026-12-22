@@ -19,7 +19,7 @@ interface BizniDashboardSummary {
 interface BizniUser { id: string; username: string; fullName: string }
 type BizniSession =
   | { authenticated: false }
-  | { authenticated: true; user: BizniUser; businessName: string; branchName: string };
+  | { authenticated: true; user: BizniUser; businessName: string; branchName: string; branchId: string };
 interface PosSuspendedCart {discount?:string;shippingFee?:number;discounts?:Record<string,string>; id:string; label:string; lines:Array<{variantId:string;quantityMilli:number}>; customerId:string|null; note:string|null; createdAt:string; updatedAt:string }
 interface PosCatalogRow {
   variantId: string; productName: string; variantName: string; sku: string; barcode: string | null;
@@ -76,7 +76,7 @@ interface SupplierRow {
 interface PurchaseRow {
   id: string; poNumber: string; supplierId: string; supplierName: string; status: string;
   orderDate: string; dueDate: string | null; grandTotal: number; paidAmount: number;
-  returnedAmount: number; paymentStatus: string; itemCount: number;
+  returnedAmount: number; paymentStatus: string; itemCount: number; orderedQuantityMilli: number; receivedQuantityMilli: number;
 }
 interface PurchaseDetail extends PurchaseRow {
   branchId: string; warehouseId: string; note: string | null;
@@ -213,7 +213,7 @@ declare global {
       branchDetails():Promise<import("../../../../packages/database/src/store-tools").BranchDetails>;
       updateBranch(input:import("../../../../packages/database/src/store-tools").BranchDetails):Promise<{name:string}>;
       listBranches():Promise<Array<{id:string;code:string;name:string}>>;
-      createBranch(input:{code:string;name:string}):Promise<{id:string}>;
+      createBranch(input:{code:string;name:string;address?:string;phone?:string}):Promise<{id:string}>;
       switchBranch(input:{id:string}):Promise<BizniSession>;
       listTeamBranches():Promise<TeamBranch[]>;
       saveTeamRole(input:{id?:string|null;name:string;description?:string|null;permissions:Permission[]}):Promise<{id:string;created:boolean}>;
@@ -223,12 +223,12 @@ declare global {
       archiveSupplier(input: { supplierId: string }): Promise<{ success: true }>;
       listPurchases(): Promise<PurchaseRow[]>;
       getPurchase(input: { purchaseId: string }): Promise<PurchaseDetail | null>;
-      createPurchase(input: { clientTxId:string; supplierId: string; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
+      createPurchase(input: { clientTxId:string; supplierId: string; receiveImmediately?:boolean; dueDate?: string | null; discountAmount: number; additionalCost: number; taxAmount: number; note?: string | null; items: Array<{ variantId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
       receivePurchase(input: { clientTxId:string; purchaseId: string; note?: string | null; items: Array<{ purchaseItemId: string; quantityMilli: number; unitCost: number }> }): Promise<{ id: string; duplicate: boolean }>;
       payPurchase(input: { clientTxId:string; purchaseId: string; paymentMethodId: string; amount: number; paidAt?: string; reference?: string | null }): Promise<{ id: string; duplicate: boolean }>;
       returnPurchase(input: { clientTxId:string; purchaseId: string; reason: string; items: Array<{ purchaseItemId: string; quantityMilli: number }> }): Promise<{ id: string; duplicate: boolean }>;
       createBusiness(input: { businessName: string; ownerName: string; username: string; password: string; pin: string; branchName: string }): Promise<{ success: true }>;
-      login(input: { username: string; password: string }): Promise<{ success: true; user: BizniUser; businessName: string; branchName: string }>;
+      login(input: { username: string; password: string }): Promise<{ success: true; user: BizniUser; businessName: string; branchName: string; branchId: string }>;
       recoverAccount(input: { username: string; pin: string; newPassword: string; newPin: string }): Promise<{ success: true }>;
       logout(): Promise<{ success: true }>;
       getSession(): Promise<BizniSession>;
@@ -290,7 +290,15 @@ function parseQuantity(value: string, label: string): number {
   if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1_000_000) throw new Error(label + " tidak valid.");
   return Math.round(parsed * 1000);
 }
+function parsePurchaseQuantity(value:string,allowZero=false):number {
+  const parsed=Number(value);
+  const milli=Math.round(parsed*1000);
+  if(!value.trim() || !Number.isFinite(parsed) || parsed<0 || (!allowZero && parsed===0) || parsed>1_000_000 || !Number.isSafeInteger(milli) || Math.abs(parsed*1000-milli)>1e-6)
+    throw new Error("Jumlah barang harus valid, maksimal 3 angka desimal.");
+  return milli;
+}
 function renderSetup(): void {
+  hideWorkspaceNavigation();
   if (!appRoot) return;
   appRoot.innerHTML = `
     <div class="auth-screen"><div class="auth-content">
@@ -325,6 +333,7 @@ function renderSetup(): void {
   });
 }
 function renderLogin(info = ""): void {
+  hideWorkspaceNavigation();
   if (!appRoot) return;
   appRoot.innerHTML = `
     <div class="auth-screen"><div class="auth-content">
@@ -343,7 +352,7 @@ function renderLogin(info = ""): void {
     if (button) { button.disabled = true; button.textContent = "Memeriksa…"; }
     try {
       const result = await window.bizni.login({ username: String(data.get("username") ?? ""), password: String(data.get("password") ?? "") });
-      await renderHome({ authenticated: true, user: result.user, businessName: result.businessName, branchName: result.branchName });
+      await renderHome({ authenticated: true, user: result.user, businessName: result.businessName, branchName: result.branchName, branchId: result.branchId });
     } catch (error) {
       showMessage(error instanceof Error ? error.message : "Login gagal.");
       if (button) { button.disabled = false; button.textContent = "Masuk"; }
@@ -352,6 +361,7 @@ function renderLogin(info = ""): void {
 }
 
 function renderRecovery(): void {
+  hideWorkspaceNavigation();
   if (!appRoot) return;
   appRoot.innerHTML = `
     <div class="auth-screen"><div class="auth-content">
@@ -480,13 +490,145 @@ function labelDialog(product:ProductRow){
  };
 }
 
+type ActiveSession = Extract<BizniSession,{authenticated:true}>;
+const navIcons = {
+  home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
+  operations:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  finance:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-13 4h2m4 0h3"/>',
+  settings:'<path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.2 2.2m9.8 9.8 2.2 2.2m0-14.2-2.2 2.2m-9.8 9.8-2.2 2.2"/><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/>',
+  box:'<path d="m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4m-9 4v10"/>',
+  warehouse:'<path d="m3 9 9-6 9 6v12H3zM7 21V11h10v10M7 15h10m-10 3h10"/>',
+  truck:'<path d="M3 5h12v12H3zM15 9h4l2 3v5h-6"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>',
+  receipt:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6m-6 4h6m-6 4h3"/>',
+  users:'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m2-15a3 3 0 0 1 0 6m4 9v-2a6 6 0 0 0-4-5"/>',
+  star:'<path d="m12 3 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4L12 17.5l-5.7 3.1 1.1-6.4-4.6-4.5 6.4-.9z"/>',
+  wallet:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M21 10h-5a2 2 0 0 0 0 4h5m-6-2h.1"/>',
+  chart:'<path d="M3 3v18h18M7 17v-5m5 5V7m5 10v-8"/>',
+  history:'<path d="M3 12a9 9 0 1 1 2 5.6M3 12V6m0 6h6m3-5v5l3 2"/>',
+  store:'<path d="M4 10v11h16V10M3 10l2-7h14l2 7M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M9 21v-7h6v7"/>',
+  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
+  monitor:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/>',
+  logout:'<path d="M10 3H4v18h6m-1-9h12m-4-4 4 4-4 4"/>',
+  cash:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18m-13 5h2m4 0h2"/>',
+  chevron:'<path d="m6 9 6 6 6-6"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+} as const;
+type NavIcon = keyof typeof navIcons;
+function svgIcon(name:NavIcon) {
+  return `<svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${navIcons[name]}</svg>`;
+}
+let workspaceNavEvents:AbortController|undefined;
+function hideWorkspaceNavigation(){
+  workspaceNavEvents?.abort();
+  document.querySelector("#workspace-nav")?.remove();
+}
+function installWorkspaceNavigation(session:ActiveSession,activePage="dashboard-button") {
+  hideWorkspaceNavigation();
+  const host=document.querySelector(".brand");
+  if(!host)return;
+  const nav=document.createElement("nav");nav.id="workspace-nav";nav.className="workspace-nav";nav.setAttribute("aria-label","Navigasi utama");
+  const item=(id:string,label:string,icon:NavIcon)=>`<button type="button" id="${id}" class="nav-item">${svgIcon(icon)}<span>${label}</span></button>`;
+  const group=(id:string,label:string,icon:NavIcon,children:string)=>`<details class="nav-dropdown" id="${id}"><summary>${svgIcon(icon)}<span>${label}</span>${svgIcon("chevron")}</summary><div class="nav-menu">${children}</div></details>`;
+  nav.innerHTML=`<div class="nav-links">${item("dashboard-button","Dashboard","home")}
+    ${group("nav-operations","Operasional","operations",item("products-button","Produk","box")+item("inventory-button","Persediaan","warehouse")+item("purchases-button","Pembelian & supplier","truck")+item("sales-button","Riwayat penjualan","receipt")+item("customers-button","Pelanggan","users")+item("loyalty-button","Member & poin","star"))}
+    ${group("nav-finance","Keuangan","finance",item("receivables-button","Piutang","wallet")+item("reports-button","Laporan","chart")+item("cash-history-button","Riwayat kas","history"))}
+    ${group("nav-settings","Pengaturan","settings",item("branch-button","Kelola cabang","store")+item("team-button","Staf & hak akses","users")+item("settings-button","Tampilan & printer","monitor")+item("profile-btn","Profil saya","user")+item("logout-button","Keluar","logout"))}
+    </div><div class="nav-context"><span class="nav-branch" title="Cabang aktif">${svgIcon("store")}<span>${escapeHtml(session.branchName)}</span></span><button id="pos-button" class="nav-pos" type="button">${svgIcon("cash")}<span>Buka kasir</span></button></div>`;
+  host.append(nav);
+  const markActive=(id:string)=>{nav.querySelectorAll("[aria-current]").forEach(el=>el.removeAttribute("aria-current"));nav.querySelector("#"+id)?.setAttribute("aria-current","page");};
+  markActive(activePage);
+  const closeMenus=()=>nav.querySelectorAll<HTMLDetailsElement>("details[open]").forEach(d=>d.open=false);
+  workspaceNavEvents=new AbortController();const options={signal:workspaceNavEvents.signal};
+  nav.querySelectorAll<HTMLDetailsElement>("details").forEach(d=>d.addEventListener("toggle",()=>{
+    if(d.open) nav.querySelectorAll<HTMLDetailsElement>("details[open]").forEach(other=>{if(other!==d)other.open=false;});
+  },options));
+  document.addEventListener("click",event=>{if(!nav.contains(event.target as Node))closeMenus();},options);
+  document.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&nav.querySelector("details[open]")){const open=nav.querySelector("details[open] summary") as HTMLElement|null;closeMenus();open?.focus();event.preventDefault();}
+  },options);
+  const routes:Record<string,()=>void|Promise<void>>={
+    "dashboard-button":()=>renderHome(session), "products-button":()=>renderProducts(session), "inventory-button":()=>renderInventory(session),
+    "purchases-button":()=>renderPurchasing(session), "sales-button":()=>renderSales(session), "customers-button":()=>renderCustomers(session), "loyalty-button":()=>renderLoyalty(session),
+    "receivables-button":()=>renderReceivables(session), "reports-button":()=>renderReports(session), "cash-history-button":()=>renderCashHistory(session),
+    "branch-button":()=>renderBranches(session), "team-button":()=>renderTeam(session), "settings-button":()=>renderSettings(session),
+    "profile-btn":()=>openProfile(), "logout-button":async()=>{await window.bizni.logout();renderLogin();}, "pos-button":()=>renderPos(session),
+  };
+  let navigating=false;
+  for(const [id,route] of Object.entries(routes)){
+    nav.querySelector<HTMLButtonElement>("#"+id)?.addEventListener("click",async()=>{
+      if(navigating || appRoot?.querySelector('[aria-busy="true"]'))return;
+      closeMenus();navigating=true;
+      try{await route();if(nav.isConnected&&!["profile-btn","logout-button"].includes(id))markActive(id);}
+      catch(error){alert(error instanceof Error?error.message:"Menu gagal dibuka.");}
+      finally{navigating=false;}
+    },options);
+  }
+}
+
+async function renderBranches(session:ActiveSession,notice=""):Promise<void>{
+  if(!appRoot)return;
+  let branches:Awaited<ReturnType<typeof window.bizni.listBranches>>;
+  let current:Awaited<ReturnType<typeof window.bizni.branchDetails>>|null=null;
+  try{branches=await window.bizni.listBranches();}
+  catch(error){appRoot.innerHTML=`<section class="panel"><h1>Kelola cabang</h1><p class="message error">${escapeHtml(error instanceof Error?error.message:"Cabang gagal dimuat.")}</p></section>`;return;}
+  try{current=await window.bizni.branchDetails();}catch{/* Staff with scoped access may switch branches, but only managers can create/edit. */}
+  appRoot.innerHTML=`
+    <div class="page-heading"><div><h1>Kelola cabang</h1><p class="description">Buat cabang baru, kelola informasi cabang aktif, dan pindah lokasi operasional.</p></div>
+    <div class="heading-actions">${current?`<button id="add-branch" type="button">${svgIcon("plus")} Tambah cabang</button>`:""}<button id="branch-back" class="secondary" type="button">Dashboard</button></div></div>
+    <p id="branch-notice" class="message success" role="status">${escapeHtml(notice)}</p>
+    <section class="panel branch-management"><div class="section-heading"><h2>Daftar cabang</h2><span class="muted">${branches.length} cabang tersedia</span></div>
+    <div class="branch-list">${branches.map(branch=>`<article class="branch-card"><div class="branch-icon">${svgIcon("store")}</div><div class="branch-card-info"><strong>${escapeHtml(branch.name)}</strong><span class="muted">Kode ${escapeHtml(branch.code)}</span>${branch.id===session.branchId?'<span class="branch-active">Cabang aktif</span>':""}</div>
+    <div class="branch-card-actions">${branch.id===session.branchId?(current?'<button id="edit-branch" class="secondary" type="button">Edit</button>':""):`<button class="secondary" data-switch-branch="${escapeHtml(branch.id)}" type="button">Pilih cabang</button>`}</div></article>`).join("")}</div>
+    <p id="branch-switch-message" class="message error" role="alert"></p></section>
+    ${current?`<form id="branch-form" class="panel branch-form" hidden><h2 id="branch-form-title">Tambah cabang</h2><div class="form-grid">
+    <label>Kode cabang<input name="code" required pattern="(?:[A-Za-z0-9]|-){1,12}" maxlength="12" placeholder="Contoh: PKT2" /></label>
+    <label>Nama cabang<input name="name" required minlength="2" maxlength="120" placeholder="Contoh: Purwokerto 2" /></label>
+    <label>Telepon<input name="phone" maxlength="30" type="tel" /></label>
+    <label>Alamat<textarea name="address" maxlength="300" rows="2"></textarea></label></div>
+    <p id="branch-form-hint" class="muted">Gudang utama akan dibuat otomatis untuk cabang baru.</p><p id="branch-form-message" class="message error" role="alert"></p>
+    <div class="form-actions"><button id="save-branch" type="submit">Simpan cabang</button><button id="cancel-branch" class="secondary" type="button">Batal</button></div></form>`:""}`;
+  document.querySelector("#branch-back")?.addEventListener("click",()=>void renderHome(session));
+  document.querySelectorAll<HTMLButtonElement>("[data-switch-branch]").forEach(button=>button.addEventListener("click",async()=>{
+    button.disabled=true;
+    try{
+      const next=await window.bizni.switchBranch({id:button.dataset.switchBranch!});
+      if(next.authenticated){installWorkspaceNavigation(next,"branch-button");await renderBranches(next,"Cabang aktif: "+next.branchName);}
+    }catch(error){const message=document.getElementById("branch-switch-message");if(message)message.textContent=error instanceof Error?error.message:"Gagal pindah cabang.";}
+    finally{button.disabled=false;}
+  }));
+  const form=document.querySelector<HTMLFormElement>("#branch-form");if(!form||!current)return;
+  let editing=false;
+  function openForm(edit:boolean){
+    editing=edit;form!.reset();form!.hidden=false;
+    for(const key of ["code","name","address","phone"] as const){const field=form!.elements.namedItem(key) as HTMLInputElement|HTMLTextAreaElement;field.value=edit?current![key]:"";}
+    document.getElementById("branch-form-title")!.textContent=edit?"Edit cabang aktif":"Tambah cabang";
+    document.getElementById("branch-form-hint")!.textContent=edit?"Perubahan berlaku untuk cabang yang sedang aktif.":"Gudang utama akan dibuat otomatis untuk cabang baru.";
+    document.getElementById("branch-form-message")!.textContent="";
+    form!.scrollIntoView({block:"nearest"});(form!.elements.namedItem("code") as HTMLInputElement).focus();
+  }
+  document.querySelector("#add-branch")?.addEventListener("click",()=>openForm(false));
+  document.querySelector("#edit-branch")?.addEventListener("click",()=>openForm(true));
+  document.querySelector("#cancel-branch")?.addEventListener("click",()=>{form.hidden=true;});
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();if(form.getAttribute("aria-busy")==="true")return;
+    const data=new FormData(form),button=document.querySelector<HTMLButtonElement>("#save-branch")!;
+    const values={code:String(data.get("code")??"").trim().toUpperCase(),name:String(data.get("name")??"").trim(),address:String(data.get("address")??"").trim(),phone:String(data.get("phone")??"").trim()};
+    form.setAttribute("aria-busy","true");button.disabled=true;
+    try{
+      if(editing){await window.bizni.updateBranch(values);const next=await window.bizni.getSession();if(next.authenticated){installWorkspaceNavigation(next,"branch-button");await renderBranches(next,"Perubahan cabang berhasil disimpan.");}}
+      else{await window.bizni.createBranch(values);await renderBranches(session,values.name+" berhasil ditambahkan sebagai cabang.");}
+    }catch(error){const message=document.getElementById("branch-form-message");if(message)message.textContent=error instanceof Error?error.message:"Cabang gagal disimpan.";}
+    finally{button.disabled=false;form.removeAttribute("aria-busy");}
+  });
+}
+
 async function renderHome(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
   if (!appRoot) return;
+  installWorkspaceNavigation(session);
   appRoot.innerHTML = `
-    <div class="page-heading"><div><p class="eyebrow">DASHBOARD USAHA</p><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
-    <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div>
-<div class="heading-actions"><button id="pos-button" type="button">Buka kasir</button></div></div>
-    <div class="dashboard-workspace"><nav class="dashboard-nav panel" aria-label="Menu operasional"><div class="dashboard-nav-group"><p>Operasional</p><button id="products-button" type="button">Kelola produk</button><button id="inventory-button" class="secondary" type="button">Persediaan</button><button id="purchases-button" class="secondary" type="button">Pembelian & Supplier</button><button id="sales-button" class="secondary" type="button">Riwayat penjualan</button><button id="customers-button" class="secondary" type="button">Pelanggan</button><button id="loyalty-button" class="secondary" type="button">Member & poin</button></div><div class="dashboard-nav-group"><p>Keuangan</p><button id="receivables-button" class="secondary" type="button">Piutang</button><button id="reports-button" class="secondary" type="button">Laporan</button><button id="cash-history-button" class="secondary" type="button">Riwayat kas</button></div><div class="dashboard-nav-group"><p>Pengaturan</p><button id="branch-button" class="secondary" type="button">Cabang</button><button id="team-button" class="secondary" type="button">Staf & hak akses</button><button id="settings-button" class="secondary" type="button">Tampilan</button><button id="profile-btn" class="secondary">Profil</button><button id="logout-button" class="secondary" type="button">Keluar</button></div></nav><div class="dashboard-content">
+    <div class="page-heading"><div><h1>Halo, ${escapeHtml(session.user.fullName)}.</h1>
+    <p class="description">${escapeHtml(session.businessName)} · ${escapeHtml(session.branchName)}</p></div></div>
+    <div class="dashboard-content">
     <section class="stats-grid" aria-label="Ringkasan usaha">
       <article class="stat-card"><span>Penjualan hari ini</span><strong id="today-sales">Memuat…</strong></article>
       <article class="stat-card"><span>Transaksi hari ini</span><strong id="today-transactions">—</strong></article>
@@ -495,55 +637,8 @@ async function renderHome(session: Extract<BizniSession, { authenticated: true }
     </section>
     <section id="week-panel" class="panel recent-panel" hidden></section>
     <section class="panel recent-panel"><div class="section-heading"><div><p class="eyebrow">AKTIVITAS</p><h2>Transaksi terbaru</h2></div></div><div id="recent-sales"><p class="muted">Memuat transaksi…</p></div></section>
-    <div class="dashboard-footer"><span>Data tersimpan di perangkat ini.</span></div></div></div>`;
+    <div class="dashboard-footer"><span>Data tersimpan di perangkat ini.</span></div></div>`;
   document.onkeydown = null;
-  document.querySelector<HTMLButtonElement>("#profile-btn")!.onclick=()=>void openProfile().catch(e=>alert(e.message));
-  document.querySelector<HTMLButtonElement>("#branch-button")!.onclick = async () => {
-    try {
-      const branches = await window.bizni.listBranches();
-      const answer = await askText("Pilih nomor cabang, + untuk cabang baru, atau E untuk mengedit cabang aktif.\n" +
-        branches.map((b,i)=> (i+1)+". "+b.code+" · "+b.name).join("\n"));
-      if (answer === null) return;
-      if(answer.trim().toLowerCase()==="e"){
-        const current=await window.bizni.branchDetails();
-        const d=toolDialog("Edit cabang aktif",`<form>${(["code","name","address","phone"] as const).map((key,i)=>`<label>${["Kode","Nama","Alamat","Telepon"][i]}<input name="${key}" value="${escapeHtml(current[key])}"></label>`).join("")}<button>Simpan cabang</button></form>`);
-        const form=d.querySelector("form")!;
-        form.onsubmit=async ev=>{
-          ev.preventDefault();
-          const data=new FormData(form);
-          try{
-            const saved=await window.bizni.updateBranch({name:String(data.get("name")),code:String(data.get("code")),address:String(data.get("address")),phone:String(data.get("phone"))});
-            d.close();await renderHome({...session,branchName:saved.name});
-          }catch(error){toolError(d,error)}
-        };
-        return;
-      }
-      let id = branches[Number(answer)-1]?.id;
-      if (answer.trim()==="+") {
-        const code = await askText("Kode cabang baru (maksimal 12 karakter)");
-        if (!code) return;
-        const name = await askText("Nama cabang baru");
-        if (!name || !confirm("Buat cabang "+name+" beserta gudang utamanya?")) return;
-        id = (await window.bizni.createBranch({code,name})).id;
-      }
-      if (!id) throw new Error("Nomor cabang tidak valid.");
-      const next = await window.bizni.switchBranch({id});
-      if (next.authenticated) await renderHome(next);
-    } catch(error) { alert(error instanceof Error ? error.message : "Gagal memilih cabang."); }
-  };
-  document.querySelector<HTMLButtonElement>("#pos-button")?.addEventListener("click", () => void renderPos(session));
-  document.querySelector<HTMLButtonElement>("#products-button")?.addEventListener("click", () => void renderProducts(session));
-  document.querySelector<HTMLButtonElement>("#inventory-button")?.addEventListener("click", () => void renderInventory(session));
-  document.querySelector<HTMLButtonElement>("#purchases-button")?.addEventListener("click", () => void renderPurchasing(session));
-  document.querySelector<HTMLButtonElement>("#customers-button")?.addEventListener("click", () => void renderCustomers(session));
-  document.querySelector<HTMLButtonElement>("#loyalty-button")?.addEventListener("click", () => void renderLoyalty(session));
-  document.querySelector<HTMLButtonElement>("#sales-button")?.addEventListener("click", () => void renderSales(session));
-  document.querySelector<HTMLButtonElement>("#receivables-button")?.addEventListener("click", () => void renderReceivables(session));
-  document.querySelector<HTMLButtonElement>("#reports-button")?.addEventListener("click", () => void renderReports(session));
-  document.querySelector<HTMLButtonElement>("#cash-history-button")?.addEventListener("click", () => void renderCashHistory(session));
-  document.querySelector<HTMLButtonElement>("#team-button")?.addEventListener("click", () => void renderTeam(session));
-  document.querySelector<HTMLButtonElement>("#settings-button")?.addEventListener("click", () => void renderSettings(session));
-  document.querySelector<HTMLButtonElement>("#logout-button")?.addEventListener("click", async () => { await window.bizni.logout(); renderLogin(); });
   try {
     const summary = await window.bizni.getDashboardSummary(); const number = new Intl.NumberFormat("id-ID");
     const setText = (id: string, value: string) => { const el = document.getElementById(id); if (el) el.textContent = value; };
@@ -1065,7 +1160,7 @@ async function renderTeam(session:Extract<BizniSession,{authenticated:true}>):Pr
  const roleForm=document.querySelector<HTMLFormElement>("#team-role-form")!;
  const resetStaff=()=>{staffForm.reset();staffForm.hidden=true;staffForm.querySelector<HTMLInputElement>('input[name="id"]')!.value="";};
  const resetRole=()=>{roleForm.reset();roleForm.hidden=true;roleForm.querySelector<HTMLInputElement>('input[name="id"]')!.value="";};
- document.querySelector("#new-staff")?.addEventListener("click",()=>{resetStaff();staffForm.hidden=false;document.getElementById("staff-form-title")!.textContent="Tambah staf";const branch=staffForm.querySelector<HTMLInputElement>('input[name="branchIds"]');if(branch)branch.checked=true;const cashier=roles.find(role=>role.code==="cashier"&&!role.isSystem);if(cashier)(staffForm.elements.namedItem("roleId") as HTMLSelectElement).value=cashier.id;staffForm.scrollIntoView({behavior:"smooth",block:"center"});staffForm.querySelector<HTMLInputElement>('input[name="fullName"]')?.focus();});
+ document.querySelector("#new-staff")?.addEventListener("click",()=>{resetStaff();staffForm.hidden=false;document.getElementById("staff-form-title")!.textContent="Tambah staf";const branchInputs=[...staffForm.querySelectorAll<HTMLInputElement>('input[name="branchIds"]')];const branch=branchInputs.find(input=>input.value===session.branchId)??branchInputs[0];if(branch)branch.checked=true;const cashier=roles.find(role=>role.code==="cashier"&&!role.isSystem);if(cashier)(staffForm.elements.namedItem("roleId") as HTMLSelectElement).value=cashier.id;staffForm.scrollIntoView({behavior:"smooth",block:"center"});staffForm.querySelector<HTMLInputElement>('input[name="fullName"]')?.focus();});
  document.querySelector("#new-role")?.addEventListener("click",()=>{resetRole();roleForm.hidden=false;roleForm.scrollIntoView({behavior:"smooth",block:"center"});});
  document.querySelector("#cancel-staff")?.addEventListener("click",resetStaff);
  document.querySelector("#cancel-role")?.addEventListener("click",resetRole);
@@ -1303,7 +1398,7 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
     localStorage.removeItem(BRANDING_KEY); applyBranding(); void renderSettings(session);
   });
 }
-async function renderPurchasing(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
+async function renderPurchasing(session: Extract<BizniSession, { authenticated: true }>, notice=""): Promise<void> {
   // Keep the same key for a retry of exactly the same operation on this screen.
   const attempts = new Map<string,string>();
   async function submitPurchase<T extends object>(operation:string, submit:(payload:T & {clientTxId:string})=>Promise<unknown>, payload:T) {
@@ -1314,8 +1409,9 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
   }
   if (!appRoot) return;
   appRoot.innerHTML = `
-    <div class="page-heading"><div><p class="eyebrow">PENGADAAN</p><h1>Pembelian & supplier</h1><p class="description">Kelola pemasok, buat pesanan pembelian, dan catat penerimaan barang.</p></div>
+    <div class="page-heading"><div><p class="eyebrow">PENGADAAN</p><h1>Pembelian & supplier</h1><p class="description">Catat barang yang datang dari supplier atau buat pesanan untuk diterima kemudian.</p></div>
       <div class="heading-actions"><button id="back-dashboard" class="secondary" type="button">Dashboard</button></div></div>
+    <p id="purchase-notice" class="message success" role="status">${escapeHtml(notice)}</p>
     <section class="panel purchasing-panel">
       <div class="section-heading"><div><p class="eyebrow">DATA PEMASOK</p><h2>Supplier</h2></div><button id="toggle-supplier" class="secondary" type="button">+ Supplier baru</button></div>
       <form id="supplier-form" class="form-grid supplier-form" hidden>
@@ -1344,7 +1440,13 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
         </div>
         <div class="section-heading purchase-items-heading"><h3>Item pembelian</h3><button id="add-purchase-item" class="secondary small" type="button">+ Tambah item</button></div>
         <div id="purchase-items"></div>
-        <div class="form-actions"><button type="submit">Simpan pesanan pembelian</button></div>
+        <div class="purchase-summary" aria-live="polite"><div><span class="muted">Total kuantitas</span><strong id="purchase-total-qty">0</strong></div><div><span class="muted">Total pembelian</span><strong id="purchase-total-price">Rp0</strong></div></div>
+        <fieldset class="purchase-mode"><legend>Barang sudah diterima?</legend>
+          <label class="purchase-choice"><input type="radio" name="receiptMode" value="receive" checked/><span><strong>Sudah diterima</strong><small>Simpan pembelian dan langsung tambah stok sesuai jumlah.</small></span></label>
+          <label class="purchase-choice"><input type="radio" name="receiptMode" value="order"/><span><strong>Belum diterima</strong><small>Buat pesanan saja, terima barang saat datang.</small></span></label>
+        </fieldset>
+        <p id="purchase-form-message" class="message error" role="alert"></p>
+        <div class="form-actions"><button id="purchase-save" type="submit">Simpan & tambah stok</button></div>
       </form>
     </section>
     <section class="panel purchasing-panel">
@@ -1383,22 +1485,47 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
   const variantOptions = products.flatMap(p => p.variants.filter(v => v.status === "active").map(v =>
     ({ id: v.id, label: p.name + (v.name ? " · " + v.name : "") + " · " + v.sku, cost: v.costPrice })));
   const itemContainer = document.getElementById("purchase-items")!;
+  const purchaseForm = document.querySelector<HTMLFormElement>("#purchase-form")!;
+  const refreshPurchasePreview=()=>{
+    let totalQty=0,subtotal=0,valid=true;
+    for(const row of itemContainer.querySelectorAll<HTMLElement>(".purchase-item-row")){
+      const output=row.querySelector<HTMLElement>(".purchase-line-total")!;
+      try{
+        const quantity=parsePurchaseQuantity(row.querySelector<HTMLInputElement>(".purchase-quantity")!.value);
+        const cost=parseMoney(row.querySelector<HTMLInputElement>(".purchase-cost")!.value,"Harga modal");
+        const amount=Number((BigInt(quantity)*BigInt(cost)+500n)/1000n);
+        if(!Number.isSafeInteger(amount))throw Error("Total tidak valid.");
+        output.textContent=moneyFormat(amount);totalQty+=quantity;subtotal+=amount;
+      }catch{output.textContent="—";valid=false;}
+    }
+    const data=new FormData(purchaseForm);
+    try {
+      const total=subtotal-parseMoney(String(data.get("discountAmount")||"0"),"Diskon")+parseMoney(String(data.get("additionalCost")||"0"),"Biaya")+parseMoney(String(data.get("taxAmount")||"0"),"Pajak");
+      document.getElementById("purchase-total-qty")!.textContent=valid?quantityFormat(totalQty):"—";
+      document.getElementById("purchase-total-price")!.textContent=valid&&Number.isSafeInteger(total)&&total>=0?moneyFormat(total):"—";
+    }catch{document.getElementById("purchase-total-price")!.textContent="—";}
+    document.getElementById("purchase-save")!.textContent=data.get("receiptMode")==="receive"?"Simpan & tambah stok":"Simpan pesanan";
+  };
   const addItemRow = () => {
     const row = document.createElement("div"); row.className = "purchase-item-row";
     row.innerHTML = `<label>Produk / varian<select class="purchase-variant" required><option value="">Pilih produk</option>${variantOptions.map(v => `<option value="${v.id}" data-cost="${v.cost}">${escapeHtml(v.label)}</option>`).join("")}</select></label>
-      <label>Jumlah<input class="purchase-quantity" type="number" min="0.001" max="1000000" step="0.001" value="1" required /></label>
+      <label>Jumlah unit<input class="purchase-quantity" inputmode="decimal" type="number" min="0.001" max="1000000" step="0.001" value="1" required /></label>
       <label>Harga modal / satuan<input class="purchase-cost" type="number" min="0" step="1" value="0" required /></label>
+      <div class="purchase-line-amount"><span>Subtotal</span><strong class="purchase-line-total">Rp0</strong></div>
       <button class="danger small remove-purchase-item" type="button" aria-label="Hapus item">Hapus</button>`;
     const select = row.querySelector<HTMLSelectElement>(".purchase-variant")!;
     select.addEventListener("change", () => {
       const option = select.selectedOptions[0];
       (row.querySelector<HTMLInputElement>(".purchase-cost")!).value = option?.dataset.cost ?? "0";
+      refreshPurchasePreview();
     });
     row.querySelector<HTMLButtonElement>(".remove-purchase-item")!.addEventListener("click", () => {
-      if (itemContainer.children.length > 1) row.remove();
+      if (itemContainer.children.length > 1) {row.remove();refreshPurchasePreview();}
     });
-    itemContainer.append(row);
+    itemContainer.append(row);refreshPurchasePreview();
   };
+  purchaseForm.addEventListener("input",refreshPurchasePreview);
+  purchaseForm.addEventListener("change",refreshPurchasePreview);
   addItemRow();
   document.querySelector<HTMLButtonElement>("#add-purchase-item")?.addEventListener("click", addItemRow);
   supplierForm.addEventListener("submit", async event => {
@@ -1415,31 +1542,36 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
       await renderPurchasing(session);
     } catch (error) { alert(error instanceof Error ? error.message : "Supplier gagal disimpan."); }
   });
-  document.querySelector<HTMLFormElement>("#purchase-form")?.addEventListener("submit", async event => {
-    event.preventDefault(); const form = event.currentTarget as HTMLFormElement; const data = new FormData(form);
+  purchaseForm.addEventListener("submit", async event => {
+    event.preventDefault(); const form = event.currentTarget as HTMLFormElement;
+    if(form.getAttribute("aria-busy")==="true")return;
+    const data = new FormData(form),button=document.querySelector<HTMLButtonElement>("#purchase-save")!;
+    const message=document.getElementById("purchase-form-message")!;
+    form.setAttribute("aria-busy","true");button.disabled=true;message.textContent="";
     try {
       const items = [...itemContainer.querySelectorAll<HTMLElement>(".purchase-item-row")].map(row => ({
         variantId: (row.querySelector<HTMLSelectElement>(".purchase-variant")!).value,
-        quantityMilli: parseQuantity((row.querySelector<HTMLInputElement>(".purchase-quantity")!).value, "Jumlah"),
+        quantityMilli: parsePurchaseQuantity((row.querySelector<HTMLInputElement>(".purchase-quantity")!).value),
         unitCost: parseMoney((row.querySelector<HTMLInputElement>(".purchase-cost")!).value, "Harga modal"),
       }));
       if (items.some(item => !item.variantId)) throw new Error("Pilih produk untuk setiap item pembelian.");
       await submitPurchase("create",window.bizni.createPurchase,{
-        supplierId: String(data.get("supplierId") || ""),
+        supplierId: String(data.get("supplierId") || ""), receiveImmediately:data.get("receiptMode")==="receive",
         dueDate: String(data.get("dueDate") || "") || null,
         discountAmount: parseMoney(String(data.get("discountAmount") || "0"), "Diskon"),
         additionalCost: parseMoney(String(data.get("additionalCost") || "0"), "Biaya tambahan"),
         taxAmount: parseMoney(String(data.get("taxAmount") || "0"), "Pajak"),
         note: String(data.get("note") || "") || null, items,
       });
-      alert("Pesanan pembelian berhasil disimpan.");
-      await renderPurchasing(session);
-    } catch (error) { alert(error instanceof Error ? error.message : "Pembelian gagal disimpan."); }
+      const quantity=quantityFormat(items.reduce((sum,item)=>sum+item.quantityMilli,0));
+      await renderPurchasing(session,data.get("receiptMode")==="receive"?"Pembelian tersimpan. Kuantitas "+quantity+" telah diterima ke stok.":"Pesanan tersimpan. Kuantitas "+quantity+" menunggu penerimaan.");
+    } catch (error) { message.textContent=error instanceof Error?error.message:"Pembelian gagal disimpan."; }
+    finally{form.removeAttribute("aria-busy");button.disabled=false;}
   });
   const purchases = await window.bizni.listPurchases();
   const purchaseList = document.getElementById("purchase-list");
   if (purchaseList) purchaseList.innerHTML = purchases.length
-    ? purchases.map(p => `<div class="purchase-row"><div><strong>${escapeHtml(p.poNumber)} · ${escapeHtml(p.supplierName)}</strong><span>${escapeHtml(p.orderDate)} · ${p.itemCount} item · ${escapeHtml(p.status.replaceAll("_"," "))}</span><small>${moneyFormat(p.grandTotal)} · Dibayar ${moneyFormat(p.paidAmount)} · ${escapeHtml(p.paymentStatus)}</small></div><div class="row-actions">${p.paymentStatus !== "paid" && !["draft","canceled"].includes(p.status) ? `<button class="secondary small" type="button" data-pay-purchase="${p.id}">Catat bayar</button>` : ""}${["partially_received","received"].includes(p.status) ? `<button class="secondary small" type="button" data-return-purchase="${p.id}">Retur barang</button>` : ""}<button class="secondary small" type="button" data-purchase-detail="${p.id}">Detail / terima</button></div></div>`).join("")
+    ? purchases.map(p => `<div class="purchase-row"><div><strong>${escapeHtml(p.poNumber)} · ${escapeHtml(p.supplierName)}</strong><span>${escapeHtml(p.orderDate)} · ${p.itemCount} jenis produk · Jumlah ${quantityFormat(p.orderedQuantityMilli)} · Diterima ${quantityFormat(p.receivedQuantityMilli)} / ${quantityFormat(p.orderedQuantityMilli)} · ${escapeHtml(({ordered:"Dipesan",partially_received:"Diterima sebagian",received:"Diterima",draft:"Draf",canceled:"Dibatalkan"} as Record<string,string>)[p.status]??p.status)}</span><small>${moneyFormat(p.grandTotal)} · Dibayar ${moneyFormat(p.paidAmount)} · ${escapeHtml(p.paymentStatus)}</small></div><div class="row-actions">${p.paymentStatus !== "paid" && !["draft","canceled"].includes(p.status) ? `<button class="secondary small" type="button" data-pay-purchase="${p.id}">Catat bayar</button>` : ""}${["partially_received","received"].includes(p.status) ? `<button class="secondary small" type="button" data-return-purchase="${p.id}">Retur barang</button>` : ""}<button class="secondary small" type="button" data-purchase-detail="${p.id}">Detail / terima</button></div></div>`).join("")
     : '<p class="muted">Belum ada pesanan pembelian.</p>';
   purchaseList?.querySelectorAll<HTMLButtonElement>("[data-pay-purchase]").forEach(button => button.addEventListener("click", async () => {
     const purchase = purchases.find(item => item.id === button.dataset.payPurchase);
@@ -1511,28 +1643,36 @@ async function renderPurchasing(session: Extract<BizniSession, { authenticated: 
   }));
   purchaseList?.querySelectorAll<HTMLButtonElement>("[data-purchase-detail]").forEach(button => button.addEventListener("click", async () => {
     try {
-      const detail = await window.bizni.getPurchase({ purchaseId: button.dataset.purchaseDetail! });
-      if (!detail) throw new Error("Pembelian tidak ditemukan.");
-      const remaining = detail.items.filter(item => item.quantityMilli > item.receivedQuantityMilli);
-      if (!remaining.length) {
-        alert(detail.poNumber + "\\nSemua barang sudah diterima.\nTotal: " + moneyFormat(detail.grandTotal));
-        return;
-      }
-      const receiveItems: Array<{purchaseItemId:string;quantityMilli:number;unitCost:number}> = [];
-      for (const item of remaining) {
-        const left = item.quantityMilli - item.receivedQuantityMilli;
-        const input = await askText(item.productName + " · " + item.sku + "\\nSisa pesanan: " + quantityFormat(left) + "\\nJumlah diterima (kosong atau 0 untuk lewati):", quantityFormat(left));
-        if (input === null) return;
-        const qty = Number(input.replace(",", "."));
-        if (!Number.isFinite(qty) || qty < 0 || qty * 1000 > left) throw new Error("Jumlah penerimaan tidak valid atau melebihi sisa pesanan.");
-        if (qty > 0) receiveItems.push({ purchaseItemId: item.id, quantityMilli: Math.round(qty * 1000), unitCost: item.unitCost });
-      }
-      if (!receiveItems.length) return;
-      await submitPurchase("receive",window.bizni.receivePurchase,{ purchaseId: detail.id, items: receiveItems, note: "Penerimaan " + detail.poNumber });
-      alert("Penerimaan barang berhasil dicatat dan stok diperbarui.");
-      await renderPurchasing(session);
-    } catch (error) { alert(error instanceof Error ? error.message : "Penerimaan barang gagal."); }
+      const detail=await window.bizni.getPurchase({purchaseId:button.dataset.purchaseDetail!});
+      if(!detail)throw Error("Pembelian tidak ditemukan.");
+      const canReceive=["ordered","partially_received"].includes(detail.status);
+      const remaining=detail.items.filter(item=>item.quantityMilli>item.receivedQuantityMilli);
+      const d=toolDialog("Detail pembelian",`<div class="purchase-detail-head"><strong>${escapeHtml(detail.poNumber)} · ${escapeHtml(detail.supplierName)}</strong><span>Total: ${moneyFormat(detail.grandTotal)}</span></div>
+        <form id="receive-purchase-form"><div class="table-wrap"><table class="report-table"><thead><tr><th>Produk</th><th>Dipesan</th><th>Diterima</th><th>Sisa</th><th>Terima sekarang</th></tr></thead><tbody>
+        ${detail.items.map(item=>{const left=item.quantityMilli-item.receivedQuantityMilli;return `<tr><td><strong>${escapeHtml(item.productName)} ${escapeHtml(item.variantName)}</strong><small>${escapeHtml(item.sku)}${item.unitName?" · "+escapeHtml(item.unitName):""}</small></td><td>${quantityFormat(item.quantityMilli)}</td><td>${quantityFormat(item.receivedQuantityMilli)}</td><td>${quantityFormat(left)}</td><td>${canReceive&&left>0?`<input aria-label="Terima ${escapeHtml(item.productName)} ${escapeHtml(item.sku)}" data-receive-item="${escapeHtml(item.id)}" type="number" inputmode="decimal" min="0" max="${left/1000}" step="0.001" value="${left/1000}" required/>`:"—"}</td></tr>`;}).join("")}
+        </tbody></table></div>${canReceive&&remaining.length?'<p class="muted">Isi jumlah yang benar-benar datang. Stok bertambah setelah disimpan.</p><button id="receive-purchase-save" type="submit">Simpan penerimaan & tambah stok</button>':'<p class="muted">Tidak ada sisa pesanan yang dapat diterima.</p>'}</form>`);
+      d.classList.add("wide-dialog");
+      if(!canReceive||!remaining.length)return;
+      const form=d.querySelector<HTMLFormElement>("#receive-purchase-form")!;
+      form.addEventListener("submit",async event=>{
+        event.preventDefault();const save=d.querySelector<HTMLButtonElement>("#receive-purchase-save")!;
+        if(save.disabled)return;save.disabled=true;
+        try{
+          const items=[...form.querySelectorAll<HTMLInputElement>("[data-receive-item]")].map(field=>{
+            const item=remaining.find(i=>i.id===field.dataset.receiveItem)!;
+            const quantityMilli=parsePurchaseQuantity(field.value,true);
+            if(quantityMilli>item.quantityMilli-item.receivedQuantityMilli)throw Error("Jumlah penerimaan melebihi sisa pesanan.");
+            return {purchaseItemId:item.id,quantityMilli,unitCost:item.unitCost};
+          }).filter(item=>item.quantityMilli>0);
+          if(!items.length)throw Error("Isi minimal satu jumlah penerimaan.");
+          await submitPurchase("receive",window.bizni.receivePurchase,{purchaseId:detail.id,items,note:"Penerimaan "+detail.poNumber});
+          d.close();await renderPurchasing(session,"Penerimaan berhasil. Stok bertambah "+quantityFormat(items.reduce((sum,item)=>sum+item.quantityMilli,0))+".");
+        }catch(error){toolError(d,error);}
+        finally{save.disabled=false;}
+      });
+    }catch(error){alert(error instanceof Error?error.message:"Detail pembelian gagal dimuat.");}
   }));
+
 }
 async function renderStockTransferDetail(session: Extract<BizniSession, { authenticated: true }>, transferId: string): Promise<void> {
   if (!appRoot) return;
@@ -2312,6 +2452,7 @@ async function renderProductForm(session: Extract<BizniSession, { authenticated:
 }
 
 async function renderPos(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
+  hideWorkspaceNavigation();
   if (!appRoot) return;
   let cashSession: PosCashSession | null;
   try {

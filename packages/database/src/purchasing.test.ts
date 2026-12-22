@@ -85,6 +85,31 @@ describe("atomic local purchasing workflows", () => {
     };
   }
 
+  it("receives 100 units atomically when a supplier purchase is already delivered, without duplicate stock on retry", async () => {
+    const {ts}=await setup();
+    const input=order(ts,{receiveImmediately:true,subtotal:1000000,grandTotal:1000000,
+      items:[{id:"purchase-item-1",variantId:"variant-1",quantityMilli:100000,unitCost:10000,discountAmount:0,lineTotal:1000000}]});
+    expect(await createLocalPurchaseOrder(database!,input)).toEqual({id:"purchase-1",duplicate:false});
+    expect(await createLocalPurchaseOrder(database!,{...input,id:"purchase-retry"})).toEqual({id:"purchase-1",duplicate:true});
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id='warehouse-1';")).toEqual([{quantity_milli:100000}]);
+    expect(await listLocalPurchases(database!,{userId:"user-1",tenantId:"tenant-1",branchId:"branch-1"})).toEqual([
+      expect.objectContaining({itemCount:1,orderedQuantityMilli:100000,receivedQuantityMilli:100000,status:"received",grandTotal:1000000})
+    ]);
+    const detail=await getLocalPurchase(database!,{userId:"user-1",tenantId:"tenant-1",branchId:"branch-1",purchaseId:"purchase-1"});
+    expect(detail?.items[0]).toMatchObject({quantityMilli:100000,receivedQuantityMilli:100000});
+  });
+
+  it("rolls back an immediate purchase if its receipt cannot be committed",async()=>{
+    const {ts}=await setup();
+    await createLocalPurchaseOrder(database!,order(ts));
+    await receiveLocalPurchase(database!,receipt(ts,"existing-receipt","collision-key",1000));
+    const input=order(ts,{id:"purchase-2",poNumber:"PO-0002",clientTxId:"collision-key",receiveImmediately:true,
+      items:[{id:"purchase-item-2",variantId:"variant-1",quantityMilli:2000,unitCost:10000,discountAmount:0,lineTotal:20000}]});
+    await expect(createLocalPurchaseOrder(database!,input)).rejects.toThrow(/sudah digunakan/);
+    expect(await database!.query("SELECT id FROM purchases WHERE id='purchase-2'")).toEqual([]);
+    expect(await database!.query("SELECT quantity_milli FROM stock_balances WHERE warehouse_id='warehouse-1'")).toEqual([{quantity_milli:1000}]);
+  });
+
   it("creates a purchase, receives stock in stages, pays supplier, and returns goods", async () => {
     const { ts } = await setup();
     expect(await createLocalPurchaseOrder(database!, order(ts)))

@@ -30,6 +30,7 @@ export interface PurchaseOrderInput {
   taxAmount: number;
   grandTotal: number;
   items: PurchaseOrderItemInput[];
+  receiveImmediately?: boolean;
 }
 
 export interface PurchaseReceiptInput {
@@ -204,6 +205,20 @@ export async function createLocalPurchaseOrder(
         ],
       );
     }
+    // A retail purchase of goods already delivered must update the order and
+    // stock in one SQLite transaction. A receipt failure rolls everything back.
+    if (input.receiveImmediately) {
+      const receipt = await receiveLocalPurchase(database, {
+        id: crypto.randomUUID(), tenantId: input.tenantId, purchaseId: input.id,
+        clientTxId: input.clientTxId, receivedAt: input.createdAt, receivedBy: input.createdBy,
+        note: "Penerimaan langsung dari pembelian",
+        items: input.items.map(item => ({
+          id: crypto.randomUUID(), purchaseItemId: item.id,
+          quantityMilli: item.quantityMilli, unitCost: item.unitCost,
+        })),
+      });
+      if (receipt.duplicate) throw new Error("ID penerimaan pembelian sudah digunakan.");
+    }
     return { id: input.id, duplicate: false };
   });
 }
@@ -353,7 +368,7 @@ export interface LocalSupplierRow {
 export interface LocalPurchaseRow {
   id: string; poNumber: string; supplierId: string; supplierName: string;
   status: string; orderDate: string; dueDate: string | null; grandTotal: number;
-  paidAmount: number; returnedAmount: number; paymentStatus: string; itemCount: number;
+  paidAmount: number; returnedAmount: number; paymentStatus: string; itemCount: number; orderedQuantityMilli: number; receivedQuantityMilli: number;
 }
 export interface LocalPurchaseDetail extends LocalPurchaseRow {
   branchId: string; warehouseId: string; note: string | null;
@@ -467,11 +482,12 @@ export async function listLocalPurchases(
   const rows = await database.query<{
     id: string; po_number: string; supplier_id: string; supplier_name: string;
     status: string; order_date: string; due_date: string | null; grand_total: number;
-    paid_amount: number; returned_amount: number; payment_status: string; item_count: number;
+    paid_amount: number; returned_amount: number; payment_status: string; item_count: number; ordered_quantity_milli: number; received_quantity_milli: number;
   }>(
     `SELECT p.id, p.po_number, p.supplier_id, s.name AS supplier_name, p.status,
        p.order_date, p.due_date, p.grand_total, p.paid_amount, p.returned_amount,
-       p.payment_status, COUNT(pi.id) AS item_count
+       p.payment_status, COUNT(pi.id) AS item_count, COALESCE(SUM(pi.quantity_milli),0) AS ordered_quantity_milli,
+       COALESCE(SUM(pi.received_quantity_milli),0) AS received_quantity_milli
      FROM purchases p JOIN suppliers s ON s.tenant_id = p.tenant_id AND s.id = p.supplier_id
      LEFT JOIN purchase_items pi ON pi.tenant_id = p.tenant_id AND pi.purchase_id = p.id
      WHERE p.tenant_id = ? AND p.branch_id = ?
@@ -484,6 +500,7 @@ export async function listLocalPurchases(
     dueDate: row.due_date, grandTotal: Number(row.grand_total),
     paidAmount: Number(row.paid_amount), returnedAmount: Number(row.returned_amount),
     paymentStatus: row.payment_status, itemCount: Number(row.item_count),
+    orderedQuantityMilli: Number(row.ordered_quantity_milli), receivedQuantityMilli: Number(row.received_quantity_milli),
   }));
 }
 
@@ -499,12 +516,13 @@ export async function getLocalPurchase(
     id: string; po_number: string; supplier_id: string; supplier_name: string;
     status: string; order_date: string; due_date: string | null; grand_total: number;
     paid_amount: number; returned_amount: number; payment_status: string;
-    item_count: number; branch_id: string; warehouse_id: string; note: string | null;
+    item_count: number; ordered_quantity_milli: number; received_quantity_milli: number; branch_id: string; warehouse_id: string; note: string | null;
   }>(
     `SELECT p.id, p.po_number, p.supplier_id, s.name AS supplier_name, p.status,
        p.order_date, p.due_date, p.grand_total, p.paid_amount, p.returned_amount,
        p.payment_status, p.branch_id, p.warehouse_id, p.note,
-       COUNT(pi.id) AS item_count
+       COUNT(pi.id) AS item_count, COALESCE(SUM(pi.quantity_milli),0) AS ordered_quantity_milli,
+       COALESCE(SUM(pi.received_quantity_milli),0) AS received_quantity_milli
      FROM purchases p JOIN suppliers s ON s.tenant_id = p.tenant_id AND s.id = p.supplier_id
      LEFT JOIN purchase_items pi ON pi.tenant_id = p.tenant_id AND pi.purchase_id = p.id
      WHERE p.tenant_id = ? AND p.branch_id = ? AND p.id = ?
@@ -537,6 +555,7 @@ export async function getLocalPurchase(
     dueDate: row.due_date, grandTotal: Number(row.grand_total),
     paidAmount: Number(row.paid_amount), returnedAmount: Number(row.returned_amount),
     paymentStatus: row.payment_status, itemCount: Number(row.item_count),
+    orderedQuantityMilli: Number(row.ordered_quantity_milli), receivedQuantityMilli: Number(row.received_quantity_milli),
     branchId: row.branch_id, warehouseId: row.warehouse_id, note: row.note,
     items: items.map(item => ({
       id: item.id, variantId: item.variant_id, productName: item.product_name,
