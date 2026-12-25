@@ -1,6 +1,6 @@
 {
   "name": "@bizni/desktop",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",
@@ -10,12 +10,13 @@
     "package:win": "electron-vite build && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
-    "exceljs": "^4.4.0"
+    "exceljs": "^4.4.0",
+    "selfsigned": "^5.5.0"
   },
   "devDependencies": {
+    "electron": "45.8.1",
     "electron-builder": "^26.15.0",
-    "electron-vite": "^5.0.0",
-    "electron": "45.8.1"
+    "electron-vite": "^5.0.0"
   },
   "build": {
     "appId": "id.bizni.desktop",

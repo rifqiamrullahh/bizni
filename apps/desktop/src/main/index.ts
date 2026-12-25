@@ -40,6 +40,41 @@ import { collectLocalReceivable, voidLocalSale } from "../../../../packages/data
 import { listLocalMemberships, saveLocalMembership, getLocalLoyaltyRules, saveLocalLoyaltyRules, listLocalCustomerLoyaltyHistory, redeemLocalCustomerPoints, expireLocalLoyaltyPoints } from "../../../../packages/database/src/loyalty";
 
 const currentDirectory = fileURLToPath(new URL(".", import.meta.url));
+import {ShopLan,addresses,lanCall,parsePair,type Pair} from "../../../../packages/database/src/shop-lan";
+import {licenseHolder,type LicenseStatus} from "../../../../packages/database/src/offline-license";
+declare const __BIZNI_ISSUER__:string;
+const lan=new ShopLan();
+let remote:Pair|undefined;
+function stopLinks(){lan.stop();remote=undefined;}
+async function licenseStatus(activate=false):Promise<LicenseStatus>{
+ const root=app.getPath("userData"),file=join(root,"installation-id"),target=join(root,"lifetime.bizni-license");
+ let installation:string;
+ try{installation=await readFile(file,"utf8");}
+ catch(e){
+  if((e as NodeJS.ErrnoException).code!=="ENOENT")throw e;
+  installation=randomUUID();await writeFile(file,installation,{flag:"wx"});
+ }
+ const issuer=__BIZNI_ISSUER__;
+ let holder:string|null=null;
+ if(issuer){
+  if(activate&&mainWindow){
+   const choice=await dialog.showOpenDialog(mainWindow,{title:"Aktifkan lisensi permanen",properties:["openFile"],filters:[{name:"Lisensi Bizni",extensions:["bizni-license"]}]});
+   const selected=choice.filePaths[0];
+   if(!selected)throw Error("Aktivasi dibatalkan.");
+   const raw=await readFile(selected,"utf8");
+   holder=licenseHolder(raw,installation,issuer);
+   const temp=target+"."+randomUUID();
+   await writeFile(temp,raw,{flag:"wx",mode:0o600});await rename(temp,target);
+  }else{
+   try{holder=licenseHolder(await readFile(target,"utf8"),installation,issuer);}catch{holder=null;}
+  }
+ }
+ return {installation,commercial:!!issuer,holder};
+}
+async function ensureLicensed(){
+ if(__BIZNI_ISSUER__&&!(await licenseStatus()).holder)throw Error("Aktifkan lisensi Bizni pada perangkat ini.");
+}
+
 let database: NodeSqliteAdapter | undefined;
 let databaseStatus: "starting" | "ready" | "error" = "starting";
 let mainWindow: BrowserWindow | undefined;
@@ -243,6 +278,45 @@ function registerApplicationIpc(): void {
 
   disposeIpc = registerDesktopIpc(port, {
     "app:get-version": () => ({ version: app.getVersion(), platform: process.platform }),
+    "shop:license": async action=>{
+      if(action!=="import"&&action!=="status")throw Error("Pilihan lisensi tidak valid.");
+      return licenseStatus(action==="import");
+    },
+    "shop:lan":async input=>{
+      await ensureLicensed();
+      if(!mainWindow||!input)throw Error("Jendela belum siap.");
+      const session=localSession;
+      if(input.action==="forget"){remote=undefined;return {};}
+      if(input.action==="import"){
+        const selection=await dialog.showOpenDialog(mainWindow,{title:"Pilih file koneksi dari pusat",properties:["openFile"],filters:[{name:"Bizni LAN",extensions:["json"]}]});
+        const path=selection.filePaths[0];if(!path)throw Error("Koneksi dibatalkan.");
+        const pair=parsePair(JSON.parse(await readFile(path,"utf8")));
+        const result=await lanCall(pair,{action:"search",search:""});
+        if(session!==localSession)throw Error("Sesi berubah.");
+        remote=pair;return result;
+      }
+      if(input.action==="search"||input.action==="send"){
+        if(!remote)throw Error("Hubungkan ke pusat terlebih dahulu.");
+        return lanCall(remote,input);
+      }
+      if(!session)throw Error("Login sebagai pengelola untuk membuka pusat LAN.");
+      const db=requireDatabase();
+      const scope={userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,branchName:session.branchName};
+      await assertLocalAuthorization(db,{...scope,permission:"settings.manage"});
+      if(session!==localSession)throw Error("Sesi berubah.");
+      if(input.action==="start"){
+        if(input.host!=="127.0.0.1"&&!addresses().includes(input.host))throw Error("Alamat jaringan tidak tersedia.");
+        await lan.start(input.host,db,scope,()=>localSession===session&&database===db);
+      }else if(input.action==="stop")lan.stop();
+      else if(input.action==="export"){
+        const pair=lan.pair;if(!pair)throw Error("Pusat belum aktif.");
+        const result=await dialog.showSaveDialog(mainWindow,{defaultPath:"Bizni.bizni-pair.json",title:"Simpan koneksi rahasia",filters:[{name:"Bizni LAN",extensions:["json"]}]});
+        if(!result.filePath||result.canceled)throw Error("Penyimpanan dibatalkan.");
+        if(pair!==lan.pair||!result.filePath.toLowerCase().endsWith(".json"))throw Error("Pilih nama baru berakhiran .json.");
+        await writeFile(result.filePath,JSON.stringify(pair),{flag:"wx",mode:0o600});
+      }else if(input.action!=="status")throw Error("Pilihan LAN tidak valid.");
+      return {addresses:addresses(),host:lan.pair?.host,expires:lan.pair?.expires,client:!!remote};
+    },
     "database:daily": async action => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk mengelola backup.");
@@ -321,7 +395,7 @@ function registerApplicationIpc(): void {
           db.close();
           database = undefined;
           databaseStatus = "starting";
-          localSession = null;
+          stopLinks(); localSession = null;
         },
         reopenDatabase: initializeLocalDatabase,
       });
@@ -1559,7 +1633,7 @@ function registerApplicationIpc(): void {
         [session.tenantId,session.branchId,session.user.id])).length)
         throw new Error("Selesaikan pemulihan transaksi kasir sebelum pindah cabang.");
       if (session!==localSession) throw new Error("Sesi berubah. Silakan masuk kembali.");
-      localSession={...session,branchId:id,branchName:branch.name};
+      stopLinks();localSession={...session,branchId:id,branchName:branch.name};
       return sessionOutput();
     },
     "team:branches-list": async () => {
@@ -1600,6 +1674,7 @@ function registerApplicationIpc(): void {
       });
     },
     "setup:create": async (raw) => {
+      await ensureLicensed();
       const value = inputObject(raw);
       const businessName = requiredText(value.businessName, "Nama usaha", 2, 120);
       const ownerName = requiredText(value.ownerName, "Nama pemilik", 2, 120);
@@ -1624,7 +1699,7 @@ function registerApplicationIpc(): void {
         storeName: businessName, paymentMethodIds: { cash: randomUUID(), transfer: randomUUID(), qris: randomUUID() },
         createdAt: now,
       });
-      localSession = null;
+      stopLinks(); localSession = null;
       return { success: true as const };
     },
     "auth:recover": async (raw) => {
@@ -1660,11 +1735,12 @@ function registerApplicationIpc(): void {
         pinHash: await hashLocalPin(newPin), secretHash: recoverySecretHash(nextSecret),
         now: new Date().toISOString(),
       });
-      localSession = null;
+      stopLinks(); localSession = null;
       loginFailures.delete(username);
       return { success: true as const };
     },
     "auth:login": async (raw) => {
+      await ensureLicensed();
       const value = inputObject(raw);
       const username = requiredText(value.username, "Username", 3, 60).toLowerCase();
       const password = requiredText(value.password, "Kata sandi", 1, 256);
@@ -1697,7 +1773,7 @@ function registerApplicationIpc(): void {
       );
       const membership = memberships[0];
       if (!membership) throw new Error("Akun belum terhubung ke usaha dan cabang aktif.");
-      localSession = {
+      stopLinks();localSession = {
         user: { id: user.id, username: user.username, fullName: user.fullName },
         tenantId: membership.tenant_id, branchId: membership.branch_id,
         businessName: membership.business_name, branchName: membership.branch_name,
@@ -1709,7 +1785,7 @@ function registerApplicationIpc(): void {
       }
       return { success: true as const, user: localSession.user, businessName: localSession.businessName, branchName: localSession.branchName, branchId: localSession.branchId };
     },
-    "auth:logout": () => { localSession = null; return { success: true as const }; },
+    "auth:logout": () => { stopLinks(); localSession = null; return { success: true as const }; },
     "auth:get-session": () => sessionOutput(),
   }, (sender) => mainWindow?.webContents === sender);
 }
@@ -1723,7 +1799,7 @@ function createWindow(): void {
     },
   });
   mainWindow = window;
-  window.once("closed", () => { if (mainWindow === window) mainWindow = undefined; });
+  window.once("closed", () => { if (mainWindow === window) {stopLinks();mainWindow = undefined;} });
   window.once("ready-to-show", () => window.show());
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) void shell.openExternal(url);
@@ -1753,5 +1829,5 @@ app.whenReady().then(async () => {
   await registerApplicationIpc();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
-app.on("before-quit", () => { localSession = null; disposeIpc?.(); database?.close(); database = undefined; });
+app.on("before-quit", () => { stopLinks(); localSession = null; disposeIpc?.(); database?.close(); database = undefined; });
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });

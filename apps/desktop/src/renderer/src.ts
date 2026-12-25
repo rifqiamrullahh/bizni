@@ -124,6 +124,8 @@ declare global {
     bizni: {
       getVersion(): Promise<BizniAppVersion>;
       getDatabaseStatus(): Promise<BizniDatabaseStatus>;
+      shopLan(input:import("../../../../packages/database/src/shop-lan").LanAction):Promise<import("../../../../packages/database/src/shop-lan").LanResult>;
+      shopLicense(input:"status"|"import"):Promise<import("../../../../packages/database/src/offline-license").LicenseStatus>;
       dailyBackup(action: import("../../../../packages/database/src/daily-backup").BackupAction): Promise<import("../../../../packages/database/src/daily-backup").BackupStatus>;
       backupDatabase(): Promise<{ saved: boolean; schemaVersion: number }>;
       restoreDatabase(): Promise<{ restored: boolean; schemaVersion: number }>;
@@ -309,7 +311,8 @@ function renderSetup(): void {
       <p class="description">Bizni akan membuat file pemulihan darurat. Simpan file tersebut di tempat aman, terpisah dari komputer ini.</p>
       <label>Nama cabang utama<input name="branchName" required minlength="2" maxlength="120" value="Toko Utama" /></label>
       <p id="form-message" class="message" role="alert"></p><button type="submit">Buat usaha</button>
-    </form></div></div>`;
+    </form><button id="join-lan" class="secondary" type="button">Kirim pesanan lewat LAN</button></div></div>`;
+  document.querySelector<HTMLButtonElement>("#join-lan")!.onclick=()=>void openCompanion();
   document.querySelector<HTMLFormElement>("#setup-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement; const data = new FormData(form);
@@ -340,7 +343,8 @@ function renderLogin(info = ""): void {
       <label>Kata sandi<input name="password" type="password" required maxlength="256" autocomplete="current-password" /></label>
       <p id="form-message" class="message ${info ? "success" : ""}" role="status">${escapeHtml(info)}</p><button type="submit">Masuk</button>
       <button id="recover-account" type="button" class="secondary">Lupa kata sandi?</button>
-    </form></div></div>`;
+    </form><button id="join-lan" class="secondary" type="button">Kirim pesanan lewat LAN</button></div></div>`;
+  document.querySelector<HTMLButtonElement>("#join-lan")!.onclick=()=>void openCompanion();
   document.querySelector<HTMLButtonElement>("#recover-account")?.addEventListener("click", () => renderRecovery());
   document.querySelector<HTMLFormElement>("#login-form")?.addEventListener("submit", async (event) => {
     event.preventDefault(); const form = event.currentTarget as HTMLFormElement; const data = new FormData(form);
@@ -405,6 +409,89 @@ function toolDialog(title:string, html:string){
  return d;
 }
 const toolError=(d:HTMLDialogElement,e:unknown)=>{d.querySelector('[role=alert]')!.textContent=e instanceof Error?e.message:String(e)};
+async function openNetwork(){
+ const d=toolDialog("Jaringan & lisensi",`<section class="lan-panel">
+ <h3>Komputer pusat</h3><p class="muted">Perangkat dengan file koneksi dapat melihat stok dan harga cabang ini serta mengirim keranjang. Pembayaran tetap di kasir pusat.</p>
+ <label>Alamat jaringan lokal<select id="lan-ip"></select></label>
+ <p id="lan-status" role="status"></p>
+ <div class="row-actions"><button id="lan-toggle" disabled>Mulai pusat LAN</button><button id="lan-export" class="secondary" disabled>Simpan file koneksi</button></div>
+ <p class="muted">Bagikan file hanya ke perangkat tepercaya. Akses berakhir setelah 12 jam, saat pusat dihentikan, pengguna keluar, atau cabang berubah. Ambil pesanan melalui Kasir → Ambil tersimpan.</p>
+ <button class="secondary" id="lan-join">Hubungkan ke pusat lain</button>
+ <h3>Lisensi desktop</h3><p id="license-info"></p></section>`);
+ const ip=d.querySelector<HTMLSelectElement>("#lan-ip")!,toggle=d.querySelector<HTMLButtonElement>("#lan-toggle")!,save=d.querySelector<HTMLButtonElement>("#lan-export")!;
+ const status=d.querySelector<HTMLElement>("#lan-status")!;
+ let running=false;
+ async function update(input:import("../../../../packages/database/src/shop-lan").LanAction){
+  toggle.disabled=save.disabled=true;toolError(d,"");
+  try{
+   const result=await window.bizni.shopLan(input);
+   running=!!result.host;
+   ip.replaceChildren(...(result.addresses??[]).map(address=>new Option(address,address)));
+   if(result.host)ip.value=result.host;
+   ip.disabled=running;
+   toggle.textContent=running?"Hentikan pusat LAN":"Mulai pusat LAN";
+   status.textContent=running?"Aktif di "+result.host+" hingga "+new Date(result.expires!).toLocaleString("id-ID")+(input.action==="export"?" · File tersimpan":""):
+    (ip.value?"Pusat LAN nonaktif":"Sambungkan komputer ke Wi-Fi atau Ethernet lokal.");
+  }catch(e){toolError(d,e);}
+  finally{toggle.disabled=!running&&!ip.value;save.disabled=!running;}
+ }
+ toggle.onclick=()=>void update(running?{action:"stop"}:{action:"start",host:ip.value});
+ save.onclick=()=>void update({action:"export"});
+ d.querySelector<HTMLButtonElement>("#lan-join")!.onclick=()=>{d.close();void openCompanion();};
+ const license=await window.bizni.shopLicense("status");
+ d.querySelector("#license-info")!.textContent=(license.commercial?"Permanen · "+license.holder:"Edisi pengujian tanpa kunci penerbit")+" · ID "+license.installation;
+ await update({action:"status"});
+}
+async function openCompanion(){
+ const d=toolDialog("Pesanan LAN",`<section class="lan-panel">
+ <p id="lan-branch" role="status">Pilih file koneksi dari komputer pusat.</p>
+ <button id="pair" class="secondary">Pilih file koneksi</button>
+ <form id="remote-search" hidden><label>Nama, SKU atau barcode<input maxlength="100" autocomplete="off"></label><button>Cari</button></form>
+ <div id="remote-list"></div><div id="remote-items"></div>
+ <form id="remote-send" hidden><label>Nama pesanan<input maxlength="50" placeholder="Contoh: Meja 3" required></label><button>Kirim ke kasir</button></form>
+ <p role="status" id="remote-notice"></p></section>`);
+ const search=d.querySelector<HTMLFormElement>("#remote-search")!,send=d.querySelector<HTMLFormElement>("#remote-send")!;
+ const list=d.querySelector<HTMLElement>("#remote-list")!,items=d.querySelector<HTMLElement>("#remote-items")!,notice=d.querySelector<HTMLElement>("#remote-notice")!;
+ const pair=d.querySelector<HTMLButtonElement>("#pair")!;
+ const cart=new Map<string,{name:string;qty:number}>();
+ let id=crypto.randomUUID(),busy=false;
+ function draw(){
+  items.replaceChildren();
+  for(const [key,row] of cart){
+   const b=document.createElement("button");b.type="button";b.className="secondary";b.textContent=row.name+" × "+row.qty+" · Kurangi";
+   b.onclick=()=>{if(busy)return;if(--row.qty===0)cart.delete(key);id=crypto.randomUUID();draw();};items.append(b);
+  }
+  send.hidden=!cart.size;
+ }
+ async function run(action:"search"|"import"|"send"){
+  if(busy)return;
+  busy=true;toolError(d,"");notice.textContent="Menghubungi pusat…";
+  const label=send.querySelector("input")!;
+  label.disabled=pair.disabled=true;
+  try{
+   const response=await window.bizni.shopLan(action==="send"?{action,order:{id,label:label.value.trim(),lines:Array.from(cart,([variantId,row])=>({variantId,quantityMilli:row.qty*1000}))}}:
+    action==="import"?{action}:{action,search:search.querySelector("input")!.value});
+   if(response.saved){
+    notice.textContent="Terkirim ke kasir · "+response.saved;cart.clear();id=crypto.randomUUID();label.value="";draw();return;
+   }
+   if(!response.products||!response.branch)throw Error("Data pusat tidak valid.");
+   pair.hidden=true;search.hidden=false;d.querySelector("#lan-branch")!.textContent="Cabang "+response.branch+" · Harga akhir ditentukan kasir.";
+   list.replaceChildren();notice.textContent=response.products.length?"":"Barang tidak ditemukan.";
+   for(const row of response.products){
+    const b=document.createElement("button");b.type="button";b.className="secondary";
+    b.textContent="+ "+row.name+" · "+row.sku+" · "+moneyFormat(row.price)+(row.stock===null?"":" · Stok "+row.stock);
+    b.onclick=()=>{if(busy)return;notice.textContent="";cart.set(row.id,{name:row.name,qty:(cart.get(row.id)?.qty??0)+1});id=crypto.randomUUID();draw();};list.append(b);
+   }
+  }catch(e){notice.textContent="";toolError(d,e);}
+  finally{busy=false;label.disabled=pair.disabled=false;}
+ }
+ pair.onclick=()=>void run("import");
+ search.onsubmit=e=>{e.preventDefault();void run("search");};
+ send.oninput=()=>{id=crypto.randomUUID();};
+ send.onsubmit=e=>{e.preventDefault();void run("send");};
+ d.addEventListener("close",()=>void window.bizni.shopLan({action:"forget"}));
+}
+
 async function openProfile(){
  const profile=await window.bizni.getProfile();
  const d=toolDialog("Profil saya",`<form><label>Nama lengkap<input name="fullName" required minlength="2" maxlength="120" value="${escapeHtml(profile.fullName)}"></label>
@@ -528,7 +615,7 @@ function installWorkspaceNavigation(session:ActiveSession,activePage="dashboard-
   nav.innerHTML=`<div class="nav-links">${item("dashboard-button","Dashboard","home")}
     ${group("nav-operations","Operasional","operations",item("products-button","Produk","box")+item("inventory-button","Persediaan","warehouse")+item("purchases-button","Pembelian & supplier","truck")+item("sales-button","Riwayat penjualan","receipt")+item("customers-button","Pelanggan","users")+item("loyalty-button","Member & poin","star"))}
     ${group("nav-finance","Keuangan","finance",item("receivables-button","Piutang","wallet")+item("reports-button","Laporan","chart")+item("cash-history-button","Riwayat kas","history"))}
-    ${group("nav-settings","Pengaturan","settings",item("branch-button","Kelola cabang","store")+item("team-button","Staf & hak akses","users")+item("settings-button","Tampilan, printer & backup","monitor")+item("profile-btn","Profil saya","user")+item("logout-button","Keluar","logout"))}
+    ${group("nav-settings","Pengaturan","settings",item("branch-button","Kelola cabang","store")+item("team-button","Staf & hak akses","users")+item("settings-button","Tampilan, printer & backup","monitor")+item("network-btn","Jaringan & lisensi","monitor")+item("profile-btn","Profil saya","user")+item("logout-button","Keluar","logout"))}
     </div><div class="nav-context"><span class="nav-branch" title="Cabang aktif">${svgIcon("store")}<span>${escapeHtml(session.branchName)}</span></span><button id="pos-button" class="nav-pos" type="button">${svgIcon("cash")}<span>Buka kasir</span></button></div>`;
   host.append(nav);
   const markActive=(id:string)=>{nav.querySelectorAll("[aria-current]").forEach(el=>el.removeAttribute("aria-current"));nav.querySelector("#"+id)?.setAttribute("aria-current","page");};
@@ -547,7 +634,7 @@ function installWorkspaceNavigation(session:ActiveSession,activePage="dashboard-
     "purchases-button":()=>renderPurchasing(session), "sales-button":()=>renderSales(session), "customers-button":()=>renderCustomers(session), "loyalty-button":()=>renderLoyalty(session),
     "receivables-button":()=>renderReceivables(session), "reports-button":()=>renderReports(session), "cash-history-button":()=>renderCashHistory(session),
     "branch-button":()=>renderBranches(session), "team-button":()=>renderTeam(session), "settings-button":()=>renderSettings(session),
-    "profile-btn":()=>openProfile(), "logout-button":async()=>{await window.bizni.logout();renderLogin();}, "pos-button":()=>renderPos(session),
+    "network-btn":()=>openNetwork(), "profile-btn":()=>openProfile(), "logout-button":async()=>{await window.bizni.logout();renderLogin();}, "pos-button":()=>renderPos(session),
   };
   let navigating=false;
   for(const [id,route] of Object.entries(routes)){
@@ -1124,6 +1211,7 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
    <div class="report-tabs" role="group" aria-label="Jenis laporan">
     <button type="button" class="secondary" data-report-tab="sales" aria-pressed="false">${svgIcon("chart")} Penjualan & kas</button>
     <button type="button" class="secondary" data-report-tab="profit" aria-pressed="false">${svgIcon("chart")} Laba rugi</button>
+    <button type="button" class="secondary" data-report-tab="journal" aria-pressed="false">${svgIcon("receipt")} Jurnal</button>
     <button type="button" class="secondary" data-report-tab="funds" aria-pressed="false">${svgIcon("wallet")} Arus dana</button>
     <button type="button" class="secondary" data-report-tab="purchasing" aria-pressed="false">${svgIcon("truck")} Pembelian & supplier</button>
     <button type="button" class="secondary" data-report-tab="stock" aria-pressed="false">${svgIcon("warehouse")} Nilai persediaan</button>
@@ -1140,6 +1228,13 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
     ${report.topProducts.length?`<div class="report-table-wrap"><table class="report-table"><thead><tr><th>Produk</th><th>SKU</th><th>Qty bersih</th><th>Penjualan bersih item</th></tr></thead><tbody>${report.topProducts.map(row=>`<tr><td>${escapeHtml(row.productName)} · ${escapeHtml(row.variantName)}</td><td>${escapeHtml(row.sku)}</td><td>${quantityFormat(row.quantityMilli)}</td><td>${moneyFormat(row.netSales)}</td></tr>`).join("")}</tbody></table></div>`:'<p class="muted">Belum ada penjualan produk pada periode ini.</p>'}
    </section></div>
    ${renderProfitReport(report)}
+   <section class="report-view panel" data-report-view="journal" hidden>
+    <h2>Jurnal ringkas periode</h2>
+    <p class="muted">Mutasi dari transaksi tercatat, tanpa saldo awal. Pembayaran supplier dan kas manual perlu diklasifikasi lebih lanjut. Penerimaan memakai nilai baris pesanan sesuai jumlah diterima. Pajak dan biaya tingkat pesanan, diskon global, serta penyesuaian stok belum dijurnal.</p>
+    ${report.profit.missingCostLines?'<p class="finance-warning">Harga modal belum lengkap. HPP dan persediaan hanya mencakup nilai tercatat.</p>':""}
+    <div class="report-table-wrap" tabindex="0"><table class="report-table"><thead><tr><th>Transaksi</th><th>Akun</th><th>Debit</th><th>Kredit</th></tr></thead>
+    <tbody>${report.journal.rows.map(row=>`<tr><td>${escapeHtml(row.event)}</td><td>${escapeHtml(row.account)}</td><td>${row.debit?moneyFormat(row.debit):"—"}</td><td>${row.credit?moneyFormat(row.credit):"—"}</td></tr>`).join("")}</tbody>
+    <tfoot><tr><th colspan="2">Total</th><th>${moneyFormat(report.journal.debit)}</th><th>${moneyFormat(report.journal.credit)}</th></tr></tfoot></table></div></section>
    ${renderFundsReport(report)}
    ${renderPurchaseReport(report)}
    ${renderStockReport(report)}`;
@@ -1148,7 +1243,7 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
    host!.querySelectorAll<HTMLElement>("[data-report-view]").forEach(view=>view.hidden=view.dataset.reportView!==value);
   }
   host.querySelectorAll<HTMLButtonElement>("[data-report-tab]").forEach(button=>button.addEventListener("click",()=>chooseReportTab(button.dataset.reportTab!)));
-  chooseReportTab(["sales","profit","funds","purchasing","stock"].includes(tab)?tab:"sales");
+  chooseReportTab(["sales","profit","journal","funds","purchasing","stock"].includes(tab)?tab:"sales");
   host.querySelector<HTMLInputElement>("#stock-report-search")?.addEventListener("input",event=>{
    const query=(event.currentTarget as HTMLInputElement).value.trim().toLocaleLowerCase("id-ID");
    let visible=0;host.querySelectorAll<HTMLTableRowElement>("#stock-report-rows tr").forEach((row,index)=>{const data=report.stock.rows[index]!;row.hidden=![data.warehouseName,data.productName,data.variantName,data.sku].join(" ").toLocaleLowerCase("id-ID").includes(query);if(!row.hidden)visible++;});
@@ -1181,6 +1276,9 @@ async function renderReports(session:Extract<BizniSession,{authenticated:true}>,
     ...profitRows(report).map(([label,value])=>["Laba rugi",label,value===null?"Belum dapat dihitung":String(value)]),
     ["Laba rugi","Pajak penjualan bersih",String(report.profit.netTax)],
     ["Laba rugi","Baris harga modal belum lengkap",String(report.profit.missingCostLines)],
+    [],["Jurnal ringkas","Transaksi","Akun","Debit","Kredit"],
+    ...report.journal.rows.map(row=>["Jurnal",row.event,row.account,String(row.debit),String(row.credit)]),
+    ["Jurnal","Total","",String(report.journal.debit),String(report.journal.credit)],
     [],["Arus dana tercatat","Komponen","Nominal"],
     ...fundsRows(report).map(([label,value])=>["Arus dana",label,String(value)]),
     [],["Pembelian","Supplier","Pesanan periode","Nilai pesanan periode","Dibayar periode","Retur periode","Sisa saat ini","Lewat jatuh tempo saat ini"],
@@ -3266,6 +3364,14 @@ async function initialize(): Promise<void> {
     const subtitle = document.querySelector(".brand-subtitle");
     if (subtitle) subtitle.textContent = `Desktop ${appVersion.version} · Offline lokal`;
     if (!database.ready) { if (appRoot) appRoot.innerHTML = '<h1>Database belum siap.</h1><p class="description">Periksa log aplikasi sebelum melanjutkan.</p>'; return; }
+    const license=await window.bizni.shopLicense("status");
+    if(license.commercial&&!license.holder&&appRoot){
+      appRoot.innerHTML=`<section class="panel"><h1>Aktifkan Bizni Desktop</h1><p>Kirim ID instalasi ini kepada penerbit untuk mendapatkan lisensi permanen.</p><label>ID instalasi<input readonly value="${escapeHtml(license.installation)}"></label><button id="activate">Pilih file lisensi</button><p role="alert"></p></section>`;
+      appRoot.querySelector<HTMLButtonElement>("#activate")!.onclick=async()=>{
+        try{await window.bizni.shopLicense("import");await initialize();}
+        catch(e){appRoot!.querySelector("[role=alert]")!.textContent=e instanceof Error?e.message:"Aktivasi gagal.";}
+      };return;
+    }
     const setup = await window.bizni.getSetupStatus();
     if (!setup.initialized) { renderSetup(); return; }
     const session = await window.bizni.getSession();

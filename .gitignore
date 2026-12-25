@@ -49,3 +49,7 @@ next-env.d.ts
 /apps/desktop/out/
 
 /apps/desktop/release/
+*.bizni-license
+*.private.pem
+*.bizni-pair.json
+/apps/android/build/

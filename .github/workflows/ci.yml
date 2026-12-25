@@ -144,3 +144,23 @@ jobs:
             apps/desktop/release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+
+  companion-android:
+    name: Android LAN companion
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify Android test APK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          bash apps/android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bizni-android-lan-validation
+          path: |
+            apps/android/build/Bizni-LAN-0.1.8.apk
+            apps/android/build/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

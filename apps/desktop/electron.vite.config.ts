@@ -6,6 +6,7 @@ const projectDirectory = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   main: {
+    define: { __BIZNI_ISSUER__: JSON.stringify(process.env.BIZNI_ISSUER_PUBLIC?.trim() || "") },
     plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {

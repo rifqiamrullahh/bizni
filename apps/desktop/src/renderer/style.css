@@ -558,3 +558,13 @@ input:focus,.form-grid input:focus,.form-grid select:focus { border-color:var(--
  #daily-status { font-variant-numeric:tabular-nums;overflow-wrap:anywhere; }
  @media(max-width:520px) { .daily-backup button { width:100%; } }
 }
+@media screen {
+ .lan-panel,.lan-panel #remote-list,.lan-panel #remote-items { display:grid;gap:10px;min-width:0; }
+ .lan-panel { margin-top:18px;overflow-wrap:anywhere; }
+ .lan-panel h3,.lan-panel p { margin:0; }
+ .lan-panel [hidden] { display:none!important; }
+ .lan-panel button,#join-lan { min-height:44px; }
+ .lan-panel #remote-list { max-height:30vh;overflow:auto; }
+ .lan-panel #remote-list button,.lan-panel #remote-items button { text-align:left;white-space:normal; }
+ #join-lan { width:100%;margin-top:14px; }
+}

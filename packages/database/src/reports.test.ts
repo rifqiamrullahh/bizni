@@ -1,3 +1,5 @@
+import { ShopLan,lanCall } from "./shop-lan";
+import { listLocalSuspendedCarts } from "./suspended-carts";
 import { fileURLToPath } from "node:url";
 import { afterEach,describe,expect,it } from "vitest";
 import { applyMigrations } from "./migrations";
@@ -56,9 +58,42 @@ describe("offline local reports",()=>{
   }
  }
 
+ it("pairs over HTTPS, restricts data and saves an idempotent LAN draft only",async()=>{
+  await createDatabase();await addActivity();
+  const server=new ShopLan();
+  let active=true;
+  try{
+   const pair=await server.start("127.0.0.1",database!,{...owner,branchName:"Pusat"},()=>active);
+   const search={action:"search",search:"KOPI-01"};
+   const result=await lanCall(pair,search);
+   expect(result.branch).toBe("Pusat");
+   expect(result.products?.[0]).toMatchObject({sku:"KOPI-01",price:10000});
+   expect(result.products?.[0]).not.toHaveProperty("costPrice");
+   await expect(lanCall({...pair,token:"0".repeat(64)},search)).rejects.toThrow();
+   await expect(lanCall({...pair,expires:1},search)).rejects.toThrow();
+   await expect(lanCall({...pair,host:"8.8.8.8"},search)).rejects.toThrow();
+   await expect(lanCall(pair,{action:"checkout"})).rejects.toThrow();
+   const order={id:crypto.randomUUID(),label:"Pesanan 1",lines:[{variantId:"v1",quantityMilli:2000}]};
+   const send={action:"send",order};
+   const first=await lanCall(pair,send);
+   expect(first.saved).toContain("Pesanan 1");
+   expect(await lanCall(pair,send)).toEqual(first);
+   await expect(lanCall(pair,{action:"send",order:{...order,label:"Berubah"}})).rejects.toThrow();
+   await expect(lanCall(pair,{action:"send",order:{...order,id:crypto.randomUUID(),lines:[{variantId:"v1",quantityMilli:0}]}})).rejects.toThrow();
+   const carts=await listLocalSuspendedCarts(database!,owner);
+   expect(carts).toHaveLength(1);
+   expect(carts[0]?.lines).toEqual(order.lines);
+   expect((await lanCall(pair,search)).products).toEqual(result.products);
+   active=false;
+   await expect(lanCall(pair,search)).rejects.toThrow();
+  }finally{server.stop();}
+ });
  it("aggregates local sales, returns, product quantities, payment methods and cash activity",async()=>{
   await createDatabase();await addActivity();
   const report=await getLocalReportData(database!,{...owner,startDate:"2026-12-18",endDate:"2026-12-18"});
+  expect(report.journal.debit).toBe(13600);
+  expect(report.journal.credit).toBe(13600);
+  expect(report.journal.rows.filter(r=>r.account==="Kas dan pembayaran nontunai").reduce((n,r)=>n+r.debit-r.credit,0)).toBe(report.funds.netMovement);
   expect(report.summary).toMatchObject({
    transactions:1,grossSales:10000,refunds:2000,netSales:8000,discounts:0,tax:0,
    paidAtSale:10000,outstandingAtSale:0,receivablesCreated:0,receivablesCollected:0,
@@ -88,6 +123,9 @@ describe("offline local reports",()=>{
   const report=await getLocalReportData(db,{...owner,startDate:"2026-12-18",endDate:"2026-12-18"});
   expect(report.purchasing).toMatchObject({orders:1,orderedAmount:60000,paidInPeriod:15000,returnedInPeriod:6000,balance:29000,overdueBalance:29000});
   expect(report.purchasing.suppliers).toHaveLength(1);
+  expect(report.journal.rows.find(row=>row.event==="Barang diterima")).toMatchObject({debit:60000});
+  expect(report.journal.rows.find(row=>row.event==="Retur pembelian")).toMatchObject({debit:6000});
+  expect(report.journal.credit).toBe(report.journal.debit);
   expect(report.funds.supplierPayments).toBe(15000);
   expect(report.profit.operatingProfit).toBe(3000);
   expect(report.stock).toMatchObject({knownValue:55200,missingCostRows:0,warehouseCount:1});

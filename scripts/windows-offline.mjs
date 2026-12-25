@@ -20,11 +20,11 @@ async function boot() {
     // Only native file choosers are replaced. Use real recovery and SQLite files.
     dialog.showSaveDialog = async (_, options) => ({
       canceled: false,
-      filePath: dir + "\\" + options.filters[0].extensions[0],
+      filePath: dir + "\\" + (options.filters[0].extensions[0]==="json"?"pair.json":options.filters[0].extensions[0]),
     });
     dialog.showOpenDialog = async (_, options) => ({
       canceled: false,
-      filePaths: [dir + "\\" + options.filters[0].extensions[0]],
+      filePaths: [dir + "\\" + (options.filters[0].extensions[0]==="json"?"pair.json":options.filters[0].extensions[0])],
     });
   }, dir);
   await page.waitForFunction(() => !!window.bizni);
@@ -42,7 +42,7 @@ const run = (method, input) =>
 await boot();
 try {
   assert.equal((await run("getDatabaseStatus")).schemaVersion, 22);
-  assert.equal((await run("getVersion")).version, "0.1.7");
+  assert.equal((await run("getVersion")).version, "0.1.8");
   const login = { username: "smoketest", password: "Local-test-321!" };
   await run("createBusiness", {
     ...login,
@@ -341,8 +341,28 @@ try {
   await page.locator("#daily-toggle").click();
   await page.locator("#daily-status").filter({hasText:"Nonaktif"}).waitFor();
   assert.equal((await run("dailyBackup","status")).count,1);
-  console.log("0.1.7 installed UI: daily backup, deduplication and disable OK");
+  console.log("0.1.8 installed UI: daily backup, deduplication and disable OK");
   await page.reload();
+  assert.equal((await run("shopLicense","status")).commercial,false);
+  await page.locator("#nav-settings summary").click();
+  await page.locator("#network-btn").click();
+  await page.locator("#license-info").filter({hasText:"ID"}).waitFor();
+  await page.locator(".store-dialog [data-close]").click();
+  await run("shopLan",{action:"start",host:"127.0.0.1"});
+  await run("shopLan",{action:"export"});
+  await run("shopLan",{action:"import"});
+  const found=await run("shopLan",{action:"search",search:"TAS-UI"});
+  const selected=found.products.find(x=>x.sku==="TAS-UI");
+  assert.equal(selected.stock,3);
+  const draft={action:"send",order:{id:crypto.randomUUID(),label:"Tamu",lines:[{variantId:selected.id,quantityMilli:2000}]}};
+  const response=await run("shopLan",draft);
+  assert.equal((await run("shopLan",draft)).saved,response.saved);
+  const drafts=(await run("listSuspendedCarts")).filter(x=>x.label===response.saved);
+  assert.equal(drafts.length,1);
+  await run("deleteSuspendedCart",{cartId:drafts[0].id});
+  await run("shopLan",{action:"stop"});
+  await run("shopLan",{action:"forget"});
+  console.log("0.1.8 installed LAN HTTPS pairing, catalogue and idempotent draft OK");
   // Top navigation and branch management are exercised through the installed UI.
   await page.locator("#nav-settings summary").click();
   await page.locator("#branch-button").click();
@@ -429,11 +449,16 @@ try {
   assert.equal(uiReport.stock.rows.find(row=>row.sku==="TAS-UI").quantityMilli,200000);
   await page.locator("#nav-finance summary").click();
   await page.locator("#reports-button").click();
+  assert.equal(uiReport.journal.debit,1010000);
+  assert.equal(uiReport.journal.credit,1010000);
+  await page.locator('[data-report-tab="journal"]').click();
+  await page.locator('[data-report-view="journal"]').getByText("Jurnal ringkas periode").waitFor();
+  console.log("0.1.8 installed balanced supplier journal OK");
   await page.locator('[data-report-tab="profit"]').click();
   await page.locator('[data-report-view="profit"]').getByText("Estimasi laba operasional",{exact:true}).first().waitFor();
   await page.locator('[data-report-tab="funds"]').click();
   await page.locator('[data-report-view="funds"]').getByText("Pembayaran supplier",{exact:true}).waitFor();
-  console.log("0.1.7 installed UI: atomic supplier payment and drawer reconciliation, cash flow deduplication, profit and funds reports OK");
+  console.log("0.1.8 installed UI: atomic supplier payment and drawer reconciliation, cash flow deduplication, profit and funds reports OK");
   await page.locator('[data-report-tab="purchasing"]').click();
   await page.locator('[data-report-view="purchasing"]').getByText("Supplier Uji",{exact:true}).waitFor();
   await page.locator('[data-report-tab="stock"]').click();
@@ -447,14 +472,14 @@ try {
   assert.equal(await page.locator('[data-report-tab="stock"]').getAttribute("aria-pressed"),"true");
   assert.equal((await run("getSession")).branchId,uiBranchId);
   assert.equal((await run("getReports",{startDate:reportDate,endDate:reportDate,branchId:pusatId})).stock.rows.find(row=>row.sku==="TAS-UI").quantityMilli,3000);
-  console.log("0.1.7 installed UI: supplier report, stock valuation, branch filter without switching active branch OK");
+  console.log("0.1.8 installed UI: supplier report, stock valuation, branch filter without switching active branch OK");
 
   await page.locator("#nav-settings summary").click();
   await page.locator("#branch-button").click();
   await page.locator(".branch-card").filter({hasText:"Pusat"}).locator("[data-switch-branch]").click();
   await page.locator("#branch-notice").filter({hasText:"Cabang aktif: Pusat"}).waitFor();
   assert.equal((await run("getPosCatalog",{})).find(row=>row.sku==="TAS-UI").quantityMilli,3000);
-  console.log("0.1.7 installed UI: top dropdowns, create/switch branch, actual 100-unit purchase, 1000-unit order and partial receipt, stock isolation OK");
+  console.log("0.1.8 installed UI: top dropdowns, create/switch branch, actual 100-unit purchase, 1000-unit order and partial receipt, stock isolation OK");
 
   await page.locator("#nav-settings summary").click();
   await page.locator("#team-button").click();
@@ -524,7 +549,7 @@ try {
   assert.equal(remaining.find(row => row.sku === "TAS-UI").quantityMilli, 2000);
   assert.equal((await run("listSales", {})).filter(row => row.grandTotal === 32000).length, 1);
   assert.equal(await run("getPendingCheckout"), null);
-  console.log("0.1.7 installed UI: role, staff login, sequential scans, F8 focus, insufficient cash, Enter, print and stock OK");
+  console.log("0.1.8 installed UI: role, staff login, sequential scans, F8 focus, insufficient cash, Enter, print and stock OK");
 } finally {
   await app.close();
 }
