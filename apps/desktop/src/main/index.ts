@@ -295,7 +295,7 @@ function registerApplicationIpc(): void {
         if(session!==localSession)throw Error("Sesi berubah.");
         remote=pair;return result;
       }
-      if(input.action==="search"||input.action==="send"){
+      if(input.action==="search"||input.action==="send"||input.action==="track"){
         if(!remote)throw Error("Hubungkan ke pusat terlebih dahulu.");
         return lanCall(remote,input);
       }
@@ -804,6 +804,7 @@ function registerApplicationIpc(): void {
       const note = value.note == null ? null : requiredText(value.note, "Catatan", 0, 500);
       return checkoutLocalSale(requireDatabase(), {
         userId: session.user.id, tenantId: session.tenantId, branchId: session.branchId,
+        sourceCartId:value.sourceCartId==null?undefined:requiredText(value.sourceCartId,"ID keranjang",1,64),
         lines, paymentMethodId, payments, cashSessionId: requiredText(value.cashSessionId, "ID sesi kas", 1, 64),
         tendered: Number(value.tendered ?? 0), note,
         discount:value.discount==null?"":requiredText(value.discount,"Diskon",0,20),

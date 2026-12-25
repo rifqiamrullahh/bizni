@@ -27,7 +27,7 @@ public class MainActivity extends Activity {
   LinearLayout root,results,lines,connected;
   TextView status,branch;
   EditText search,label;
-  Button connect,send;
+  Button connect,send,track;
   boolean busy;
   String previous="",id="";
   int dp(int px){return Math.round(px*getResources().getDisplayMetrics().density);}
@@ -62,6 +62,11 @@ public class MainActivity extends Activity {
     connect=button(root,"Pilih file koneksi",true,v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),1));
     status=text(root,"",16);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     connected=column(root);connected.setVisibility(View.GONE);
+    track=button(connected,"Cek status pesanan terakhir",false,v->{
+      try{request(new JSONObject().put("action","track").put("id",getPreferences(MODE_PRIVATE).getString("lastOrder","")));}
+      catch(JSONException e){status.setText("Tidak dapat memeriksa pesanan.");}
+    });
+    track.setVisibility(getPreferences(MODE_PRIVATE).contains("lastOrder")?View.VISIBLE:View.GONE);
     search=field(connected,"Nama, SKU atau barcode",100);
     search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
     search.setOnEditorActionListener((v,a,e)->{lookup();return true;});
@@ -120,8 +125,11 @@ public class MainActivity extends Activity {
         if(isDestroyed())return;
         busy=false;label.setEnabled(true);
         if(reply==null){status.setText("Gagal terhubung. Periksa Wi-Fi, masa aktif file, dan keranjang di pusat sebelum mengulang.");return;}
+        if("track".equals(body.optString("action"))){
+          status.setText((reply.has("saved")?reply.optString("saved")+" · ":"")+reply.optString("state"));return;
+        }
         if(reply.has("saved")){
-          status.setText("Terkirim · "+reply.optString("saved"));cart.clear();names.clear();previous="";label.setText("");draw();return;
+          status.setText(reply.optString("saved")+" · "+reply.optString("state"));cart.clear();names.clear();previous="";label.setText("");draw();return;
         }
         JSONArray products=reply.optJSONArray("products");if(products==null){status.setText("Respons pusat tidak sesuai.");return;}
         connect.setVisibility(View.GONE);connected.setVisibility(View.VISIBLE);branch.setText("Cabang "+reply.optString("branch")+" · Pembayaran di kasir pusat");
@@ -158,6 +166,8 @@ public class MainActivity extends Activity {
       for(String key:cart.keySet())rows.put(new JSONObject().put("variantId",key).put("quantityMilli",cart.get(key)*1000));
       JSONObject order=new JSONObject().put("label",name).put("lines",rows);
       if(!previous.equals(order.toString())){previous=order.toString();id=UUID.randomUUID().toString();}
+      getPreferences(MODE_PRIVATE).edit().putString("lastOrder",id).apply();
+      track.setVisibility(View.VISIBLE);
       request(new JSONObject().put("action","send").put("order",order.put("id",id)));
     }catch(JSONException e){status.setText("Pesanan tidak valid.");}
   }

@@ -4,6 +4,7 @@ import { applyMigrations } from "./migrations";
 import { readSqliteMigrations } from "./migration-files";
 import { NodeSqliteAdapter } from "./node-sqlite";
 import { commitLocalSale, getLocalSaleDetail, listLocalSales, processLocalSaleReturn, type LocalSaleCommitInput } from "./sales";
+import { saveLocalSuspendedCart,listLocalSuspendedCarts } from "./suspended-carts";
 import { checkoutLocalSale } from "./pos";
 
 describe("atomic local sale workflow", () => {
@@ -575,6 +576,29 @@ describe("atomic local sale workflow", () => {
     expect(ledger).toEqual([{ balance: 2000, movement_count: 2 }]);
     expect(sales).toEqual([{ count: 1 }]);
     expect(saleMovements).toEqual([{ count: 1 }]);
+  });
+
+  it("consumes a held order atomically, retaining it on failure and blocking a second checkout",async()=>{
+    await setup();
+    const db=database!,scope={userId:"user-1",tenantId:"tenant-1",branchId:"branch-1"};
+    const lines=[{variantId:"variant-1",quantityMilli:1000}];
+    const cart=await saveLocalSuspendedCart(db,{...scope,lines,label:"Tamu"});
+    await db.query("INSERT INTO lan_orders(tenant_id,branch_id,order_id,cart_id,request_json,label) VALUES(?,?,?,?,?,?)",
+      [scope.tenantId,scope.branchId,"demo",cart.id,"{}","Tamu"]);
+    const input={...scope,lines,paymentMethodId:"cash-1",cashSessionId:"cash-session-1",tendered:10000,
+      sourceCartId:cart.id,clientTxId:"lan-sale"};
+    await db.exec("CREATE TRIGGER fail_link BEFORE UPDATE ON lan_orders BEGIN SELECT RAISE(ABORT,'link failed'); END;");
+    await expect(checkoutLocalSale(db,input)).rejects.toThrow("link failed");
+    expect(await listLocalSuspendedCarts(db,scope)).toHaveLength(1);
+    expect(await db.query("SELECT id FROM sales")).toHaveLength(0);
+    await db.exec("DROP TRIGGER fail_link;");
+    const sale=await checkoutLocalSale(db,input);
+    expect(await db.query("SELECT sale_id FROM lan_orders")).toEqual([{sale_id:sale.saleId}]);
+    expect(await listLocalSuspendedCarts(db,scope)).toHaveLength(0);
+    expect(await checkoutLocalSale(db,input)).toMatchObject({saleId:sale.saleId,duplicate:true});
+    await expect(checkoutLocalSale(db,{...input,clientTxId:"second"})).rejects.toThrow("sudah diproses");
+    expect(await db.query("SELECT id FROM sales")).toHaveLength(1);
+    expect(await db.query("SELECT quantity_milli FROM stock_balances")).toEqual([{quantity_milli:4000}]);
   });
 
   it("replays an interrupted POS checkout before checking changed stock or cash-session state", async () => {

@@ -46,6 +46,7 @@ export interface LocalPosCheckoutInput {
   note?: string | null;
   customerId?: string | null;
   redeemPoints?: number;
+  sourceCartId?: string;
   clientTxId?: string;
 }
 export interface LocalPosCheckoutResult {
@@ -384,7 +385,20 @@ export async function checkoutLocalSale(
     }),
     payments,
   };
-  const result = await commitLocalSale(database, saleInput);
+  const result = input.sourceCartId === undefined ? await commitLocalSale(database,saleInput) :
+    await database.transaction(async()=>{
+      const cartId=input.sourceCartId;
+      if(typeof cartId!=="string"||!cartId||cartId.length>64)throw Error("ID keranjang tidak valid.");
+      const source=await database.query<{id:string}>(
+        "DELETE FROM suspended_carts WHERE tenant_id=? AND branch_id=? AND id=? RETURNING id",
+        [input.tenantId,input.branchId,cartId]);
+      if(!source.length)throw Error("Keranjang sudah diproses atau dihapus. Periksa riwayat sebelum menerima pembayaran.");
+      const sale=await commitLocalSale(database,saleInput);
+      if(sale.duplicate)throw Error("ID transaksi sudah digunakan. Periksa riwayat.");
+      await database.query("UPDATE lan_orders SET sale_id=? WHERE tenant_id=? AND branch_id=? AND cart_id=? AND sale_id IS NULL",
+        [sale.saleId,input.tenantId,input.branchId,cartId]);
+      return sale;
+    });
   return {
     saleId: result.saleId, invoiceNumber: result.invoiceNumber, grandTotal: totals.grandTotal,
     paidAmount: paidTotal, changeAmount, duplicate: result.duplicate,

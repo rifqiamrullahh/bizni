@@ -13,7 +13,7 @@ zip -q -j base.apk classes.dex
 if [[ ! -e test.jks ]];then
  keytool -genkeypair -keystore test.jks -alias test -keyalg RSA -keysize 2048 -validity 3650 -storepass android -keypass android -dname "CN=Bizni LAN Test"
 fi
-"$tools/apksigner" sign --ks test.jks --ks-pass pass:android --out Bizni-LAN-0.1.8.apk aligned.apk
-"$tools/apksigner" verify --verbose Bizni-LAN-0.1.8.apk
-"$tools/aapt" dump badging Bizni-LAN-0.1.8.apk | grep -E 'package:|launchable-activity:'
-sha256sum Bizni-LAN-0.1.8.apk > SHA256SUMS.txt
+"$tools/apksigner" sign --ks test.jks --ks-pass pass:android --out Bizni-LAN-0.1.9.apk aligned.apk
+"$tools/apksigner" verify --verbose Bizni-LAN-0.1.9.apk
+"$tools/aapt" dump badging Bizni-LAN-0.1.9.apk | grep -E 'package:|launchable-activity:'
+sha256sum Bizni-LAN-0.1.9.apk > SHA256SUMS.txt

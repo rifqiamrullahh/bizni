@@ -1,5 +1,5 @@
 import { ShopLan,lanCall } from "./shop-lan";
-import { listLocalSuspendedCarts } from "./suspended-carts";
+import { deleteLocalSuspendedCart,listLocalSuspendedCarts } from "./suspended-carts";
 import { fileURLToPath } from "node:url";
 import { afterEach,describe,expect,it } from "vitest";
 import { applyMigrations } from "./migrations";
@@ -84,8 +84,13 @@ describe("offline local reports",()=>{
    expect(carts).toHaveLength(1);
    expect(carts[0]?.lines).toEqual(order.lines);
    expect((await lanCall(pair,search)).products).toEqual(result.products);
+   expect((await lanCall(pair,{action:"track",id:order.id})).state).toBe("Menunggu kasir");
+   await deleteLocalSuspendedCart(database!,{...owner,cartId:carts[0]!.id});
+   const next=await server.start("127.0.0.1",database!,{...owner,branchName:"Pusat"},()=>active);
+   expect((await lanCall(next,send)).state).toBe("Keranjang dihapus");
+   expect(await listLocalSuspendedCarts(database!,owner)).toHaveLength(0);
    active=false;
-   await expect(lanCall(pair,search)).rejects.toThrow();
+   await expect(lanCall(next,search)).rejects.toThrow();
   }finally{server.stop();}
  });
  it("aggregates local sales, returns, product quantities, payment methods and cash activity",async()=>{

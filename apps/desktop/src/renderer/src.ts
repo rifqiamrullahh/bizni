@@ -160,7 +160,7 @@ declare global {
       getPendingCheckout():Promise<{clientTxId:string;payload:Parameters<typeof window.bizni.checkoutPos>[0]}|null>;
       clearPendingCheckout(input:{clientTxId:string}):Promise<{cleared:true}>;
       cancelPendingCheckout(input:{clientTxId:string}):Promise<{cancelled:true}>;
-      checkoutPos(input: { discounts?:Record<string,string>;discount?:string;shippingFee?:number;dueAmount?:number; dueDate?:string|null; lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; cashSessionId: string; tendered?: number; payments?: Array<{paymentMethodId:string;amount:number;tendered:number}>; note?: string | null; customerId?: string | null; redeemPoints?:number; clientTxId?:string }): Promise<PosCheckoutResult>;
+      checkoutPos(input: { sourceCartId?:string; discounts?:Record<string,string>;discount?:string;shippingFee?:number;dueAmount?:number; dueDate?:string|null; lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; cashSessionId: string; tendered?: number; payments?: Array<{paymentMethodId:string;amount:number;tendered:number}>; note?: string | null; customerId?: string | null; redeemPoints?:number; clientTxId?:string }): Promise<PosCheckoutResult>;
       listCustomers(input: { search?: string }): Promise<CustomerRow[]>;
       saveCustomer(input: { customer: { id?: string|null; name:string; whatsapp?:string|null; email?:string|null; address?:string|null; memberNumber?:string|null; membershipId?:string|null; isMember?:boolean; creditLimit?:number|null; note?:string|null } }): Promise<{id:string;created:boolean}>;
       getCustomerSalesHistory(input:{customerId:string}):Promise<CustomerSaleHistoryRow[]>;
@@ -449,10 +449,14 @@ async function openCompanion(){
  <form id="remote-search" hidden><label>Nama, SKU atau barcode<input maxlength="100" autocomplete="off"></label><button>Cari</button></form>
  <div id="remote-list"></div><div id="remote-items"></div>
  <form id="remote-send" hidden><label>Nama pesanan<input maxlength="50" placeholder="Contoh: Meja 3" required></label><button>Kirim ke kasir</button></form>
+ <button type="button" class="secondary" id="remote-track" hidden>Cek status pesanan terakhir</button>
  <p role="status" id="remote-notice"></p></section>`);
  const search=d.querySelector<HTMLFormElement>("#remote-search")!,send=d.querySelector<HTMLFormElement>("#remote-send")!;
  const list=d.querySelector<HTMLElement>("#remote-list")!,items=d.querySelector<HTMLElement>("#remote-items")!,notice=d.querySelector<HTMLElement>("#remote-notice")!;
  const pair=d.querySelector<HTMLButtonElement>("#pair")!;
+ const track=d.querySelector<HTMLButtonElement>("#remote-track")!;
+ const lastKey="bizni-last-lan-order";
+ track.onclick=()=>void run("track");
  const cart=new Map<string,{name:string;qty:number}>();
  let id=crypto.randomUUID(),busy=false;
  function draw(){
@@ -463,19 +467,21 @@ async function openCompanion(){
   }
   send.hidden=!cart.size;
  }
- async function run(action:"search"|"import"|"send"){
+ async function run(action:"search"|"import"|"send"|"track"){
   if(busy)return;
   busy=true;toolError(d,"");notice.textContent="Menghubungi pusat…";
   const label=send.querySelector("input")!;
   label.disabled=pair.disabled=true;
   try{
-   const response=await window.bizni.shopLan(action==="send"?{action,order:{id,label:label.value.trim(),lines:Array.from(cart,([variantId,row])=>({variantId,quantityMilli:row.qty*1000}))}}:
+   if(action==="send"){localStorage.setItem(lastKey,id);track.hidden=false;}
+   const response=await window.bizni.shopLan(action==="track"?{action,id:localStorage.getItem(lastKey)??""}:action==="send"?{action,order:{id,label:label.value.trim(),lines:Array.from(cart,([variantId,row])=>({variantId,quantityMilli:row.qty*1000}))}}:
     action==="import"?{action}:{action,search:search.querySelector("input")!.value});
+   if(action==="track"){notice.textContent=[response.saved,response.state].filter(Boolean).join(" · ");return;}
    if(response.saved){
-    notice.textContent="Terkirim ke kasir · "+response.saved;cart.clear();id=crypto.randomUUID();label.value="";draw();return;
+    notice.textContent=response.saved+" · "+response.state;cart.clear();id=crypto.randomUUID();label.value="";draw();return;
    }
    if(!response.products||!response.branch)throw Error("Data pusat tidak valid.");
-   pair.hidden=true;search.hidden=false;d.querySelector("#lan-branch")!.textContent="Cabang "+response.branch+" · Harga akhir ditentukan kasir.";
+   track.hidden=!localStorage.getItem(lastKey);pair.hidden=true;search.hidden=false;d.querySelector("#lan-branch")!.textContent="Cabang "+response.branch+" · Harga akhir ditentukan kasir.";
    list.replaceChildren();notice.textContent=response.products.length?"":"Barang tidak ditemukan.";
    for(const row of response.products){
     const b=document.createElement("button");b.type="button";b.className="secondary";
@@ -2737,7 +2743,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         <div id="pos-items" class="pos-items"><p class="muted">Memuat katalog…</p></div>
       </section>
       <aside class="pos-checkout panel">
-        <div class="section-heading"><div><p class="eyebrow">TRANSAKSI BARU</p><h2>Keranjang</h2><p class="muted">Sesi kas dibuka · modal ${moneyFormat(cashSession.openingCash)}</p></div><div class="row-actions"><button id="pos-suspend" class="secondary small" type="button">Simpan</button><button id="pos-resume" class="secondary small" type="button">Ambil tersimpan</button><button id="pos-delete-suspended" class="secondary small" type="button">Hapus tersimpan</button><button id="pos-cash-movement" class="secondary small" type="button">Kas masuk/keluar</button><button id="pos-close-cash" class="secondary small" type="button">Tutup kas</button><button id="pos-clear" class="secondary small" type="button">Kosongkan</button></div></div>
+        <div class="section-heading"><div><p class="eyebrow" id="pos-origin">TRANSAKSI BARU</p><h2>Keranjang</h2><p class="muted">Sesi kas dibuka · modal ${moneyFormat(cashSession.openingCash)}</p></div><div class="row-actions"><button id="pos-suspend" class="secondary small" type="button">Simpan</button><button id="pos-resume" class="secondary small" type="button">Ambil tersimpan</button><button id="pos-delete-suspended" class="secondary small" type="button">Hapus tersimpan</button><button id="pos-cash-movement" class="secondary small" type="button">Kas masuk/keluar</button><button id="pos-close-cash" class="secondary small" type="button">Tutup kas</button><button id="pos-clear" class="secondary small" type="button">Kosongkan</button></div></div>
         <div id="pos-cart" class="pos-cart"><p class="muted">Belum ada barang.</p></div>
         <div class="pos-total"><span>Subtotal</span><strong id="pos-subtotal">Rp0</strong></div>
         <div class="pos-total grand"><span>Total belanja</span><strong id="pos-total">Rp0</strong></div>
@@ -2793,6 +2799,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   let paymentMethods: PosPaymentMethod[] = [];
   let posCustomers: PosCustomer[] = [];
   let taxConfig: PosTaxConfig = {enabled:false,rateBp:0,inclusive:false,loyalty:{isActive:false,pointValue:0,minRedeemPoints:0,maxRedeemBp:0}};
+  let resumed:PosSuspendedCart|null=null;
   const cart = new Map<string, { item: PosCatalogRow; quantityMilli: number }>();
   const itemsElement = document.getElementById("pos-items");
   const cartElement = document.getElementById("pos-cart");
@@ -2887,6 +2894,11 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (openPaymentButton) openPaymentButton.disabled = cart.size === 0 || paymentMethods.length === 0;
   };
   const renderCart = () => {
+    if(!cart.size)resumed=null;
+    document.querySelector<HTMLElement>("#pos-origin")!.textContent=resumed?"Pesanan · "+resumed.label:"TRANSAKSI BARU";
+    const suspendButton=document.querySelector<HTMLButtonElement>("#pos-suspend")!;
+    suspendButton.disabled=!!resumed;
+    suspendButton.title=resumed?"Pesanan ini sudah tersimpan. Setelah transaksi berhasil, pesanan akan keluar dari daftar.":"";
     if (!cartElement) return;
     const lines = [...cart.values()];
     if (!lines.length) cartElement.innerHTML = '<p class="muted">Belum ada barang.</p>';
@@ -2908,7 +2920,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         <div class="pos-cart-info"><strong>${escapeHtml(item.productName)}${item.variantName ? " · " + escapeHtml(item.variantName) : ""}</strong>
           <span>${escapeHtml(item.sku)} · ${moneyFormat(unitPrice)}</span>${stockWarning}<button class="secondary small" data-discount="${item.variantId}">Diskon ${escapeHtml(discounts.get(item.variantId)??"")}</button></div>
         <div class="pos-quantity"><button type="button" class="secondary small" data-minus="${item.variantId}">−</button>
-          <input data-qty="${item.variantId}" type="number" min="0.001" step="${item.allowDecimal ? "0.001" : "1"}" value="${quantityFormat(quantityMilli)}" />
+          <input data-qty="${item.variantId}" type="number" min="0.001" step="${item.allowDecimal ? "0.001" : "1"}" value="${quantityMilli/1000}" />
           <button type="button" class="secondary small" data-plus="${item.variantId}">+</button></div>
         <strong class="pos-line-total">${moneyFormat(lineTotal)}</strong>
       </article>`;
@@ -2934,8 +2946,8 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       const id = input.dataset.qty!; const line = cart.get(id); if (!line) return;
       const quantity = Number(input.value);
       if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1_000_000 ||
-          (!line.item.allowDecimal && !Number.isInteger(quantity))) {
-        input.value = quantityFormat(line.quantityMilli); return;
+          Math.abs(quantity*1000-Math.round(quantity*1000))>1e-6 || (!line.item.allowDecimal && !Number.isInteger(quantity))) {
+        input.value = String(line.quantityMilli/1000); return;
       }
       line.quantityMilli = Math.round(quantity * 1000); renderCart(); renderTotals();
     }));
@@ -3038,6 +3050,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       const index=Number(raw)-1;
       if(!Number.isInteger(index)||index<0||index>=saved.length){window.alert("Pilihan keranjang tidak valid.");return;}
       const selected=saved[index]!;
+      if(resumed?.id===selected.id){window.alert("Kosongkan keranjang aktif sebelum menghapus pesanan ini.");return;}
       if(!window.confirm("Hapus keranjang "+selected.label+"? Tindakan ini tidak dapat dibatalkan."))return;
       await window.bizni.deleteSuspendedCart({cartId:selected.id});
       if(message){message.className="message success";message.textContent="Keranjang tersimpan berhasil dihapus.";}
@@ -3067,6 +3080,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       orderDiscount.value=selected.discount??"";
       shipping.value=String(selected.shippingFee??0);
       dueInput.value="0";dueDate.value="";
+      resumed=selected;
       cart.clear(); for(const [id,line] of restored)cart.set(id,line);
       if(customerSelect)customerSelect.value=selected.customerId&&posCustomers.some(c=>c.id===selected.customerId)?selected.customerId:"";
       if(redeemPointsInput)redeemPointsInput.value="0";
@@ -3210,6 +3224,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     const note = document.querySelector<HTMLInputElement>("#pos-note")?.value || null;
     if (!pendingCheckoutPayload) {
       pendingCheckoutPayload = {
+        ...(resumed?{sourceCartId:resumed.id}:{}),
         lines: [...cart.values()].map(line => ({variantId:line.item.variantId,quantityMilli:line.quantityMilli})),
         discounts:Object.fromEntries(discounts),discount:orderDiscount.value,shippingFee:Number(shipping.value),
         dueAmount, dueDate: dueAmount ? dueDate.value : null, paymentMethodId: method!.id, tendered: firstTendered, cashSessionId: cashSession.id, note,

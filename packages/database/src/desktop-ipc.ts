@@ -61,7 +61,7 @@ export interface DesktopCommandMap {
   "pos:checkout-intent-get": { input: undefined; output: { clientTxId: string; payload: Omit<LocalPosCheckoutInput, "userId" | "tenantId" | "branchId"> } | null };
   "pos:checkout-intent-clear": { input: { clientTxId: string }; output: { cleared: true } };
   "pos:checkout-intent-cancel": { input: { clientTxId: string }; output: { cancelled: true } };
-  "pos:checkout": { input: { discounts?:Record<string,string>;discount?:string;shippingFee?:number;dueAmount?:number; dueDate?:string|null; lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; payments?: Array<{ paymentMethodId: string; amount: number; tendered: number; reference?: string | null }>; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null; redeemPoints?: number; clientTxId?: string }; output: LocalPosCheckoutResult };
+  "pos:checkout": { input: { sourceCartId?:string; discounts?:Record<string,string>;discount?:string;shippingFee?:number;dueAmount?:number; dueDate?:string|null; lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; payments?: Array<{ paymentMethodId: string; amount: number; tendered: number; reference?: string | null }>; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null; redeemPoints?: number; clientTxId?: string }; output: LocalPosCheckoutResult };
   "pos:list-customers": { input: { search?: string }; output: LocalPosCustomer[] };
   "sales:list": { input: { search?: string }; output: LocalSaleHistoryRow[] };
   "sales:get": { input: { saleId:string }; output: LocalSaleDetail | null };

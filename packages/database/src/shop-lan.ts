@@ -12,8 +12,8 @@ type Scope={userId:string;tenantId:string;branchId:string;branchName:string};
 export type Pair={version:1;host:string;port:number;cert:string;token:string;expires:number};
 export type Order={id:string;label:string;lines:{variantId:string;quantityMilli:number}[]};
 export type Product={id:string;name:string;sku:string;price:number;stock:number|null};
-export type LanAction={action:"status"|"stop"|"export"|"import"|"forget"}|{action:"start";host:string}|{action:"search";search:string}|{action:"send";order:Order};
-export type LanResult={addresses?:string[];host?:string;expires?:number;client?:boolean;branch?:string;products?:Product[];saved?:string};
+export type LanAction={action:"status"|"stop"|"export"|"import"|"forget"}|{action:"start";host:string}|{action:"search";search:string}|{action:"track";id:string}|{action:"send";order:Order};
+export type LanResult={addresses?:string[];host?:string;expires?:number;client?:boolean;branch?:string;products?:Product[];saved?:string;state?:string};
 function local(ip:string) {
  return isIPv4(ip)&&/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.0\.0\.1$)/.test(ip);
 }
@@ -63,7 +63,15 @@ export class ShopLan {
   const token=randomBytes(32).toString("hex"),expected=Buffer.from("Bearer "+token);
   const valid=()=>active()&&gen===this.generation&&Date.now()<expires;
   if(!valid())throw Error("Sesi berubah.");
-  const sent=new Map<string,{payload:string;saved:string}>();
+  const lookup=async(id:string)=>(await db.query<{payload:string;saved:string;state:string}>(`
+   SELECT o.request_json AS payload,o.label AS saved,
+    CASE WHEN s.status='voided' THEN 'Transaksi dibatalkan'
+         WHEN s.payment_status='paid' THEN 'Lunas'
+         WHEN s.id IS NOT NULL THEN 'Transaksi tersimpan · cek piutang'
+         WHEN c.id IS NULL THEN 'Keranjang dihapus' ELSE 'Menunggu kasir' END AS state
+   FROM lan_orders o LEFT JOIN sales s ON s.tenant_id=o.tenant_id AND s.branch_id=o.branch_id AND s.id=o.sale_id
+   LEFT JOIN suspended_carts c ON c.tenant_id=o.tenant_id AND c.branch_id=o.branch_id AND c.id=o.cart_id
+   WHERE o.tenant_id=? AND o.branch_id=? AND o.order_id=?`,[scope.tenantId,scope.branchId,id]))[0];
   let busy=false;
   const server=createServer({key:keys.private,cert:keys.cert,minVersion:"TLSv1.2",requestTimeout:10000,headersTimeout:8000},async(req,res)=>{
    res.setHeader("Content-Type","application/json");res.setHeader("Cache-Control","no-store");res.setHeader("Connection","close");
@@ -86,14 +94,20 @@ export class ShopLan {
      if(!valid())return deny(403);
      res.end(JSON.stringify({branch:scope.branchName,products}));return;
     }
+    if(input.action==="track"&&typeof input.id==="string"&&input.id.length===36){
+     const row=await lookup(input.id);
+     if(!valid())return deny(403);
+     if(!row){res.end(JSON.stringify({state:"Pesanan tidak ditemukan di cabang ini"}));return;}
+     res.end(JSON.stringify({saved:row.saved,state:row.state}));return;
+    }
     if(input.action!=="send")return deny(400);
     const o:Order=input.order;
     if(!o||typeof o.id!=="string"||!/^[-a-f0-9]{36}$/.test(o.id)||typeof o.label!=="string"||!o.label.trim()||o.label.length>50||
       !Array.isArray(o.lines)||o.lines.length<1||o.lines.length>30)return deny(400);
-    const payload=JSON.stringify(o),prior=sent.get(o.id);
-    if(prior){if(prior.payload!==payload)return deny(409);res.end(JSON.stringify({saved:prior.saved}));return;}
-    if(sent.size>=2000)return deny(429);
-    const lines=[];
+    const payload=JSON.stringify({label:o.label.trim(),lines:o.lines.map(({variantId,quantityMilli})=>({variantId,quantityMilli}))});
+    const prior=await lookup(o.id);
+    if(prior){if(!valid()||prior.payload!==payload)return deny(409);res.end(JSON.stringify({saved:prior.saved,state:prior.state}));return;}
+    const lines:Order["lines"]=[];
     for(const {variantId,quantityMilli} of o.lines){
      if(typeof variantId!=="string"||!variantId||variantId.length>64||!Number.isSafeInteger(quantityMilli)||quantityMilli<1||quantityMilli>1e9)return deny(400);
      const item=(await search(variantId)).find(row=>row.variantId===variantId);
@@ -101,8 +115,14 @@ export class ShopLan {
      lines.push({variantId,quantityMilli});
     }
     if(!valid())return deny(403);
-    const saved=await saveLocalSuspendedCart(db,{...scope,label:"LAN · "+o.label.trim()+" · "+o.id.slice(0,6),lines});
-    sent.set(o.id,{payload,saved:saved.label});res.end(JSON.stringify({saved:saved.label}));
+    const saved=await db.transaction(async()=>{
+     const cart=await saveLocalSuspendedCart(db,{...scope,label:"LAN · "+o.label.trim()+" · "+o.id.slice(0,6),lines});
+     await db.query("INSERT INTO lan_orders(tenant_id,branch_id,order_id,cart_id,request_json,label) VALUES(?,?,?,?,?,?)",
+       [scope.tenantId,scope.branchId,o.id,cart.id,payload,cart.label]);
+     if(!valid())throw Error("Sesi berakhir.");
+     return cart.label;
+    });
+    res.end(JSON.stringify({saved,state:"Menunggu kasir"}));
    }catch{deny(400);}finally{if(locked)busy=false;}
   });
   server.maxConnections=16;server.setTimeout(12000);
