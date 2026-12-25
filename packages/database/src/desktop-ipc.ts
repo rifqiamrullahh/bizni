@@ -23,6 +23,7 @@ import type { LocalManagedPaymentMethod, LocalPaymentMethodInput } from "./payme
 export interface DesktopCommandMap {
   "app:get-version": { input: undefined; output: { version: string; platform: string } };
   "database:get-status": { input: undefined; output: { ready: boolean; schemaVersion: number } };
+  "database:daily": { input: import("./daily-backup").BackupAction; output: import("./daily-backup").BackupStatus };
   "database:backup": { input: undefined; output: { saved: boolean; schemaVersion: number } };
   "database:restore": { input: undefined; output: { restored: boolean; schemaVersion: number } };
   "setup:get-status": { input: undefined; output: { initialized: boolean } };

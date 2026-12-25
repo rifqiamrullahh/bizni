@@ -124,6 +124,7 @@ declare global {
     bizni: {
       getVersion(): Promise<BizniAppVersion>;
       getDatabaseStatus(): Promise<BizniDatabaseStatus>;
+      dailyBackup(action: import("../../../../packages/database/src/daily-backup").BackupAction): Promise<import("../../../../packages/database/src/daily-backup").BackupStatus>;
       backupDatabase(): Promise<{ saved: boolean; schemaVersion: number }>;
       restoreDatabase(): Promise<{ restored: boolean; schemaVersion: number }>;
       getSetupStatus(): Promise<{ initialized: boolean }>;
@@ -527,7 +528,7 @@ function installWorkspaceNavigation(session:ActiveSession,activePage="dashboard-
   nav.innerHTML=`<div class="nav-links">${item("dashboard-button","Dashboard","home")}
     ${group("nav-operations","Operasional","operations",item("products-button","Produk","box")+item("inventory-button","Persediaan","warehouse")+item("purchases-button","Pembelian & supplier","truck")+item("sales-button","Riwayat penjualan","receipt")+item("customers-button","Pelanggan","users")+item("loyalty-button","Member & poin","star"))}
     ${group("nav-finance","Keuangan","finance",item("receivables-button","Piutang","wallet")+item("reports-button","Laporan","chart")+item("cash-history-button","Riwayat kas","history"))}
-    ${group("nav-settings","Pengaturan","settings",item("branch-button","Kelola cabang","store")+item("team-button","Staf & hak akses","users")+item("settings-button","Tampilan & printer","monitor")+item("profile-btn","Profil saya","user")+item("logout-button","Keluar","logout"))}
+    ${group("nav-settings","Pengaturan","settings",item("branch-button","Kelola cabang","store")+item("team-button","Staf & hak akses","users")+item("settings-button","Tampilan, printer & backup","monitor")+item("profile-btn","Profil saya","user")+item("logout-button","Keluar","logout"))}
     </div><div class="nav-context"><span class="nav-branch" title="Cabang aktif">${svgIcon("store")}<span>${escapeHtml(session.branchName)}</span></span><button id="pos-button" class="nav-pos" type="button">${svgIcon("cash")}<span>Buka kasir</span></button></div>`;
   host.append(nav);
   const markActive=(id:string)=>{nav.querySelectorAll("[aria-current]").forEach(el=>el.removeAttribute("aria-current"));nav.querySelector("#"+id)?.setAttribute("aria-current","page");};
@@ -1303,8 +1304,8 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
   let printers: Array<{ name: string; displayName: string; isDefault: boolean }> = [];
   try { printers = await window.bizni.listPrinters(); } catch { /* Keep settings accessible even if no printer is installed. */ }
   appRoot.innerHTML = `
-    <div class="page-heading"><div><p class="eyebrow">PERSONALISASI</p><h1>Tampilan usaha & printer</h1>
-      <p class="description">Atur identitas visual Bizni di perangkat ini. Pengaturan tetap tersimpan meski aplikasi offline.</p></div>
+    <div class="page-heading"><div><p class="eyebrow">PERSONALISASI</p><h1>Tampilan, printer & backup</h1>
+      <p class="description">Kelola identitas toko, metode pembayaran, printer, dan backup lokal.</p></div>
       <div class="heading-actions"><button id="settings-back" class="secondary" type="button">Dashboard</button></div></div>
     <form id="business-settings-form" class="panel branding-panel">
       <h2 class="settings-section-title">Profil & operasional usaha</h2>
@@ -1372,6 +1373,13 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
     </form>
     <section class="panel branding-panel">
       <h2 class="settings-section-title">Backup & pemulihan data</h2>
+      <div class="daily-backup">
+        <h3>Backup harian</h3>
+        <p class="muted">Saat aplikasi terbuka, Bizni menyimpan satu salinan per hari (WIB) di komputer ini. Tujuh salinan harian terakhir disimpan. Salinan sebelum pemulihan disimpan terpisah.</p>
+        <p id="daily-status" role="status" aria-live="polite">Memeriksa jadwal…</p>
+        <div class="form-actions"><button type="button" id="daily-toggle" disabled>Aktifkan backup harian</button>
+        <button class="secondary" type="button" id="daily-open" disabled>Buka folder backup</button></div>
+      </div>
       <p class="muted">Simpan salinan seluruh database usaha ke file di perangkat atau media eksternal. File backup berisi data usaha dan harus dijaga kerahasiaannya.</p>
       <div class="form-actions"><button id="database-backup" type="button">Buat backup database</button><button id="database-restore" class="secondary" type="button">Pulihkan dari backup</button></div>
       <p id="database-backup-message" class="message" role="status"></p>
@@ -1454,6 +1462,31 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
     reader.onerror = () => showMessage("Logo gagal dibaca.");
     reader.readAsDataURL(file);
   });
+  const dailyStatus = document.querySelector<HTMLElement>("#daily-status")!;
+  const toggle = document.querySelector<HTMLButtonElement>("#daily-toggle")!;
+  const openFolder = document.querySelector<HTMLButtonElement>("#daily-open")!;
+  let enabled = false;
+  async function updateDaily(action: "enable" | "disable" | "status" | "open") {
+    toggle.disabled = openFolder.disabled = true;
+    dailyStatus.textContent = action === "enable" ? "Membuat dan memeriksa salinan…" : "Memeriksa backup…";
+    try {
+      const state = await window.bizni.dailyBackup(action);
+      enabled = state.enabled;
+      toggle.textContent = enabled ? "Nonaktifkan backup harian" : "Aktifkan backup harian";
+      toggle.setAttribute("aria-pressed", String(enabled));
+      dailyStatus.className = state.warning ? "message error" : "";
+      dailyStatus.textContent = [enabled ? "Aktif" : "Nonaktif", state.latest ? "Terakhir " + state.latest + " WIB" : "Belum ada backup harian",
+        state.count + " salinan harian", state.safetyCount + " salinan sebelum pemulihan", state.warning].filter(Boolean).join(" · ");
+    } catch (error) {
+      dailyStatus.className = "message error";
+      dailyStatus.textContent = error instanceof Error ? error.message : "Gagal mengakses backup.";
+      if (action === "status") return;
+    }
+    toggle.disabled = openFolder.disabled = false;
+  }
+  toggle.addEventListener("click", () => void updateDaily(enabled ? "disable" : "enable"));
+  openFolder.addEventListener("click", () => void updateDaily("open"));
+  void updateDaily("status");
   const backupMessage = document.querySelector<HTMLElement>("#database-backup-message");
   document.querySelector<HTMLButtonElement>("#database-backup")?.addEventListener("click", async event => {
     const button = event.currentTarget as HTMLButtonElement;
@@ -1467,7 +1500,7 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
     } finally { button.disabled = false; }
   });
   document.querySelector<HTMLButtonElement>("#database-restore")?.addEventListener("click", async event => {
-    if (!window.confirm("Pemulihan akan mengganti seluruh data lokal saat ini dengan isi file backup. Pastikan backup terbaru sudah tersedia. Lanjutkan?")) return;
+    if (!window.confirm("Pemulihan akan mengganti seluruh data lokal saat ini dengan isi file backup. Bizni akan menyimpan salinan pengaman di folder backup lokal terlebih dahulu. Lanjutkan?")) return;
     const button = event.currentTarget as HTMLButtonElement;
     button.disabled = true;
     if (backupMessage) { backupMessage.className = "message"; backupMessage.textContent = "Memeriksa dan memulihkan database…"; }

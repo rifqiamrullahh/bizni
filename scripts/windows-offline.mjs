@@ -42,7 +42,7 @@ const run = (method, input) =>
 await boot();
 try {
   assert.equal((await run("getDatabaseStatus")).schemaVersion, 22);
-  assert.equal((await run("getVersion")).version, "0.1.6");
+  assert.equal((await run("getVersion")).version, "0.1.7");
   const login = { username: "smoketest", password: "Local-test-321!" };
   await run("createBusiness", {
     ...login,
@@ -186,6 +186,7 @@ try {
   assert.equal((await catalog()).quantityMilli, 5000);
   await run("closeCashSession", { cashSessionId, countedCash: 103000 });
   assert.equal((await run("listCashSessionHistory", {}))[0].difference, 0);
+  assert.equal((await run("dailyBackup","status")).enabled,false);
   await run("backupDatabase");
   await run("adjustInventory", {
     variantId: product.variantId,
@@ -202,7 +203,8 @@ try {
   await boot();
   await run("login", login);
   assert.equal((await catalog()).quantityMilli, 5000);
-  console.log("branch isolation, backup/restore OK");
+  assert.equal((await run("dailyBackup","status")).safetyCount,1);
+  console.log("branch isolation, backup/restore and safety snapshot OK");
   const supplier = await run("saveSupplier", {
     name: "Supplier Uji",
     paymentTermDays: 7,
@@ -330,6 +332,17 @@ try {
       sellPrice: 12000, costPrice: 5000, initialStockMilli: 3000 }] } });
   await page.reload();
 
+  await page.locator("#nav-settings summary").click();
+  await page.locator("#settings-button").click();
+  await page.locator("#daily-toggle").click();
+  await page.locator("#daily-status").filter({hasText:"1 salinan harian"}).waitFor();
+  assert.equal((await run("dailyBackup","enable")).count,1);
+  assert.equal((await run("dailyBackup","status")).enabled,true);
+  await page.locator("#daily-toggle").click();
+  await page.locator("#daily-status").filter({hasText:"Nonaktif"}).waitFor();
+  assert.equal((await run("dailyBackup","status")).count,1);
+  console.log("0.1.7 installed UI: daily backup, deduplication and disable OK");
+  await page.reload();
   // Top navigation and branch management are exercised through the installed UI.
   await page.locator("#nav-settings summary").click();
   await page.locator("#branch-button").click();
@@ -420,7 +433,7 @@ try {
   await page.locator('[data-report-view="profit"]').getByText("Estimasi laba operasional",{exact:true}).first().waitFor();
   await page.locator('[data-report-tab="funds"]').click();
   await page.locator('[data-report-view="funds"]').getByText("Pembayaran supplier",{exact:true}).waitFor();
-  console.log("0.1.6 installed UI: atomic supplier payment and drawer reconciliation, cash flow deduplication, profit and funds reports OK");
+  console.log("0.1.7 installed UI: atomic supplier payment and drawer reconciliation, cash flow deduplication, profit and funds reports OK");
   await page.locator('[data-report-tab="purchasing"]').click();
   await page.locator('[data-report-view="purchasing"]').getByText("Supplier Uji",{exact:true}).waitFor();
   await page.locator('[data-report-tab="stock"]').click();
@@ -434,14 +447,14 @@ try {
   assert.equal(await page.locator('[data-report-tab="stock"]').getAttribute("aria-pressed"),"true");
   assert.equal((await run("getSession")).branchId,uiBranchId);
   assert.equal((await run("getReports",{startDate:reportDate,endDate:reportDate,branchId:pusatId})).stock.rows.find(row=>row.sku==="TAS-UI").quantityMilli,3000);
-  console.log("0.1.6 installed UI: supplier report, stock valuation, branch filter without switching active branch OK");
+  console.log("0.1.7 installed UI: supplier report, stock valuation, branch filter without switching active branch OK");
 
   await page.locator("#nav-settings summary").click();
   await page.locator("#branch-button").click();
   await page.locator(".branch-card").filter({hasText:"Pusat"}).locator("[data-switch-branch]").click();
   await page.locator("#branch-notice").filter({hasText:"Cabang aktif: Pusat"}).waitFor();
   assert.equal((await run("getPosCatalog",{})).find(row=>row.sku==="TAS-UI").quantityMilli,3000);
-  console.log("0.1.6 installed UI: top dropdowns, create/switch branch, actual 100-unit purchase, 1000-unit order and partial receipt, stock isolation OK");
+  console.log("0.1.7 installed UI: top dropdowns, create/switch branch, actual 100-unit purchase, 1000-unit order and partial receipt, stock isolation OK");
 
   await page.locator("#nav-settings summary").click();
   await page.locator("#team-button").click();
@@ -511,7 +524,7 @@ try {
   assert.equal(remaining.find(row => row.sku === "TAS-UI").quantityMilli, 2000);
   assert.equal((await run("listSales", {})).filter(row => row.grandTotal === 32000).length, 1);
   assert.equal(await run("getPendingCheckout"), null);
-  console.log("0.1.6 installed UI: role, staff login, sequential scans, F8 focus, insufficient cash, Enter, print and stock OK");
+  console.log("0.1.7 installed UI: role, staff login, sequential scans, F8 focus, insufficient cash, Enter, print and stock OK");
 } finally {
   await app.close();
 }

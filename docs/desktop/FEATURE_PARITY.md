@@ -1,6 +1,14 @@
 # Bizni Desktop — Feature Parity Register
 Lihat [perubahan operasional 0.1.2](OFFLINE_012.md) untuk pembaruan setelah audit di bawah.
 
+## Pembaruan 0.1.7
+
+- Pengaturan → Tampilan, printer & backup → Aktifkan backup harian (izin settings.manage). Jadwal lokal per profil perangkat. Aktifkan untuk langsung membuat salinan hari ini bila belum ada. Cek berikutnya saat aplikasi dibuka dan setiap 15 menit selama berjalan. Hari mengikuti WIB. Aplikasi yang ditutup tidak menjalankan jadwal.
+- Folder Backup di dalam data aplikasi menyimpan tujuh salinan harian. Pola nama harian-YYYY-MM-DD.bizni-backup khusus rotasi otomatis. Jangan gunakan nama tersebut untuk backup manual. Menonaktifkan jadwal mempertahankan salinan yang ada.
+- Setiap pemulihan membuat salinan pengaman sebelum mengganti database. Gunakan Buka folder backup lalu Pulihkan dari backup dan pilih berkas sebelum-pemulihan-… untuk kembali. Salinan pengaman disimpan sampai dipindahkan atau dihapus manual. Waktu pada nama salinan pengaman menggunakan UTC.
+- Backup mencakup database SQLite, tidak mencakup preferensi perangkat di luar database. File tidak terenkripsi. Jaga akses ke folder, periksa status di Pengaturan, dan simpan backup manual di media terpisah untuk mengantisipasi kerusakan komputer.
+- Salinan dibuat melalui koneksi baca terpisah dan diperiksa sebelum dipublikasikan. Kegagalan validasi menghentikan rotasi dan pemulihan. Tidak ada perubahan skema SQLite.
+
 ## Pembaruan 0.1.6
 
 - Tab Laba rugi dan Arus dana, dengan filter tanggal WIB/cabang dan ekspor CSV. Pendapatan barang tidak termasuk pajak; HPP berdasarkan snapshot transaksi. Retur serta void dicatat pada tanggal kejadian; HPP retur dipulihkan hanya jika stok dikembalikan. Laba tidak ditaksir apabila harga modal terkait kosong. Dashboard memakai estimasi laba kotor yang sama.

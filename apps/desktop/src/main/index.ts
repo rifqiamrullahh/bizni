@@ -11,6 +11,7 @@ import {
 import { NodeSqliteAdapter } from "../../../../packages/database/src/node-sqlite";
 import { applyMigrations, type SqliteMigrationAdapter } from "../../../../packages/database/src/migrations";
 import { readSqliteMigrations } from "../../../../packages/database/src/migration-files";
+import { DailyBackups } from "../../../../packages/database/src/daily-backup";
 import { restoreDatabaseFile } from "../../../../packages/database/src/restore";
 import { hashLocalPassword, hashLocalPin, verifyLocalPin } from "../../../../packages/database/src/credentials";
 import { getLocalRecoveryRecord, recordLocalRecoveryFailure, resetLocalCredentials } from "../../../../packages/database/src/recovery";
@@ -100,6 +101,7 @@ async function chooseRecoveryFile(): Promise<RecoveryFile> {
   return file as unknown as RecoveryFile;
 }
 
+let backups: DailyBackups;
 function localDatabasePath(): string {
   return join(app.getPath("userData"), "bizni.sqlite");
 }
@@ -241,7 +243,20 @@ function registerApplicationIpc(): void {
 
   disposeIpc = registerDesktopIpc(port, {
     "app:get-version": () => ({ version: app.getVersion(), platform: process.platform }),
-    "database:backup": async () => {
+    "database:daily": async action => {
+      const session = localSession;
+      if (!session) throw new Error("Silakan login untuk mengelola backup.");
+      await assertLocalAuthorization(requireDatabase(), {
+        userId: session.user.id, tenantId: session.tenantId,
+        permission: "settings.manage", branchId: session.branchId,
+      });
+      if (action === "enable" || action === "disable") await backups.refresh(action);
+      else if (action !== "status" && action !== "open") throw new Error("Pilihan backup tidak valid.");
+      const status = await backups.status();
+      if (action === "open" && await shell.openPath(backups.folder)) throw new Error("Folder backup tidak dapat dibuka.");
+      return status;
+    },
+    "database:backup": () => backups.exclusive(async () => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk membuat backup.");
       const db = requireDatabase();
@@ -278,8 +293,8 @@ function registerApplicationIpc(): void {
         if (movedPrevious) await rename(previous, destination).catch(() => undefined);
         throw error;
       }
-    },
-    "database:restore": async () => {
+    }),
+    "database:restore": () => backups.exclusive(async () => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk memulihkan backup.");
       const db = requireDatabase();
@@ -298,6 +313,7 @@ function registerApplicationIpc(): void {
       const target = localDatabasePath();
       if (source === resolve(target)) throw new Error("Pilih file backup, bukan database yang sedang digunakan.");
       const schemaVersion = await validateLocalBackup(source);
+      await backups.beforeRestore();
       await db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
       await restoreDatabaseFile(source, target, {
         validate: validateLocalBackup,
@@ -310,7 +326,7 @@ function registerApplicationIpc(): void {
         reopenDatabase: initializeLocalDatabase,
       });
       return { restored: true as const, schemaVersion };
-    },
+    }),
     "database:get-status": async () => {
       if (!database || databaseStatus !== "ready") return { ready: false, schemaVersion: 0 };
       const rows = await database.query<{ schemaVersion: number | null }>(
@@ -1726,6 +1742,13 @@ function createWindow(): void {
 app.whenReady().then(async () => {
   try { await initializeLocalDatabase(); }
   catch (error) { databaseStatus = "error"; console.error("Bizni local database initialization failed:", error); }
+  backups = new DailyBackups(join(app.getPath("userData"), "Backup"), localDatabasePath(), validateLocalBackup);
+  const checkBackup = () => {
+    if (databaseStatus === "ready") void backups.refresh("tick").catch(error => console.error("Backup harian gagal", error));
+  };
+  checkBackup();
+  const timer = setInterval(checkBackup, 15 * 60_000);
+  app.once("before-quit", () => clearInterval(timer));
   createWindow();
   await registerApplicationIpc();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

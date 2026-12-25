@@ -11,6 +11,7 @@ function invoke<K extends DesktopCommand>(
 contextBridge.exposeInMainWorld("bizni", {
   getVersion: () => invoke("app:get-version"),
   getDatabaseStatus: () => invoke("database:get-status"),
+  dailyBackup: (action: DesktopCommandMap["database:daily"]["input"]) => invoke("database:daily", action),
   backupDatabase: () => invoke("database:backup"),
   restoreDatabase: () => invoke("database:restore"),
   getSetupStatus: () => invoke("setup:get-status"),

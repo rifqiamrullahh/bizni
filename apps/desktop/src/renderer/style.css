@@ -550,3 +550,11 @@ input:focus,.form-grid input:focus,.form-grid select:focus { border-color:var(--
  #supplier-drawer-hint { margin:0; }
  @media(max-width:520px) { .finance-statement th,.finance-statement td { padding:10px 8px; } .finance-statement td:last-child { min-width:90px;overflow-wrap:anywhere; } }
 }
+@media screen {
+ .daily-backup { display:grid;gap:12px;border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--canvas); }
+ .daily-backup :is(h3,p,.form-actions) { margin:0; }
+ .daily-backup .form-actions { display:flex;flex-wrap:wrap;gap:10px; }
+ .daily-backup button { min-height:44px; }
+ #daily-status { font-variant-numeric:tabular-nums;overflow-wrap:anywhere; }
+ @media(max-width:520px) { .daily-backup button { width:100%; } }
+}
