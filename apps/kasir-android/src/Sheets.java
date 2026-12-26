@@ -71,7 +71,7 @@ final class Sheets {
         String s=idx[j]<0?"":raw.get(i)[idx[j]].trim();
         if(j>=2){
           if(j>=3&&s.isEmpty())s="0";
-          try{s=Long.toString(new java.math.BigDecimal(s).longValueExact());}
+          try{java.math.BigDecimal v=new java.math.BigDecimal(s);require(v.scale()>=-20&&v.scale()<=100,"Skala angka tidak valid.");s=v.setScale(0,java.math.RoundingMode.UNNECESSARY).toPlainString();}
           catch(RuntimeException e){throw new IllegalArgumentException("Angka tidak valid pada baris "+(i+1));}
         }
         row[j]=s;

@@ -114,7 +114,9 @@ final class Store extends SQLiteOpenHelper {
     });
   }
   static long share(long value,long part,long whole){
-    return java.math.BigInteger.valueOf(value).multiply(java.math.BigInteger.valueOf(part)).divide(java.math.BigInteger.valueOf(whole)).longValueExact();
+    require(value>=0&&part>=0&&part<=whole&&whole>0,"Nilai retur tidak valid.");
+    // The result is bounded by value. BigInteger.longValueExact requires newer Android.
+    return java.math.BigInteger.valueOf(value).multiply(java.math.BigInteger.valueOf(part)).divide(java.math.BigInteger.valueOf(whole)).longValue();
   }
   long[] quote(long item,long units){
     permit(manager());
