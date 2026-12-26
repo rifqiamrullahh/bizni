@@ -177,8 +177,6 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           bash apps/kasir-android/build.sh
-      - name: Exercise offline store on Android emulator
-        run: bash apps/kasir-android/test.sh
       - uses: actions/upload-artifact@v4
         with:
           name: bizni-kasir-android-offline-0.2.0
@@ -187,3 +185,5 @@ jobs:
             apps/kasir-android/build/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+      - name: Exercise offline store on Android emulator
+        run: bash apps/kasir-android/test.sh
