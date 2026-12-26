@@ -11,6 +11,7 @@ import java.util.concurrent.*;
 import static id.bizni.kasir.Store.require;
 
 public final class AutoSync extends Service {
+  static volatile boolean running;
   static final int PORT=42716;
   static final String CHANNEL="bizni_wifi";
   static final byte[] QUERY="Bizni-v1-find".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
@@ -48,14 +49,18 @@ public final class AutoSync extends Service {
     super.onCreate();p=prefs(this);
     getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL,"Sinkronisasi lokal",NotificationManager.IMPORTANCE_LOW));
     startForeground(516,notice("Mencari jaringan Wi-Fi"));
+    running=true;
     workers.execute(this::loop);
     workers.execute(this::advertise);
   }
-  public int onStartCommand(Intent i,int flags,int id){return START_STICKY;}
+  public int onStartCommand(Intent i,int flags,int id){
+    if(!enabled()){stopSelf(id);return START_NOT_STICKY;}
+    return START_STICKY;
+  }
   boolean enabled(){return !closing&&p.getBoolean("enabled",false);}
   static void close(Closeable c){if(c!=null)try{c.close();}catch(Exception ignored){}}
   public void onDestroy(){
-    closing=true;close(active);close(server);close(discovery);workers.shutdownNow();super.onDestroy();
+    running=false;closing=true;close(active);close(server);close(discovery);workers.shutdownNow();super.onDestroy();
   }
   static void pause(long ms){try{Thread.sleep(ms);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
   InetAddress wifi()throws Exception{

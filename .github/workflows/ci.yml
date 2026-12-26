@@ -181,9 +181,9 @@ jobs:
         run: bash apps/kasir-android/test.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: bizni-android-unsigned-0.6.0
+          name: bizni-android-unsigned-0.6.1
           path: |
-            apps/kasir-android/build/unsigned-60.apk
+            apps/kasir-android/build/unsigned-61.apk
             apps/kasir-android/build/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30

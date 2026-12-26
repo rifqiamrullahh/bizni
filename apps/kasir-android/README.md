@@ -1,4 +1,4 @@
-# Bizni Kasir WiFi · Android 0.6.0
+# Bizni Kasir WiFi · Android 0.6.1
 
 Aplikasi kasir mandiri untuk Android 8+. Semua transaksi disimpan lokal. Setelah pemilik memasangkan kedua HP, layanan Wi-Fi berjalan otomatis. Izin INTERNET Android diperlukan untuk koneksi TCP ke alamat privat. Tidak ada akun cloud, server internet atau komputer pusat.
 
@@ -10,7 +10,7 @@ Paket baru id.bizni.kasir.offline dapat dipasang bersama versi uji id.bizni.kasi
 
 Perbarui kedua HP. Pemilik harus memasangkan setiap HP tambahan satu kali, termasuk pasangan manual 0.5.0. Menu Toko → Sinkronisasi Wi-Fi menampilkan status dan tombol untuk melupakan semua pasangan. Hapus pasangan pada kedua sisi bila perangkat dijual. Data yang pernah disalin tetap ada di perangkat tersebut.
 
-Layanan aktif di latar belakang dengan notifikasi Android. Sambungkan ke Wi-Fi biasa yang mengizinkan komunikasi antarklien. Saat terputus, penjualan tetap tersimpan. Aplikasi mencoba kembali sekitar 5 detik sekali, memeriksa perubahan saat tidak ada antrean sekitar 30 detik sekali. Kosongkan keranjang di kedua HP. Setelah HP dimulai ulang atau aplikasi dihentikan paksa, buka Bizni untuk menjalankan layanan kembali. Jika IP berubah, penemuan otomatis memerlukan broadcast UDP di router. Izinkan TCP dan UDP lokal port 42716 serta TCP 42715 untuk pemasangan. Tidak ada akun internet yang diperlukan.
+Layanan aktif di latar belakang dengan notifikasi Android. Sambungkan ke Wi-Fi biasa yang mengizinkan komunikasi antarklien. Saat terputus, penjualan tetap tersimpan. Aplikasi mencoba kembali sekitar 5 detik sekali, memeriksa perubahan saat tidak ada antrean sekitar 30 detik sekali. Kosongkan keranjang di kedua HP. Sejak 0.6.1, layanan tetap berjalan setelah layar aplikasi ditutup dan dimulai otomatis setelah pembaruan APK atau setelah HP dinyalakan ulang dan dibuka kuncinya. Pasangan lama dipertahankan. Jika memilih Paksa berhenti, buka kembali aplikasi. Periksa izin mulai otomatis serta pembatasan baterai di pengaturan perangkat apabila layanan tidak berjalan. Jika IP berubah, penemuan otomatis memerlukan broadcast UDP di router. Izinkan TCP dan UDP lokal port 42716 serta TCP 42715 untuk pemasangan. Tidak ada akun internet yang diperlukan.
 
 ## Wi-Fi lokal
 

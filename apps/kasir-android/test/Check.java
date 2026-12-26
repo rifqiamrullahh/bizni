@@ -197,7 +197,19 @@ public class Check extends Instrumentation {
         check(db.number("SELECT count(*) FROM sales")==1&&db.number("SELECT stock FROM products")==98,"one sale");
         ui(()->{click("Transaksi baru");click("Laporan");});
         waitScreen("Laporan");
-      }else if("lan".equals(phase)){syncTest();}else{
+      }else if("lan".equals(phase)){syncTest();}
+      else if("background".equals(phase)){
+        android.content.Context context=getTargetContext();
+        check(!AutoSync.running,"unpaired service");
+        check(AutoSync.prefs(context).edit().putBoolean("enabled",true).putString("group",db.group())
+          .putString("peer."+Lan.nonce(),Lan.code()+Lan.code()).commit(),"store pairing");
+        ui(()->AutoSync.start(app));
+        for(int n=0;n<100&&!AutoSync.running;n++)Thread.sleep(100);
+        check(AutoSync.running,"start service");
+        ui(()->app.finishAndRemoveTask());
+        waitForIdleSync();Thread.sleep(2500);
+        check(app.isFinishing()&&AutoSync.running,"service survives closing task");
+      }else{
         login();check(db.number("SELECT stock FROM products")==98&&db.number("SELECT total FROM sales")==24000,"durable sale");
         check(db.subtotal()==0,"cart cleared");
         byte[] backup=legacy();

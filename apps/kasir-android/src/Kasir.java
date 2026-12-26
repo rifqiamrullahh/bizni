@@ -157,7 +157,7 @@ public class Kasir extends Activity {
       background(()->{if(init)store.setup(shop,owner,secret);else store.login(owner,secret);return null;},()->{logged=true;if(store.cashier())pos();else if(store.inventory())catalog(false);else settings();});
     };
     button(c,init?"Buat toko & masuk":"Masuk",true,submit);enter(init?confirm:pin,submit);
-    hint(body,"Bizni Kasir 0.6.0 · Offline");
+    hint(body,"Bizni Kasir 0.6.1 · Offline");
   }
   void product(long id){
     page(id==0?"Tambah barang":"Ubah barang",false);LinearLayout c=card();
@@ -406,6 +406,7 @@ public class Kasir extends Activity {
   }
   public void onRequestPermissionsResult(int code,String[] permissions,int[] result){
     super.onRequestPermissionsResult(code,permissions,result);
+    if(code==83){if(logged&&store.owner()&&screen.equals("Sinkronisasi Wi-Fi"))safe(this::network);return;}
     if(!logged||!store.cashier())return;
     if(result.length==0||result[0]!=0){error("Izin ditolak. Fitur ini memerlukan izin perangkat.");return;}
     if(code==81)safe(this::scan);
@@ -657,7 +658,15 @@ public class Kasir extends Activity {
     SharedPreferences config=AutoSync.prefs(this);
     boolean enabled=config.getBoolean("enabled",false);
     if(enabled){
-      txt(c,"Otomatis aktif",18,GREEN);hint(c,config.getString("status","Menunggu Wi-Fi"));
+      txt(c,AutoSync.running?"Otomatis aktif":"Memulai layanan",18,AutoSync.running?GREEN:MUTED);
+      hint(c,config.getString("status","Menunggu Wi-Fi"));
+      hint(c,"Setelah HP dinyalakan ulang, buka kunci layar sekali. Bizni melanjutkan sinkronisasi tanpa membuka kasir.");
+      if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)
+        button(c,"Tampilkan notifikasi sinkronisasi",false,()->requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},83));
+      if(Build.VERSION.SDK_INT>=28&&getSystemService(ActivityManager.class).isBackgroundRestricted()){
+        txt(c,"Android membatasi aktivitas latar belakang. Periksa izin baterai Bizni.",15,RED);
+        button(c,"Pengaturan aplikasi",false,()->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));
+      }
       hint(c,"Saat keranjang kosong, nota dikirim otomatis dan perubahan diperiksa sekitar 30 detik sekali.");
       button(c,"Hentikan dan lupakan pasangan",false,()->new AlertDialog.Builder(this).setTitle("Putuskan semua pasangan?")
         .setMessage("Data dan antrean tetap tersimpan. Untuk menyambung lagi diperlukan kode baru.")
@@ -739,7 +748,7 @@ public class Kasir extends Activity {
     }
     LinearLayout data=card();txt(data,"Data lokal",19,INK);hint(data,"Simpan backup sebelum mengganti HP atau menghapus aplikasi. Data tidak disinkronkan dengan komputer.");
     button(data,"Buat backup",true,()->backup(true));if(!store.satellite())button(data,"Pulihkan backup",false,()->backup(false));
-    hint(body,"Bizni Kasir 0.6.0 · SQLite · Tanpa internet");
+    hint(body,"Bizni Kasir 0.6.1 · SQLite · Tanpa internet");
   }
   void mapping(List<String[]> raw){
     page("Kolom barang",false);

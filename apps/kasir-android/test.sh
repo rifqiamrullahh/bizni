@@ -35,12 +35,38 @@ adb shell svc data disable
 adb shell settings put global airplane_mode_on 1
 adb shell cmd connectivity airplane-mode enable
 adb shell settings get global airplane_mode_on | grep -q 1
-for phase in setup pay restart lan; do
+for phase in setup pay restart lan background; do
   if [[ "$phase" == pay ]]; then
     timeout 50 adb install -r build/main.apk
-    adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=60 '
+    adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=61 '
   fi
   adb shell am force-stop id.bizni.kasir.offline
   timeout 100 adb shell am instrument -w -r -e phase "$phase" id.bizni.kasir.test/id.bizni.kasir.Check | tee build/result
   grep -q "PASS Bizni offline $phase" build/result
 done
+
+# Android must start the previously paired service without a launcher activity.
+wait_for_sync_service() {
+  for tick in {1..60}; do
+    timeout 8 adb shell dumpsys activity services id.bizni.kasir.offline >build/services || true
+    if grep -q 'id.bizni.kasir.AutoSync' build/services && grep -q 'isForeground=true' build/services; then
+      return 0
+    fi
+    sleep 2
+  done
+  cat build/services
+  return 1
+}
+before=$(adb shell cat /proc/sys/kernel/random/boot_id)
+adb reboot
+sleep 6
+timeout 160 adb wait-for-device
+timeout 210 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == "1" ]];do sleep 2;done'
+test "$before" != "$(adb shell cat /proc/sys/kernel/random/boot_id)"
+adb shell input keyevent 82
+wait_for_sync_service
+echo "PASS Bizni offline reboot"
+timeout 60 adb install -r build/main.apk
+sleep 3
+wait_for_sync_service
+echo "PASS Bizni offline package replacement"
