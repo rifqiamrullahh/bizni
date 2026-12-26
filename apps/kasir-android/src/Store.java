@@ -11,9 +11,9 @@ import javax.crypto.spec.*;
 import org.json.*;
 
 final class Store extends SQLiteOpenHelper {
-  static final String[] TABLES={"products","moves","sales","items","expenses","cart"};
-  static final String[] METHODS={"Tunai","Transfer","QRIS"};
-  Store(Context context){super(context,"kasir.sqlite",null,1);}
+  static final String[] TABLES={"products","moves","sales","items","expenses","cart","parties","detail","collections","purchases","refunds"};
+  static final String[] METHODS={"Tunai","Transfer","QRIS","Piutang"};
+  Store(Context context){super(context,"kasir.sqlite",null,2);}
   public void onConfigure(SQLiteDatabase db){db.setForeignKeyConstraintsEnabled(true);}
   public void onCreate(SQLiteDatabase db){
     db.execSQL("CREATE TABLE owner(id INTEGER PRIMARY KEY CHECK(id=1),store TEXT NOT NULL,username TEXT NOT NULL,salt BLOB NOT NULL,hash BLOB NOT NULL,failures INTEGER DEFAULT 0,retry INTEGER DEFAULT 0,negative INTEGER DEFAULT 0)");
@@ -26,8 +26,72 @@ final class Store extends SQLiteOpenHelper {
     db.execSQL("CREATE TABLE expenses(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,note TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0))");
     db.execSQL("CREATE TABLE draft(id INTEGER PRIMARY KEY CHECK(id=1),token TEXT NOT NULL)");
     db.execSQL("INSERT INTO draft VALUES(1,?)",new Object[]{UUID.randomUUID().toString()});
+    onUpgrade(db,1,2);
   }
-  public void onUpgrade(SQLiteDatabase db,int from,int to){throw new IllegalStateException("Versi database belum didukung.");}
+  static final String[] ROLES={"Kasir","Gudang","Manajer","Admin"};
+  String role="",user="";
+  boolean owner(){return role.equals("Pemilik");}
+  boolean manager(){return owner()||role.equals("Manajer")||role.equals("Admin");}
+  boolean inventory(){return manager()||role.equals("Gudang");}
+  boolean cashier(){return manager()||role.equals("Kasir");}
+  void permit(boolean ok){require(ok,"Akses tidak tersedia untuk peran ini.");}
+  void logout(){role=user="";}
+  void staff(String name,String pin,String position)throws Exception{
+    permit(owner());
+    require(name.matches("[a-zA-Z0-9._-]{2,40}")&&pin.matches("[0-9]{6}")&&Arrays.asList(ROLES).contains(position),"Periksa nama pengguna, peran dan PIN.");
+    require(!name.equalsIgnoreCase(text("SELECT username FROM owner"))&&number("SELECT count(*) FROM staff WHERE username=?",name)==0,"Nama sudah dipakai.");
+    byte[] salt=random(16);
+    sql("INSERT INTO staff VALUES(?,?,?,?,1,0,0)",name,salt,derive(pin,salt),position);
+  }
+  public void onUpgrade(SQLiteDatabase db,int from,int to){
+    db.execSQL("CREATE TABLE staff(username TEXT PRIMARY KEY COLLATE NOCASE,salt BLOB,hash BLOB,role TEXT,active INTEGER,failures INTEGER,retry INTEGER)");
+    db.execSQL("CREATE TABLE parties(id INTEGER PRIMARY KEY,kind TEXT,name TEXT,phone TEXT,UNIQUE(kind,name,phone))");
+    db.execSQL("CREATE TABLE detail(sale INTEGER PRIMARY KEY REFERENCES sales(id),customer INTEGER REFERENCES parties(id),operator TEXT)");
+    db.execSQL("CREATE TABLE collections(id INTEGER PRIMARY KEY,sale INTEGER REFERENCES sales(id),at INTEGER,amount INTEGER CHECK(amount>0),operator TEXT)");
+    db.execSQL("CREATE INDEX paid_sale ON collections(sale)");
+    db.execSQL("CREATE TABLE purchases(id INTEGER PRIMARY KEY,supplier INTEGER REFERENCES parties(id),product INTEGER REFERENCES products(id),at INTEGER,qty INTEGER CHECK(qty>0),cost INTEGER CHECK(cost>0),ref TEXT,operator TEXT,returned INTEGER DEFAULT 0 CHECK(returned BETWEEN 0 AND qty))");
+    db.execSQL("CREATE TABLE refunds(id INTEGER PRIMARY KEY,purchase INTEGER REFERENCES purchases(id),at INTEGER,qty INTEGER CHECK(qty>0),operator TEXT)");
+    db.execSQL("CREATE VIEW balances AS SELECT sales.id,customer,total-coalesce((SELECT sum(amount) FROM collections WHERE sale=sales.id),0) AS due FROM sales JOIN detail ON sales.id=detail.sale WHERE method='Piutang' AND void_at IS NULL");
+  }
+  long party(String kind,String name,String phone){
+    permit(kind.equals("Supplier")?inventory():cashier());
+    require(!name.isEmpty(),"Isi nama.");
+    require(number("SELECT count(*) FROM parties WHERE kind=? AND name=? AND phone=?",kind,name,phone)==0,"Kontak sudah ada.");
+    sql("INSERT INTO parties(kind,name,phone) VALUES(?,?,?)",kind,name,phone);
+    return number("SELECT last_insert_rowid()");
+  }
+  void buy(long supplier,String sku,long units,long cost,String ref){
+    permit(inventory());
+    require(units>0&&units<=1000000&&cost>0&&cost<=1000000000,"Isi jumlah dan harga beli satuan.");
+    atomic(()->{
+      require(number("SELECT count(*) FROM parties WHERE id=? AND kind='Supplier'",""+supplier)==1,"Pilih supplier.");
+      long product=number("SELECT coalesce(max(id),0) FROM products WHERE sku=?",sku);
+      require(product>0,"SKU tidak ditemukan.");
+      sql("INSERT INTO purchases(supplier,product,at,qty,cost,ref,operator) VALUES(?,?,?,?,?,?,?)",supplier,product,System.currentTimeMillis(),units,cost,ref,user);
+      long id=number("SELECT last_insert_rowid()");
+      sql("UPDATE products SET cost=? WHERE id=?",cost,product);
+      adjust(product,units,"Pembelian #"+id+" · "+ref);
+    });
+  }
+  void giveBack(long id,long qty){
+    permit(inventory());
+    atomic(()->{
+      require(qty>0&&number("SELECT qty-returned FROM purchases WHERE id=?",""+id)>=qty,"Jumlah retur tidak valid.");
+      long item=number("SELECT product FROM purchases WHERE id=?",""+id);
+      require(number("SELECT stock FROM products WHERE id=?",""+item)>=qty,"Stok tidak cukup untuk retur.");
+      sql("UPDATE purchases SET returned=returned+? WHERE id=?",qty,id);
+      sql("INSERT INTO refunds(purchase,at,qty,operator) VALUES(?,?,?,?)",id,System.currentTimeMillis(),qty,user);
+      adjust(item,-qty,"Retur pembelian #"+id);
+    });
+  }
+  void collect(long sale,long amount){
+    permit(cashier());
+    atomic(()->{
+      long due=number("SELECT coalesce(max(due),0) FROM balances WHERE id=?",""+sale);
+      require(amount>0&&amount<=due,"Nominal harus positif dan tidak melebihi sisa piutang.");
+      sql("INSERT INTO collections(sale,at,amount,operator) VALUES(?,?,?,?)",sale,System.currentTimeMillis(),amount,user);
+    });
+  }
   SQLiteDatabase db(){return getWritableDatabase();}
   Cursor query(String sql,String... args){return db().rawQuery(sql,args);}
   long number(String sql,String... args){return DatabaseUtils.longForQuery(db(),sql,args);}
@@ -46,23 +110,28 @@ final class Store extends SQLiteOpenHelper {
   void setup(String name,String username,String pin)throws Exception{
     require(!name.isEmpty()&&!username.isEmpty()&&pin.matches("[0-9]{6}"),"Isi toko, pengguna dan PIN 6 angka.");
     byte[] salt=random(16);sql("INSERT INTO owner(id,store,username,salt,hash) VALUES(1,?,?,?,?)",name,username,salt,derive(pin,salt));
+    user=username;role="Pemilik";
   }
   void login(String name,String pin)throws Exception{
-    try(Cursor c=query("SELECT username,salt,hash,failures,retry FROM owner")){
-      c.moveToFirst();long now=System.currentTimeMillis();
+    logout();
+    boolean main=name.equalsIgnoreCase(text("SELECT username FROM owner"));
+    try(Cursor c=main?query("SELECT username,salt,hash,failures,retry FROM owner"):query("SELECT username,salt,hash,failures,retry,role FROM staff WHERE username=? AND active=1",name)){
+      require(c.moveToFirst(),"Nama pengguna atau PIN salah.");long now=System.currentTimeMillis();
       require(now>=c.getLong(4),"Tunggu satu menit sebelum mencoba lagi.");
       boolean ok=MessageDigest.isEqual(derive(pin,c.getBlob(1)),c.getBlob(2))&&name.equalsIgnoreCase(c.getString(0));
       if(!ok){
         int fails=c.getInt(3)+1;
-        sql("UPDATE owner SET failures=?,retry=?",fails%5,fails>=5?now+60000:0);
+        sql(main?"UPDATE owner SET failures=?,retry=? WHERE username=? COLLATE NOCASE":"UPDATE staff SET failures=?,retry=? WHERE username=?",fails%5,fails>=5?now+60000:0,c.getString(0));
         throw new IllegalArgumentException(fails>=5?"PIN salah 5 kali. Tunggu satu menit.":"Nama pengguna atau PIN salah.");
       }
-      sql("UPDATE owner SET failures=0,retry=0");
+      user=c.getString(0);role=main?"Pemilik":c.getString(5);
+      sql(main?"UPDATE owner SET failures=0,retry=0 WHERE username=?":"UPDATE staff SET failures=0,retry=0 WHERE username=?",user);
     }
   }
   void rotate(){sql("UPDATE draft SET token=?",UUID.randomUUID().toString());}
   String token(){return text("SELECT token FROM draft");}
   void product(long id,String sku,String name,long price,long cost,long stock){
+    permit(inventory());
     require(!sku.isEmpty()&&!name.isEmpty()&&price>0,"Isi SKU, nama dan harga jual.");
     atomic(()->{
       require(number("SELECT count(*) FROM products WHERE sku=? AND id<>?",sku,""+id)==0,"SKU atau barcode sudah dipakai.");
@@ -74,6 +143,7 @@ final class Store extends SQLiteOpenHelper {
     });
   }
   void adjust(long id,long delta,String reason){
+    permit(inventory());
     require(delta!=0&&!reason.isEmpty(),"Isi jumlah dan alasan perubahan.");
     atomic(()->{
       sql("UPDATE products SET stock=stock+? WHERE id=?",delta,id);
@@ -82,6 +152,7 @@ final class Store extends SQLiteOpenHelper {
     });
   }
   void quantity(long id,long qty){
+    permit(cashier());
     require(qty>=0&&qty<=1000000,"Jumlah di luar batas.");
     atomic(()->{
       sql("DELETE FROM cart WHERE product=?",id);
@@ -89,7 +160,8 @@ final class Store extends SQLiteOpenHelper {
       rotate();
     });
   }
-  void clear(){atomic(()->{sql("DELETE FROM cart");rotate();});}
+  void clear(){
+    permit(cashier());atomic(()->{sql("DELETE FROM cart");rotate();});}
   long subtotal(){return number("SELECT coalesce(sum(qty*price),0) FROM cart JOIN products ON products.id=cart.product");}
   static long total(long sub,long disc,long tax){
     require(disc>=0&&disc<=sub&&tax>=0&&tax<=100,"Periksa diskon dan pajak (0–100%).");
@@ -97,6 +169,10 @@ final class Store extends SQLiteOpenHelper {
     return Math.addExact(base,Math.addExact(Math.multiplyExact(base,tax),50)/100);
   }
   long checkout(String token,long discount,long percent,long paid,String method,String note){
+    return checkout(token,discount,percent,paid,method,note,0);
+  }
+  long checkout(String token,long discount,long percent,long paid,String method,String note,long customer){
+    permit(cashier());
     long[] result={0};
     atomic(()->{
       long prior=number("SELECT coalesce(max(id),0) FROM sales WHERE token=?",token);
@@ -106,9 +182,12 @@ final class Store extends SQLiteOpenHelper {
       require(number("SELECT negative FROM owner")==1||number("SELECT count(*) FROM cart JOIN products ON product=products.id WHERE stock<qty")==0,"Stok kurang. Periksa jumlah atau aktifkan stok minus di Toko.");
       long sub=subtotal(),sum=total(sub,discount,percent);
       require(Arrays.asList(METHODS).contains(method)&&paid>=sum,"Uang diterima kurang.");
+      require(!method.equals("Piutang")||customer>0,"Pilih pelanggan untuk piutang.");
+      if(customer!=0)require(number("SELECT count(*) FROM parties WHERE kind='Pelanggan' AND id=?",""+customer)==1,"Pelanggan tidak valid.");
       long now=System.currentTimeMillis();
       sql("INSERT INTO sales(token,at,subtotal,discount,tax,total,paid,method,note) VALUES(?,?,?,?,?,?,?,?,?)",token,now,sub,discount,sum-(sub-discount),sum,paid,method,note);
       long sale=number("SELECT last_insert_rowid()");
+      sql("INSERT INTO detail VALUES(?,?,?)",sale,customer==0?null:customer,user);
       sql("INSERT INTO items(sale,product,name,sku,qty,price,cost) SELECT ?,product,name,sku,qty,price,cost FROM cart JOIN products ON product=products.id",sale);
       sql("INSERT INTO moves(product,at,qty,reason) SELECT product,?,-qty,? FROM cart",now,"Penjualan #"+sale);
       sql("UPDATE products SET stock=stock-(SELECT qty FROM cart WHERE product=products.id) WHERE id IN(SELECT product FROM cart)");
@@ -117,10 +196,12 @@ final class Store extends SQLiteOpenHelper {
     return result[0];
   }
   void cancel(long id,String reason){
+    permit(manager());
     require(!reason.isEmpty(),"Isi alasan pembatalan.");
     atomic(()->{
       require(number("SELECT count(*) FROM sales WHERE id=? AND void_at IS NULL",""+id)==1,"Nota sudah dibatalkan.");
       long now=System.currentTimeMillis();
+      require(number("SELECT count(*) FROM collections WHERE sale=?",""+id)==0,"Nota dengan cicilan tidak bisa dibatalkan.");
       sql("UPDATE sales SET void_at=?,reason=? WHERE id=?",now,reason,id);
       sql("INSERT INTO moves(product,at,qty,reason) SELECT product,?,qty,? FROM items WHERE sale=?",now,"Batal #"+id,id);
       sql("UPDATE products SET stock=stock+(SELECT qty FROM items WHERE sale=? AND product=products.id) WHERE id IN(SELECT product FROM items WHERE sale=?)",id,id);
@@ -129,8 +210,9 @@ final class Store extends SQLiteOpenHelper {
   }
   // Portable, authenticated data backup. The replacement device retains its own owner PIN.
   byte[] backup(String secret)throws Exception{
+    permit(owner());
     require(secret.length()>=8,"Kata sandi minimal 8 karakter.");
-    JSONObject doc=new JSONObject().put("version",1).put("store",text("SELECT store FROM owner")).put("negative",number("SELECT negative FROM owner"));
+    JSONObject doc=new JSONObject().put("version",2).put("store",text("SELECT store FROM owner")).put("negative",number("SELECT negative FROM owner"));
     for(String table:TABLES){
       JSONArray rows=new JSONArray();
       try(Cursor c=query("SELECT * FROM "+table+" ORDER BY 1")){
@@ -153,15 +235,17 @@ final class Store extends SQLiteOpenHelper {
     return java.nio.ByteBuffer.allocate(28+body.length).put(salt).put(iv).put(body).array();
   }
   void restore(byte[] data,String secret)throws Exception{
+    permit(owner());
     require(data.length>44&&data.length<=16000028,"File backup tidak valid.");
     Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
     cipher.init(Cipher.DECRYPT_MODE,new SecretKeySpec(derive(secret,Arrays.copyOf(data,16)),"AES"),new GCMParameterSpec(128,data,16,12));
     JSONObject doc=new JSONObject(new String(cipher.doFinal(data,28,data.length-28),"UTF-8"));
-    require(doc.getInt("version")==1,"Versi backup tidak sesuai.");
+    require(doc.getInt("version")==1||doc.getInt("version")==2,"Versi backup tidak sesuai.");
     SQLiteDatabase database=db();database.beginTransaction();
     try{
       for(String table:TABLES)require(number("SELECT count(*) FROM "+table)==0,"Pulihkan hanya ke toko kosong agar data tidak tertimpa.");
       for(String table:TABLES){
+        if(doc.getInt("version")==1&&table.equals("parties"))break;
         JSONArray rows=doc.getJSONArray(table);
         int width;
         try(Cursor c=query("SELECT * FROM "+table+" LIMIT 0")){width=c.getColumnCount();}

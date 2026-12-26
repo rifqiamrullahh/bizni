@@ -1,6 +1,6 @@
-# Bizni Kasir 0.2.0 · Android mandiri
+# Bizni Kasir 0.3.0 · Android mandiri
 
-Pasang Bizni-Kasir-0.2.0.apk pada Android 8 atau lebih baru. Aplikasi memakai ID id.bizni.kasir, terpisah dari Bizni LAN dan tidak meminta izin internet. Tidak memerlukan komputer, kode aktivasi, Wi-Fi, atau akun online.
+Pasang Bizni-Kasir-0.3.0.apk pada Android 8 atau lebih baru. Aplikasi memakai ID id.bizni.kasir, terpisah dari Bizni LAN dan tidak meminta izin internet. Tidak memerlukan komputer, kode aktivasi, Wi-Fi, atau akun online.
 
 1. Isi nama toko, pengguna pemilik, dan PIN enam angka. Simpan PIN secara aman. Tidak ada layanan pemulihan online.
 2. Buka Barang → Tambah barang. Gunakan SKU atau barcode unik, harga dalam rupiah dan stok dalam unit bulat. Ketuk barang di daftar Barang untuk mengubah harga, menambah penerimaan, mencatat koreksi, atau melihat riwayat.
@@ -12,8 +12,17 @@ Pasang Bizni-Kasir-0.2.0.apk pada Android 8 atau lebih baru. Aplikasi memakai ID
 
 ## Batas paket uji
 
-Satu pemilik, satu toko per instalasi. Tidak menyinkronkan data ke Desktop atau Bizni LAN. Tidak mencakup kasir multiakun, piutang, pembelian supplier lengkap, scanner kamera, atau driver Bluetooth langsung. Data aplikasi ada di perangkat. Buat backup dan verifikasi sebelum menghapus aplikasi atau mengganti HP. CI menggunakan kunci uji yang berbeda setiap build sehingga pembaruan mungkin membutuhkan pemasangan ulang. Jangan memakai paket uji sebagai satu-satunya salinan data toko.
+Satu toko per instalasi. Backup mencakup data operasional, tanpa akun karyawan atau PIN. Buat kembali akun setelah pemulihan. Tidak menyinkronkan data ke Desktop atau Bizni LAN. Pembelian dicatat per SKU dengan harga modal terakhir. Belum ada utang supplier, retur penjualan parsial atau sinkronisasi antarcabang. Data aplikasi ada di perangkat. Buat backup dan verifikasi sebelum menghapus aplikasi atau mengganti HP. CI menggunakan kunci uji yang berbeda setiap build sehingga pembaruan mungkin membutuhkan pemasangan ulang. Jangan memakai paket uji sebagai satu-satunya salinan data toko.
 
 ## Pengujian
 
 Dengan SDK Android 35 dan Build Tools 35.0.0, jalankan bash apps/kasir-android/build.sh. Jalankan test.sh hanya pada runner Linux sementara dengan akselerasi KVM. Pengujian menggunakan profil emulator terpisah dan menghapus database uji untuk latihan pemulihan. APK instrumentasi tidak termasuk dalam paket pengguna.
+
+## Operasional 0.3.0
+
+- Toko → Karyawan untuk membuat dan menonaktifkan akun. Kasir menjual, mengelola pelanggan dan menerima cicilan. Gudang mengelola stok dan supplier. Manajer dan Admin juga membuka laporan dan membatalkan nota. Hanya pemilik mengelola akun dan file data. Keranjang di perangkat dipakai bersama.
+- Toko → Pembelian supplier → Tambah Supplier. Masukkan SKU terdaftar, unit, harga satuan dan nomor faktur. Gunakan nomor faktur yang sama untuk beberapa SKU. Retur mengurangi stok. Pembayaran supplier dan pengembalian dana dilakukan terpisah.
+- Pilih pelanggan di pembayaran atau buat pelanggan baru. Piutang mencatat seluruh nilai sebagai tagihan. Terima cicilan tunai dari Toko → Pelanggan & piutang. Nota dengan cicilan tidak bisa dibatalkan. Omzet termasuk penjualan kredit, bukan saldo kas.
+- Pindai kamera memakai ZXing Core 3.5.3 (Apache License 2.0, https://github.com/zxing/zxing). Arahkan kamera belakang ke barcode mendatar. Untuk printer Bluetooth Classic ESC/POS, pasangkan dahulu di Android lalu buka Toko → Printer Bluetooth. Uji cetak sebelum mengaktifkan cetak otomatis. Gunakan PDF untuk perangkat lain.
+- Toko → Impor / ekspor Excel. Gunakan file .xlsx hasil ekspor sebagai contoh, lembar pertama, tanpa rumus, SKU berupa teks. Hanya SKU baru. Untuk .xls lama simpan ulang sebagai .xlsx dan sesuaikan header.
+- Untuk pindah dari 0.2.0, simpan backup .bzk di luar direktori aplikasi dan uji pemulihan di HP lain sebelum mencopot versi lama. Versi baru membaca backup lama, versi lama tidak membaca backup baru.

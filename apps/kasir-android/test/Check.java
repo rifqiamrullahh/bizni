@@ -32,6 +32,57 @@ public class Check extends Instrumentation {
   void login()throws Exception{
     waitScreen("Masuk ke toko");ui(()->{field("Nama pengguna","pemilik");field("PIN 6 angka","456789");click("Masuk");});waitScreen("Kasir");
   }
+  static void reject(Runnable r){
+    try{r.run();}catch(IllegalArgumentException ok){return;}
+    throw new AssertionError("Invalid operation accepted");
+  }
+  void operations(Store s)throws Exception{
+    long sup=s.party("Supplier","Grosir","012");
+    s.buy(sup,"00123",100,6000,"A");
+    check(s.number("SELECT stock FROM products")==99,"purchase 100");
+    s.giveBack(1,2);
+    reject(()->s.giveBack(1,99));
+    check(s.number("SELECT stock FROM products")==97,"return");
+    s.staff("tina","123456","Kasir");
+    s.login("tina","123456");
+    reject(()->s.adjust(1,10,"denied"));
+    reject(()->s.buy(sup,"00123",1,1000,""));
+    long buyer=s.party("Pelanggan","Rani","123");
+    s.quantity(1,1);
+    reject(()->s.checkout(s.token(),0,0,12000,"Piutang",""));
+    long sale=s.checkout(s.token(),0,0,12000,"Piutang","",buyer);
+    s.collect(sale,5000);
+    reject(()->s.collect(sale,7001));
+    check(s.number("SELECT due FROM balances")==7000,"partial");
+    s.login("pemilik","456789");
+    reject(()->s.cancel(sale,"has payments"));
+    java.util.List<String[]> rows=Sheets.parse(new java.io.ByteArrayInputStream(Sheets.export(s)));
+    check(rows.size()==1&&rows.get(0)[0].equals("00123"),"barcode text");
+    rows.add(0,new String[]{"0009","Batik","20000","10000","100"});
+    reject(()->Sheets.insert(s,rows));
+    check(s.number("SELECT count(*) FROM products")==1,"import rollback");
+    rows.remove(1);Sheets.insert(s,rows);
+    check(s.number("SELECT stock FROM products WHERE sku='0009'")==100,"import stock");
+    byte[] full=s.backup("offline-qa-123");
+    s.close();getTargetContext().deleteDatabase("kasir.sqlite");
+    Store clone=new Store(getTargetContext());clone.setup("Clone","owner","123456");
+    clone.restore(full,"offline-qa-123");
+    check(clone.number("SELECT due FROM balances")==7000&&clone.number("SELECT returned FROM purchases")==2,"extended restore");
+    clone.collect(sale,7000);check(clone.number("SELECT due FROM balances")==0,"settled");
+    clone.close();
+    com.google.zxing.common.BitMatrix matrix=new com.google.zxing.oned.Code128Writer().encode("00123",com.google.zxing.BarcodeFormat.CODE_128,480,120);
+    byte[] frame=new byte[480*120];
+    for(int y=0;y<120;y++)for(int x=0;x<480;x++)frame[y*480+x]=(byte)(matrix.get(x,y)?0:255);
+    check("00123".equals(ScannerView.read(frame,480,120)),"camera decoding");
+  }
+  byte[] legacy()throws Exception{
+    String data="{\"version\":1,\"store\":\"Lama\",\"negative\":0,\"products\":[[1,\"00123\",\"Kain\",12000,7000,98]],\"moves\":[],\"sales\":[[1,\"tok\",1,24000,0,0,24000,30000,\"Tunai\",\"\",null,null]],\"items\":[[1,1,1,\"Kain\",\"00123\",2,12000,7000]],\"expenses\":[],\"cart\":[]}";
+    byte[] salt=Store.random(16);
+    javax.crypto.Cipher cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+    cipher.init(1,new javax.crypto.spec.SecretKeySpec(Store.derive("offline-qa-123",salt),"AES"));
+    byte[] body=cipher.doFinal(data.getBytes("UTF-8"));
+    return java.nio.ByteBuffer.allocate(28+body.length).put(salt).put(cipher.getIV()).put(body).array();
+  }
   public void onStart(){
     Bundle result=new Bundle();
     try{
@@ -59,7 +110,7 @@ public class Check extends Instrumentation {
       }else{
         login();check(db.number("SELECT stock FROM products")==98&&db.number("SELECT total FROM sales")==24000,"durable sale");
         check(db.subtotal()==0,"cart cleared");
-        byte[] backup=db.backup("offline-qa-123");
+        byte[] backup=legacy();
         db.close();getTargetContext().deleteDatabase("kasir.sqlite");
         Store fresh=new Store(getTargetContext());fresh.setup("Baru","pemilik","456789");
         boolean rejected=false;try{fresh.restore(backup,"incorrect");}catch(Exception expected){rejected=true;}
@@ -74,7 +125,7 @@ public class Check extends Instrumentation {
         fresh.sql("UPDATE owner SET negative=1");
         fresh.checkout(fresh.token(),12000,10,1400000,"Tunai","Uji");
         check(fresh.number("SELECT stock FROM products")==-1&&fresh.number("SELECT total FROM sales WHERE id=2")==1320000,"negative stock and pricing");
-        fresh.close();
+        operations(fresh);
       }
       result.putString("stream","PASS Bizni offline "+phase+"\n");finish(-1,result);
     }catch(Throwable e){result.putString("stream","FAILED "+android.util.Log.getStackTraceString(e));finish(0,result);}
