@@ -138,12 +138,23 @@ public class Check extends Instrumentation {
   }
   void syncTest()throws Exception{
     Store h=new Store(getTargetContext(),"main-qa.db"),c=new Store(getTargetContext(),"sat-qa.db");
+    android.content.SharedPreferences hp=getTargetContext().getSharedPreferences("qaPrimary",0);
+    android.content.SharedPreferences cp=getTargetContext().getSharedPreferences("qaClient",0);
+    cp.edit().putString("label","Kasir 2").commit();
+    hp.edit().putString("label","Meja utama").commit();
     h.setup("Toko","owner","123456");c.setup("Kosong","local","654321");
     h.product(0,"0001","Kain",10000,4000,10);
     connect(h,c);check(c.satellite()&&c.number("SELECT stock FROM products")==10,"paired");
     c.quantity(1,3);reject(()->Lan.ready(c));String tok=c.token();
     c.checkout(tok,0,0,30000,"Tunai","");
     check(c.pending()==1,"offline queued");
+    String prefix="report."+cp.getString("device","")+".";
+    long synced=hp.getLong(prefix+"synced",0);
+    check(synced>0&&"Kasir 2".equals(hp.getString(prefix+"name",""))&&"Meja utama".equals(cp.getString("report.main.name","")),"device names");
+    check(SyncStatus.recent(synced,synced+89999)&&!SyncStatus.recent(synced,synced+90000),"stale peer");
+    c.quantity(1,1);connect(h,c);
+    check(hp.getLong(prefix+"count",-1)==1&&hp.getLong(prefix+"synced",0)==synced&&c.pending()==1&&c.subtotal()==10000,"heartbeat preserves cart");
+    c.clear();
     h.quantity(1,2);h.checkout(h.token(),0,0,20000,"Tunai","");
     String key=Lan.code(),challenge=Lan.nonce();
     org.json.JSONObject req=Lan.request(c,h.group(),challenge,"reply");
@@ -154,6 +165,7 @@ public class Check extends Instrumentation {
     check(h.number("SELECT stock FROM products")==5&&c.pending()==1,"host commit only");
     connect(h,c);connect(h,c);
     check(c.pending()==0&&c.number("SELECT stock FROM products")==5&&h.number("SELECT count(*) FROM sales")==2,"idempotent merge");
+    check(hp.getLong(prefix+"count",-1)==0&&hp.getLong(prefix+"synced",0)>synced,"queue cleared");
     check(c.number("SELECT count(*) FROM references_lan")==1,"receipt preserved");
     check(c.text("SELECT username FROM owner").equals("local"),"owner remains private");
     h.product(1,"0001","Kain baru",15000,5000,0);
@@ -184,6 +196,10 @@ public class Check extends Instrumentation {
         ui(()->{field("Nama toko","Toko Uji");field("Nama pengguna","pemilik");field("PIN 6 angka","456789");field("Ulangi PIN","456789");click("Buat toko & masuk");});
         waitScreen("Kasir");
         ui(()->{click("Tambah barang");field("Nama barang","Kain");field("SKU atau barcode","00123");field("Harga jual","12000");field("Harga modal","7000");field("Stok awal","100");click("Simpan barang");click("Kasir");click("Kain");click("+");});
+        ui(()->{
+          check(app.shell.findViewWithTag("sync-status")!=null,"cashier status");
+          app.syncStatus.show();check(app.syncStatus.dialog.isShowing(),"details");app.syncStatus.dialog.dismiss();
+        });
         check(db.subtotal()==24000,"saved cart");
         check(db.number("SELECT stock FROM products")==100,"pre-sale stock");
       }else if("pay".equals(phase)){

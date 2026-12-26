@@ -96,7 +96,9 @@ public class Kasir extends Activity {
       public void afterTextChanged(Editable e){fn.run();}
     });
   }
+  SyncStatus syncStatus;
   void page(String name,boolean nav){
+    if(syncStatus!=null){syncStatus.close();syncStatus=null;}
     if(getCurrentFocus()!=null)getSystemService(InputMethodManager.class).hideSoftInputFromWindow(getCurrentFocus().getWindowToken(),0);
     screen=name;shell.removeAllViews();
     LinearLayout header=box(shell,true);header.setPadding(dp(16),dp(12),dp(16),dp(6));header.setBackgroundColor(WHITE);
@@ -106,6 +108,7 @@ public class Kasir extends Activity {
       LinearLayout tabs=box(shell,true);tabs.setPadding(dp(8),dp(6),dp(8),0);
       for(String tab:new String[]{"Kasir","Barang","Laporan","Toko"})if(tab.equals("Toko")||(tab.equals("Barang")?store.inventory():tab.equals("Laporan")?store.manager():store.cashier()))button(tabs,tab,name.equals(tab),()->route(tab));
     }
+    if(nav&&name.equals("Kasir"))syncStatus=new SyncStatus(this);
     alert=txt(shell,"",15,RED);alert.setPadding(dp(16),dp(4),dp(16),dp(4));alert.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);alert.setVisibility(View.GONE);
     scroll=new ScrollView(this);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
     body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(14),dp(12),dp(14),dp(16));scroll.addView(body);
@@ -124,7 +127,7 @@ public class Kasir extends Activity {
   }
   public void onStop(){unregisterReceiver(refreshWifi);Lan lan=session;if(lan!=null)lan.stop();lastPause=SystemClock.elapsedRealtime();super.onStop();}
   public void onResume(){super.onResume();if(logged&&!busy&&lastPause>0&&SystemClock.elapsedRealtime()-lastPause>300000)auth();}
-  public void onDestroy(){worker.shutdown();if(!busy)store.close();super.onDestroy();}
+  public void onDestroy(){if(syncStatus!=null)syncStatus.close();worker.shutdown();if(!busy)store.close();super.onDestroy();}
   public void onBackPressed(){
     if(busy)return;
     if(logged&&store.satellite()&&!store.cashier()){auth();return;}
@@ -157,7 +160,7 @@ public class Kasir extends Activity {
       background(()->{if(init)store.setup(shop,owner,secret);else store.login(owner,secret);return null;},()->{logged=true;if(store.cashier())pos();else if(store.inventory())catalog(false);else settings();});
     };
     button(c,init?"Buat toko & masuk":"Masuk",true,submit);enter(init?confirm:pin,submit);
-    hint(body,"Bizni Kasir 0.6.1 · Offline");
+    hint(body,"Bizni Kasir 0.6.2 · Offline");
   }
   void product(long id){
     page(id==0?"Tambah barang":"Ubah barang",false);LinearLayout c=card();
@@ -230,7 +233,7 @@ public class Kasir extends Activity {
   }
   void pos(){
     store.permit(store.cashier());page("Kasir",true);
-    if(store.satellite())hint(body,"HP tambahan · "+store.pending()+" nota belum disinkronkan");
+
     if(store.number("SELECT count(*) FROM products")==0){
       if(!store.inventory()){hint(body,"Tambahkan barang di HP utama lalu sinkronkan.");return;}
       LinearLayout c=card();txt(c,"Mulai berjualan",20,INK);hint(c,"Masukkan nama, harga dan stok barang pertama.");
@@ -634,6 +637,7 @@ public class Kasir extends Activity {
     public void onReceive(Context context,Intent intent){
       if(!logged||busy)return;
       if(screen.equals("Sinkronisasi Wi-Fi")&&store.owner()&&AutoSync.prefs(Kasir.this).getBoolean("enabled",false))safe(Kasir.this::network);
+      if(syncStatus!=null&&syncStatus.dialog!=null){syncStatus.update();return;}
       if(screen.equals("Kasir")&&store.number("SELECT count(*) FROM cart")==0){
         EditText query=shell.findViewWithTag("Cari atau pindai barcode");
         if(query==null||val(query).isEmpty())safe(Kasir.this::pos);
@@ -652,6 +656,14 @@ public class Kasir extends Activity {
     page("Sinkronisasi Wi-Fi",false);
     boolean replica=store.satellite();
     LinearLayout c=card();txt(c,replica?"HP tambahan":"HP utama",20,INK);
+    button(c,"Nama HP · "+SyncStatus.name(AutoSync.prefs(this)),false,()->{
+      EditText input=new EditText(this);input.setSingleLine();input.setText(SyncStatus.name(AutoSync.prefs(this)));input.selectAll();
+      new AlertDialog.Builder(this).setTitle("Nama HP di kasir").setView(input).setNegativeButton("Batal",null)
+        .setPositiveButton("Simpan",(d,k)->safe(()->{
+          String label=SyncStatus.clean(val(input));require(!label.isEmpty(),"Isi nama HP.");
+          AutoSync.prefs(this).edit().putString("label",label).apply();network();
+        })).show();
+    });
     long at=store.number("SELECT synced FROM network");
     hint(c,at==0?"Belum tersambung":"Terakhir · "+time(at));
     if(replica)txt(c,store.pending()+" nota menunggu pengiriman",18,RED);
@@ -748,7 +760,7 @@ public class Kasir extends Activity {
     }
     LinearLayout data=card();txt(data,"Data lokal",19,INK);hint(data,"Simpan backup sebelum mengganti HP atau menghapus aplikasi. Data tidak disinkronkan dengan komputer.");
     button(data,"Buat backup",true,()->backup(true));if(!store.satellite())button(data,"Pulihkan backup",false,()->backup(false));
-    hint(body,"Bizni Kasir 0.6.1 · SQLite · Tanpa internet");
+    hint(body,"Bizni Kasir 0.6.2 · SQLite · Tanpa internet");
   }
   void mapping(List<String[]> raw){
     page("Kolom barang",false);

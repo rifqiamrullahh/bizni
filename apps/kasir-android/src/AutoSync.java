@@ -117,12 +117,12 @@ public final class AutoSync extends Service {
       socket.setSoTimeout(5000);
       if(db.satellite()){
         new DataOutputStream(socket.getOutputStream()).writeUTF(prefs.getString("device",""));
-        Lan.join(db,socket,prefs.getString("secret",""));
+        Lan.join(db,socket,prefs.getString("secret",""),prefs,true);
       }else{
         String id=new DataInputStream(socket.getInputStream()).readUTF();
         String key=prefs.getString("peer."+id,"");
         require(key.length()==32,"HP tidak dikenal.");
-        Lan.serve(db,socket,key);
+        Lan.serve(db,socket,key,prefs,id);
       }
     }finally{db.linkedWorker=false;}
   }
@@ -133,6 +133,9 @@ public final class AutoSync extends Service {
       if(!enabled())return;
       state("Menyelaraskan data toko");
       exchange(db,s,p);
+      if(db.number("SELECT count(*) FROM cart")>0||db.satellite()&&p.getBoolean("report.main.waiting",false)){
+        state("Terhubung · menunggu keranjang kosong");return;
+      }
       state("Terhubung · data tersimpan");
       sendBroadcast(new Intent("id.bizni.kasir.REFRESH").setPackage(getPackageName()));
     }finally{timer.cancel(false);active=null;}
@@ -149,8 +152,8 @@ public final class AutoSync extends Service {
     }
   }
   void client(Store db,InetAddress mine)throws Exception{
-    if(db.number("SELECT count(*) FROM cart")>0){state("Menunggu keranjang selesai");next=0;return;}
-    if(db.pending()==0&&android.os.SystemClock.elapsedRealtime()<next)return;
+    boolean waiting=db.number("SELECT count(*) FROM cart")>0;
+    if((waiting||db.pending()==0&&!p.getBoolean("report.main.waiting",false))&&android.os.SystemClock.elapsedRealtime()<next)return;
     for(InetAddress addr:find(mine)){
       if(!enabled())return;
       try(Socket s=new Socket()){
