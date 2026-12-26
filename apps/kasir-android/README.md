@@ -1,10 +1,14 @@
-# Bizni Kasir WiFi · Android 0.6.2
+# Bizni Kasir WiFi · Android 0.6.3
 
 Aplikasi kasir mandiri untuk Android 8+. Semua transaksi disimpan lokal. Setelah pemilik memasangkan kedua HP, layanan Wi-Fi berjalan otomatis. Izin INTERNET Android diperlukan untuk koneksi TCP ke alamat privat. Tidak ada akun cloud, server internet atau komputer pusat.
 
 ## Pindah dari aplikasi uji
 
 Paket baru id.bizni.kasir.offline dapat dipasang bersama versi uji id.bizni.kasir yang memakai tanda tangan berbeda. Hentikan transaksi sebentar. Simpan backup .bzk lama di luar folder aplikasi, buat profil pemilik di Bizni Kasir WiFi lalu pulihkan di toko kosong. Bandingkan stok, cabang, penjualan dan piutang sebelum mulai menjual di aplikasi baru. Buat ulang pengguna lokal dan pilih printer. Jangan jalankan dua kasir utama untuk toko yang sama. Simpan salinan lama sampai data terverifikasi.
+
+## Peringatan HP utama
+
+Izinkan notifikasi Bizni di HP utama. Layanan memeriksa status sekitar setiap 10 detik. Setelah 90 detik tanpa kabar atau saat antrean mencapai 5 menit, muncul peringatan per HP. Atur batas antrean lewat Toko → Sinkronisasi Wi-Fi → Batas antrean (2, 5, 10, 15 menit). Peringatan hilang setelah kabar baru atau antrean selesai. Bila terputus, HP utama hanya tahu jumlah transaksi dari laporan terakhir. Versi 0.6.3 mengirim umur nota tertua, versi sebelumnya memakai awal antrean terpantau sebagai perkiraan. Perbarui seluruh HP.
 
 ## Status sinkronisasi di Kasir
 

@@ -136,7 +136,38 @@ public class Check extends Instrumentation {
       task.get(20,java.util.concurrent.TimeUnit.SECONDS);
     }
   }
+  boolean alertPresent(String tag,int id)throws Exception{
+    android.app.NotificationManager manager=getTargetContext().getSystemService(android.app.NotificationManager.class);
+    for(android.service.notification.StatusBarNotification n:manager.getActiveNotifications())
+      if(tag.equals(n.getTag())&&id==n.getId())return true;
+    return false;
+  }
+  void alertTest()throws Exception{
+    android.content.Context ctx=getTargetContext();
+    android.content.SharedPreferences p=ctx.getSharedPreferences("alerts-qa",0);
+    String id="qa001";
+    p.edit().clear().putBoolean("enabled",true).putString("peer."+id,"test").commit();
+    SyncAlerts alerts=new SyncAlerts(ctx,p);
+    SyncStatus.record(p,id,"Kasir 2",2,false,0);
+    long now=p.getLong("report."+id+".seen",0);
+    alerts.check(now+89999);Thread.sleep(250);
+    check(!alertPresent(id,517)&&!alertPresent(id,518),"no premature notification");
+    alerts.check(now+90000);Thread.sleep(600);
+    check(alertPresent(id,517)&&!alertPresent(id,518),"lost only");
+    check(!SyncAlerts.overdue(1,now,now+299999,5)&&SyncAlerts.overdue(1,now,now+300000,5),"queue boundary");
+    SyncStatus.record(p,id,"Kasir 2",2,false,300001);
+    alerts.check(System.currentTimeMillis());Thread.sleep(650);
+    check(!alertPresent(id,517)&&alertPresent(id,518),"online but delayed");
+    SyncStatus.record(p,id,"Kasir 2",0,true,0);
+    alerts.check(System.currentTimeMillis());Thread.sleep(500);
+    check(!alertPresent(id,517)&&!alertPresent(id,518),"cancel resolved");
+    p.edit().putString("device",id).commit();
+    alerts.check(now+900000);Thread.sleep(300);
+    check(!alertPresent(id,517),"no alerts on satellite");
+    android.util.Log.i("Bizni","Alert tests passed");
+  }
   void syncTest()throws Exception{
+    alertTest();
     Store h=new Store(getTargetContext(),"main-qa.db"),c=new Store(getTargetContext(),"sat-qa.db");
     android.content.SharedPreferences hp=getTargetContext().getSharedPreferences("qaPrimary",0);
     android.content.SharedPreferences cp=getTargetContext().getSharedPreferences("qaClient",0);

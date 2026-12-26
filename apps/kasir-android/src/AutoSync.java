@@ -24,10 +24,10 @@ public final class AutoSync extends Service {
     }
   }
   static void disable(Context c){
-    prefs(c).edit().clear().apply();c.stopService(new Intent(c,AutoSync.class));
+    prefs(c).edit().clear().apply();SyncAlerts.cancelAll(c);c.stopService(new Intent(c,AutoSync.class));
   }
   SharedPreferences p;
-  final ScheduledExecutorService workers=Executors.newScheduledThreadPool(3);
+  final ScheduledExecutorService workers=Executors.newScheduledThreadPool(4);
   volatile boolean closing;
   volatile Socket active;
   volatile ServerSocket server;
@@ -52,6 +52,13 @@ public final class AutoSync extends Service {
     running=true;
     workers.execute(this::loop);
     workers.execute(this::advertise);
+    if(!p.contains("device")){
+      SyncAlerts alerts=new SyncAlerts(this,p);
+      workers.scheduleWithFixedDelay(()->{
+        try{if(enabled())alerts.check(System.currentTimeMillis());}
+        catch(RuntimeException e){android.util.Log.w("Bizni","Pemeriksaan notifikasi gagal",e);}
+      },1,10,TimeUnit.SECONDS);
+    }
   }
   public int onStartCommand(Intent i,int flags,int id){
     if(!enabled()){stopSelf(id);return START_NOT_STICKY;}

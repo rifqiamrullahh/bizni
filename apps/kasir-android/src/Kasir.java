@@ -157,10 +157,10 @@ public class Kasir extends Activity {
     Runnable submit=()->{
       String owner=val(user),secret=val(pin),shop=init?val(name):"";
       if(init)require(secret.equals(val(confirm)),"Konfirmasi PIN berbeda.");
-      background(()->{if(init)store.setup(shop,owner,secret);else store.login(owner,secret);return null;},()->{logged=true;if(store.cashier())pos();else if(store.inventory())catalog(false);else settings();});
+      background(()->{if(init)store.setup(shop,owner,secret);else store.login(owner,secret);return null;},()->{logged=true;askAlerts();if(store.cashier())pos();else if(store.inventory())catalog(false);else settings();});
     };
     button(c,init?"Buat toko & masuk":"Masuk",true,submit);enter(init?confirm:pin,submit);
-    hint(body,"Bizni Kasir 0.6.2 · Offline");
+    hint(body,"Bizni Kasir 0.6.3 · Offline");
   }
   void product(long id){
     page(id==0?"Tambah barang":"Ubah barang",false);LinearLayout c=card();
@@ -651,6 +651,14 @@ public class Kasir extends Activity {
     else registerReceiver(refreshWifi,f);
   }
   volatile Lan session;
+  void askAlerts(){
+    SharedPreferences config=AutoSync.prefs(this);
+    if(Build.VERSION.SDK_INT>=33&&store.owner()&&!store.satellite()&&config.getBoolean("enabled",false)
+       &&!config.getBoolean("alertAsked",false)&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0){
+      config.edit().putBoolean("alertAsked",true).apply();
+      requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},83);
+    }
+  }
   void network(){
     store.permit(store.owner());
     page("Sinkronisasi Wi-Fi",false);
@@ -673,6 +681,24 @@ public class Kasir extends Activity {
       txt(c,AutoSync.running?"Otomatis aktif":"Memulai layanan",18,AutoSync.running?GREEN:MUTED);
       hint(c,config.getString("status","Menunggu Wi-Fi"));
       hint(c,"Setelah HP dinyalakan ulang, buka kunci layar sekali. Bizni melanjutkan sinkronisasi tanpa membuka kasir.");
+      if(!replica){
+        int delay=config.getInt("delayMinutes",5);
+        hint(c,"Peringatan otomatis setelah 90 detik tanpa kabar. Jumlah transaksi mengikuti laporan terakhir tiap kasir.");
+        button(c,"Batas antrean · "+delay+" menit",false,()->{
+          int[] choices={2,5,10,15};
+          new AlertDialog.Builder(this).setTitle("Peringatkan jika antrean mencapai")
+            .setItems(new String[]{"2 menit","5 menit","10 menit","15 menit"},(d,i)->{
+              config.edit().putInt("delayMinutes",choices[i]).apply();network();
+            }).show();
+        });
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        NotificationChannel ch=nm.getNotificationChannel(SyncAlerts.CHANNEL);
+        if(!nm.areNotificationsEnabled()||(ch!=null&&ch.getImportance()==NotificationManager.IMPORTANCE_NONE)){
+          txt(c,"Notifikasi peringatan diblokir oleh Android.",15,RED);
+          button(c,"Buka pengaturan notifikasi",false,()->startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName())));
+        }
+      }
       if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)
         button(c,"Tampilkan notifikasi sinkronisasi",false,()->requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},83));
       if(Build.VERSION.SDK_INT>=28&&getSystemService(ActivityManager.class).isBackgroundRestricted()){
@@ -728,7 +754,7 @@ public class Kasir extends Activity {
         prefs().edit().putString("ip",ip).apply();
         AutoSync.prefs(this).edit().putString("ip",ip).apply();
       }
-      AutoSync.start(this);
+      AutoSync.start(this);askAlerts();
       network();
       long negative=store.number("SELECT count(*) FROM products WHERE stock<0")+store.number("SELECT count(*) FROM bins WHERE units<0");
       alert.setTextColor(negative>0?RED:GREEN);
@@ -760,7 +786,7 @@ public class Kasir extends Activity {
     }
     LinearLayout data=card();txt(data,"Data lokal",19,INK);hint(data,"Simpan backup sebelum mengganti HP atau menghapus aplikasi. Data tidak disinkronkan dengan komputer.");
     button(data,"Buat backup",true,()->backup(true));if(!store.satellite())button(data,"Pulihkan backup",false,()->backup(false));
-    hint(body,"Bizni Kasir 0.6.2 · SQLite · Tanpa internet");
+    hint(body,"Bizni Kasir 0.6.3 · SQLite · Tanpa internet");
   }
   void mapping(List<String[]> raw){
     page("Kolom barang",false);

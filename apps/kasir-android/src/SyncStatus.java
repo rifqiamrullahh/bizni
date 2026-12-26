@@ -18,11 +18,18 @@ final class SyncStatus {
     return clean(p==null?Build.MODEL:p.getString("label",Build.MODEL));
   }
   static void record(SharedPreferences p,String id,String label,long count,boolean success){
+    record(p,id,label,count,success,-1);
+  }
+  static void record(SharedPreferences p,String id,String label,long count,boolean success,long age){
     if(p==null||!p.getBoolean("enabled",false))return;
     String prefix="report."+id+".";
     long now=System.currentTimeMillis();
     SharedPreferences.Editor e=p.edit().putLong(prefix+"seen",now).putString(prefix+"name",clean(label))
       .putLong(prefix+"count",count).putBoolean(prefix+"waiting",!success);
+    if(count>0){
+      long since=age>=0?now-Math.min(age,now-1):p.getLong(prefix+"since",now);
+      e.putLong(prefix+"since",since);
+    }else e.remove(prefix+"since");
     if(success)e.putLong(prefix+"synced",now);
     e.apply();
   }

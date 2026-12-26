@@ -38,7 +38,7 @@ adb shell settings get global airplane_mode_on | grep -q 1
 for phase in setup pay restart lan background; do
   if [[ "$phase" == pay ]]; then
     timeout 50 adb install -r build/main.apk
-    adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=62 '
+    adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=63 '
   fi
   adb shell am force-stop id.bizni.kasir.offline
   timeout 100 adb shell am instrument -w -r -e phase "$phase" id.bizni.kasir.test/id.bizni.kasir.Check | tee build/result

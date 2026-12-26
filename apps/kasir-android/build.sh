@@ -13,7 +13,7 @@ fi
 "$tools/aapt2" link -I "$platform" --manifest test/AndroidManifest.xml -o build/test/base.apk
 javac --release 8 -encoding UTF-8 -cp "$platform:build/barcode.jar" -d build/main src/*.java
 javac --release 8 -encoding UTF-8 -cp "$platform:build/main:build/barcode.jar" -d build/test test/*.java
-sed 's/versionCode="62"/versionCode="61"/;s/versionName="0.6.2"/versionName="0.6.1-qa"/' AndroidManifest.xml >build/AndroidManifest.xml
+sed 's/versionCode="63"/versionCode="62"/;s/versionName="0.6.3"/versionName="0.6.2-qa"/' AndroidManifest.xml >build/AndroidManifest.xml
 "$tools/aapt2" link -I "$platform" --manifest build/AndroidManifest.xml -o build/before.apk build/resources.zip
 for kind in main test; do
   extra=(build/barcode.jar)
@@ -28,8 +28,8 @@ cd build
 (cd main && zip -q -j ../before.apk classes.dex)
 "$tools/zipalign" -f 4 before.apk before-aligned.apk
 "$tools/apksigner" sign --ks test.jks --ks-pass pass:android --out previous.apk before-aligned.apk
-cp main/aligned.apk unsigned-62.apk
+cp main/aligned.apk unsigned-63.apk
 "$tools/aapt" dump badging main.apk > manifest.txt
 grep -E 'package:|launchable-activity:' manifest.txt
 grep -q 'android.permission.INTERNET' manifest.txt
-sha256sum unsigned-62.apk > SHA256SUMS.txt
+sha256sum unsigned-63.apk > SHA256SUMS.txt

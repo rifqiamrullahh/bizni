@@ -130,6 +130,10 @@ final class Lan {
     }
     db.importDoc(doc,true);
   }
+  static long oldestAge(Store db){
+    long first=db.number("SELECT coalesce(min(at),0) FROM outgoing JOIN sales USING(token)");
+    return first>0?Math.max(0,System.currentTimeMillis()-first):0;
+  }
   static void serve(Store db,Socket socket,String code)throws Exception{serve(db,socket,code,null);}
   static void serve(Store db,Socket socket,String code,android.content.SharedPreferences pairing)throws Exception{
     serve(db,socket,code,pairing,null);
@@ -148,16 +152,18 @@ final class Lan {
     require(challenge.equals(request.getString("challenge"))&&db.group().equals(request.getString("group")),"Sesi tidak cocok.");
     String label=request.optString("label","HP tambahan");
     if(pairedId!=null&&request.optBoolean("pulse")){
-      SyncStatus.record(prefs,device,label,request.optLong("pending",-1),false);
+      SyncStatus.record(prefs,device,label,request.optLong("pending",-1),false,request.optLong("age",-1));
       write(socket,Store.seal(new JSONObject().put("pulse",request.getString("reply")),code));
       return;
     }
+    if(pairedId!=null&&request.getJSONArray("sales").length()>0)
+      SyncStatus.record(prefs,device,label,request.getJSONArray("sales").length(),false,request.optLong("age",-1));
     byte[] packet=merge(db,request,challenge,code);
     if(pairing!=null&&request.optBoolean("pair"))pairing.edit().putString("peer."+device,secret).putString("group",db.group()).putBoolean("enabled",true).commit();
     write(socket,packet);
     JSONObject ack=read(socket,code);
     require(request.getString("reply").equals(ack.getString("saved")),"Konfirmasi belum diterima.");
-    SyncStatus.record(prefs,device,label,ack.optLong("pending",-1),true);
+    SyncStatus.record(prefs,device,label,ack.optLong("pending",-1),true,ack.optLong("age",-1));
   }
   static void join(Store db,Socket socket,String code)throws Exception{join(db,socket,code,null);}
   static void join(Store db,Socket socket,String code,android.content.SharedPreferences pairing)throws Exception{
@@ -171,7 +177,7 @@ final class Lan {
     if(automatic&&hello.has("occupied")&&(hello.getBoolean("occupied")||db.number("SELECT count(*) FROM cart")>0)){
       require(db.group().equals(group),"Identitas toko berbeda.");
       JSONObject pulse=new JSONObject().put("pulse",true).put("group",group).put("challenge",hello.getString("challenge"))
-        .put("reply",reply).put("pending",db.pending()).put("label",SyncStatus.name(prefs));
+        .put("reply",reply).put("pending",db.pending()).put("age",oldestAge(db)).put("label",SyncStatus.name(prefs));
       write(socket,Store.seal(pulse,code));
       require(reply.equals(read(socket,code).getString("pulse")),"Respons tidak sesuai.");
       SyncStatus.record(prefs,"main",host,db.pending(),false);
@@ -181,7 +187,7 @@ final class Lan {
     JSONObject req=request(db,group,hello.getString("challenge"),reply);
     boolean pair=pairing!=null&&hello.has("secret");
     if(db.linkedWorker)req.put("received",db.received());
-    write(socket,Store.seal(req.put("pair",pair).put("label",SyncStatus.name(prefs)),code));
+    write(socket,Store.seal(req.put("pair",pair).put("age",oldestAge(db)).put("label",SyncStatus.name(prefs)),code));
     JSONObject doc=read(socket,code);
     SQLiteDatabase sql=db.db();sql.beginTransaction();
     try{
@@ -192,7 +198,7 @@ final class Lan {
     }finally{sql.endTransaction();}
     if(pair)pairing.edit().putString("device",hello.getString("device")).putString("secret",hello.getString("secret")).putString("group",group).putBoolean("enabled",true).commit();
     SyncStatus.record(prefs,"main",host,db.pending(),true);
-    write(socket,Store.seal(new JSONObject().put("saved",reply).put("pending",db.pending()),code));
+    write(socket,Store.seal(new JSONObject().put("saved",reply).put("pending",db.pending()).put("age",oldestAge(db)),code));
   }
   android.content.SharedPreferences pairing;
   volatile ServerSocket listener;
