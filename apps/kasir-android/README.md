@@ -1,18 +1,24 @@
-# Bizni Kasir WiFi · Android 0.5.0
+# Bizni Kasir WiFi · Android 0.6.0
 
-Aplikasi kasir mandiri untuk Android 8+. Semua transaksi disimpan lokal. Koneksi Wi-Fi hanya dipakai saat pemilik membuka sinkronisasi. Izin INTERNET Android diperlukan untuk koneksi TCP ke alamat privat. Tidak ada akun cloud, server internet atau komputer pusat.
+Aplikasi kasir mandiri untuk Android 8+. Semua transaksi disimpan lokal. Setelah pemilik memasangkan kedua HP, layanan Wi-Fi berjalan otomatis. Izin INTERNET Android diperlukan untuk koneksi TCP ke alamat privat. Tidak ada akun cloud, server internet atau komputer pusat.
 
 ## Pindah dari aplikasi uji
 
 Paket baru id.bizni.kasir.offline dapat dipasang bersama versi uji id.bizni.kasir yang memakai tanda tangan berbeda. Hentikan transaksi sebentar. Simpan backup .bzk lama di luar folder aplikasi, buat profil pemilik di Bizni Kasir WiFi lalu pulihkan di toko kosong. Bandingkan stok, cabang, penjualan dan piutang sebelum mulai menjual di aplikasi baru. Buat ulang pengguna lokal dan pilih printer. Jangan jalankan dua kasir utama untuk toko yang sama. Simpan salinan lama sampai data terverifikasi.
 
+## Otomatis sejak 0.6.0
+
+Perbarui kedua HP. Pemilik harus memasangkan setiap HP tambahan satu kali, termasuk pasangan manual 0.5.0. Menu Toko → Sinkronisasi Wi-Fi menampilkan status dan tombol untuk melupakan semua pasangan. Hapus pasangan pada kedua sisi bila perangkat dijual. Data yang pernah disalin tetap ada di perangkat tersebut.
+
+Layanan aktif di latar belakang dengan notifikasi Android. Sambungkan ke Wi-Fi biasa yang mengizinkan komunikasi antarklien. Saat terputus, penjualan tetap tersimpan. Aplikasi mencoba kembali sekitar 5 detik sekali, memeriksa perubahan saat tidak ada antrean sekitar 30 detik sekali. Kosongkan keranjang di kedua HP. Setelah HP dimulai ulang atau aplikasi dihentikan paksa, buka Bizni untuk menjalankan layanan kembali. Jika IP berubah, penemuan otomatis memerlukan broadcast UDP di router. Izinkan TCP dan UDP lokal port 42716 serta TCP 42715 untuk pemasangan. Tidak ada akun internet yang diperlukan.
+
 ## Wi-Fi lokal
 
 1. Gunakan satu HP utama dan satu atau lebih HP tambahan. Selesaikan keranjang dan sambungkan ke Wi-Fi yang sama dengan komunikasi antarklien diizinkan.
-2. Pemilik HP utama memilih Toko → Sinkronisasi Wi-Fi → Terima dari HP tambahan. IP dan kode berlaku untuk satu sambungan selama maksimal 90 detik. Kode memberikan akses ke seluruh data operasional termasuk laporan dan pelanggan. Hanya gunakan bersama pemilik tepercaya.
+2. Pemilik HP utama memilih Toko → Sinkronisasi Wi-Fi → Pasangkan HP tambahan. IP dan kode berlaku untuk satu sambungan selama maksimal 90 detik. Kode memberikan akses ke seluruh data operasional termasuk laporan dan pelanggan. Hanya gunakan bersama pemilik tepercaya.
 3. Pada instalasi baru di HP tambahan, buat profil pemilik lokal tanpa mengisi data. Buka menu yang sama lalu masukkan IP dan kode. Toko yang sudah berisi transaksi mandiri tidak dapat digabung otomatis.
 4. HP tambahan menerima data dan cabang aktif dari HP utama. Akun, PIN, serta setelan printer tetap lokal. Kasir dapat menjual tanpa jaringan, termasuk piutang bagi pelanggan yang sudah terdaftar. Kelola barang, pelanggan, koreksi, pembatalan, cicilan, stok dan cabang di HP utama.
-5. Ulangi sinkronisasi satu HP per sesi. Nota HP tambahan dikirim terlebih dahulu, lalu data utama dikembalikan. Nota yang dikirim ulang memakai token yang sama. Bila koneksi terputus, ulangi dengan kode baru. Stok dapat menjadi minus saat beberapa HP menjual barang yang sama. Sinkronkan semua HP sebelum opname, retur dan tutup buku. Ulangi pada HP pertama untuk mengambil transaksi dari HP berikutnya. Batas paket data terenkripsi sekitar 16 MB.
+5. Biarkan layanan berjalan pada tiap HP. Nota HP tambahan dikirim terlebih dahulu, lalu data utama dikembalikan. Nota yang dikirim ulang memakai token yang sama. Bila koneksi terputus, ulangi dengan kode baru. Stok dapat menjadi minus saat beberapa HP menjual barang yang sama. Sinkronkan semua HP sebelum opname, retur dan tutup buku. HP tambahan mengambil perubahan secara berkala. Batas paket data terenkripsi sekitar 16 MB.
 6. Backup HP tambahan mempertahankan peran dan antrean. Gunakan backup HP utama untuk memindahkan HP utama. Jangan menjalankan dua salinan utama dari backup yang sama.
 
 ## Pembaruan rilis

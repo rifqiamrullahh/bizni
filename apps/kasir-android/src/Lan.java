@@ -51,7 +51,7 @@ final class Lan {
     byte[] packet=new byte[count];in.readFully(packet);return Store.open(packet,key);
   }
   static void ready(Store db){
-    db.permit(db.owner());
+    db.permit(db.owner()||db.linkedWorker);
     require(db.number("SELECT count(*) FROM cart")==0,"Selesaikan keranjang dahulu.");
   }
   static JSONObject request(Store db,String group,String challenge,String reply)throws Exception{
@@ -109,9 +109,12 @@ final class Lan {
     ready(db);require(!db.satellite()&&db.group().equals(req.getString("group"))&&challenge.equals(req.getString("challenge")),"Sesi tidak cocok.");
     SQLiteDatabase sql=db.db();sql.beginTransaction();
     try{
+      ready(db);
       JSONArray orders=req.getJSONArray("sales");int n=0;
       for(int i=0;i<orders.length();i++)if(accept(db,orders.getJSONObject(i)))n++;
-      JSONObject doc=db.snapshot().put("reply",req.getString("reply")).put("added",n);
+      boolean unchanged=orders.length()==0&&db.revision().equals(req.optString("received",""));
+      JSONObject doc=unchanged?new JSONObject().put("unchanged",true):db.snapshot();
+      doc.put("revision",db.revision()).put("reply",req.getString("reply")).put("added",n);
       byte[] bytes=Store.seal(doc,key);
       db.sql("UPDATE network SET synced=?",System.currentTimeMillis());
       sql.setTransactionSuccessful();return bytes;
@@ -127,21 +130,41 @@ final class Lan {
     }
     db.importDoc(doc,true);
   }
-  static void serve(Store db,Socket socket,String code)throws Exception{
+  static void serve(Store db,Socket socket,String code)throws Exception{serve(db,socket,code,null);}
+  static void serve(Store db,Socket socket,String code,android.content.SharedPreferences pairing)throws Exception{
     ready(db);require(!db.satellite(),"Hanya HP utama dapat menerima.");
     socket.setSoTimeout(30000);String challenge=nonce();
-    write(socket,Store.seal(new JSONObject().put("challenge",challenge).put("group",db.group()),code));
+    JSONObject hello=new JSONObject().put("challenge",challenge).put("group",db.group());
+    String device=nonce(),secret=code()+code();
+    if(pairing!=null)hello.put("device",device).put("secret",secret);
+    write(socket,Store.seal(hello,code));
     JSONObject request=read(socket,code);
-    write(socket,merge(db,request,challenge,code));
+    byte[] packet=merge(db,request,challenge,code);
+    if(pairing!=null&&request.optBoolean("pair"))pairing.edit().putString("peer."+device,secret).putString("group",db.group()).putBoolean("enabled",true).commit();
+    write(socket,packet);
     require(request.getString("reply").equals(read(socket,code).getString("saved")),"Konfirmasi belum diterima.");
   }
-  static void join(Store db,Socket socket,String code)throws Exception{
+  static void join(Store db,Socket socket,String code)throws Exception{join(db,socket,code,null);}
+  static void join(Store db,Socket socket,String code,android.content.SharedPreferences pairing)throws Exception{
     socket.setSoTimeout(30000);String reply=nonce();
     JSONObject hello=read(socket,code);String group=hello.getString("group");
-    write(socket,Store.seal(request(db,group,hello.getString("challenge"),reply),code));
-    install(db,read(socket,code),group,reply);
+    String revision=db.revision();
+    JSONObject req=request(db,group,hello.getString("challenge"),reply);
+    boolean pair=pairing!=null&&hello.has("secret");
+    if(db.linkedWorker)req.put("received",db.received());
+    write(socket,Store.seal(req.put("pair",pair),code));
+    JSONObject doc=read(socket,code);
+    SQLiteDatabase sql=db.db();sql.beginTransaction();
+    try{
+      require(reply.equals(doc.getString("reply"))&&revision.equals(db.revision()),"Ada perubahan lokal. Coba lagi.");
+      if(!doc.optBoolean("unchanged"))install(db,doc,group,reply);
+      else db.sql("UPDATE network SET synced=?",System.currentTimeMillis());
+      sql.setTransactionSuccessful();
+    }finally{sql.endTransaction();}
+    if(pair)pairing.edit().putString("device",hello.getString("device")).putString("secret",hello.getString("secret")).putString("group",group).putBoolean("enabled",true).commit();
     write(socket,Store.seal(new JSONObject().put("saved",reply),code));
   }
+  android.content.SharedPreferences pairing;
   volatile ServerSocket listener;
   volatile Socket peer;
   volatile boolean cancelled;
@@ -162,10 +185,10 @@ final class Lan {
         listener.setSoTimeout(90000);if(cancelled)return;
         peer=listener.accept();
         require(peer.getInetAddress().isSiteLocalAddress()&&ip.equals(local(peer.getInetAddress())),"HP harus berada di jaringan yang sama.");
-        if(!cancelled)serve(db,peer,code);
+        if(!cancelled)serve(db,peer,code,pairing);
       }else{
         peer=new Socket();peer.bind(new InetSocketAddress(local(ip),0));if(cancelled)return;
-        peer.connect(new InetSocketAddress(ip,PORT),7000);join(db,peer,code);
+        peer.connect(new InetSocketAddress(ip,PORT),7000);join(db,peer,code,pairing);
       }
     }catch(IllegalArgumentException e){throw e;}
     catch(Exception e){throw new IllegalArgumentException(cancelled?"Sesi dihentikan.":"Koneksi gagal atau kode salah. Periksa Wi-Fi lalu ulangi dengan kode baru. Transaksi yang sudah masuk tidak digandakan.");}

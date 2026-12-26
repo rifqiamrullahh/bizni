@@ -123,13 +123,16 @@ public class Check extends Instrumentation {
   }
   void connect(Store host,Store client)throws Exception{
     java.net.InetAddress addr=java.net.InetAddress.getLoopbackAddress();
+    android.content.SharedPreferences hp=getTargetContext().getSharedPreferences("qaPrimary",0);
+    android.content.SharedPreferences cp=getTargetContext().getSharedPreferences("qaClient",0);
+    boolean paired=cp.contains("device");
     String key=Lan.code();
     try(java.net.ServerSocket listen=new java.net.ServerSocket(0,1,addr)){
       java.util.concurrent.FutureTask<Void> task=new java.util.concurrent.FutureTask<>(()->{
-        try(java.net.Socket link=listen.accept()){Lan.serve(host,link,key);}return null;
+        try(java.net.Socket link=listen.accept()){if(paired)AutoSync.exchange(host,link,hp);else Lan.serve(host,link,key,hp);}return null;
       });
       new Thread(task).start();
-      try(java.net.Socket link=new java.net.Socket(addr,listen.getLocalPort())){Lan.join(client,link,key);}
+      try(java.net.Socket link=new java.net.Socket(addr,listen.getLocalPort())){if(paired)AutoSync.exchange(client,link,cp);else Lan.join(client,link,key,cp);}
       task.get(20,java.util.concurrent.TimeUnit.SECONDS);
     }
   }
@@ -161,6 +164,13 @@ public class Check extends Instrumentation {
     byte[] v3=Store.seal(h.snapshot().put("version",3),"offline-qa-123");
     Store old=new Store(getTargetContext(),"legacy-qa.db");old.setup("New","new","111111");old.restore(v3,"offline-qa-123");
     check(old.branch()==2&&old.number("SELECT count(*) FROM sales")==3,"0.4 format");
+    h.logout();c.logout();
+    String unchanged=c.revision();connect(h,c);
+    check(unchanged.equals(c.revision()),"unchanged data not overwritten");
+    getTargetContext().getSharedPreferences("qaPrimary",0).edit().clear().commit();
+    boolean revoked=false;
+    try{connect(h,c);}catch(Exception expected){revoked=true;}
+    check(revoked&&!h.linkedWorker&&!c.linkedWorker,"revoked device");
     old.close();h.close();c.close();
   }
   public void onStart(){

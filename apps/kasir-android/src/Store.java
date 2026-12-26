@@ -14,7 +14,7 @@ final class Store extends SQLiteOpenHelper {
   static final String[] TABLES={"products","moves","sales","items","expenses","cart","parties","detail","collections","purchases","refunds","bins","transfers","terms","payouts","credits"};
   static final String[] METHODS={"Tunai","Transfer","QRIS","Piutang"};
   Store(Context context){this(context,"kasir.sqlite");}
-  Store(Context context,String file){super(context,file,null,4);}
+  Store(Context context,String file){super(context,file,null,5);}
   boolean satellite(){return number("SELECT replica FROM network")==1;}
   String group(){return text("SELECT store_id FROM network");}
   long pending(){return number("SELECT count(*) FROM outgoing");}
@@ -35,7 +35,7 @@ final class Store extends SQLiteOpenHelper {
     db.execSQL("CREATE TABLE expenses(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,note TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0))");
     db.execSQL("CREATE TABLE draft(id INTEGER PRIMARY KEY CHECK(id=1),token TEXT NOT NULL)");
     db.execSQL("INSERT INTO draft VALUES(1,?)",new Object[]{UUID.randomUUID().toString()});
-    onUpgrade(db,1,4);
+    onUpgrade(db,1,5);
   }
   static final String[] ROLES={"Kasir","Gudang","Manajer","Admin"};
   String role="",user="";
@@ -169,7 +169,19 @@ final class Store extends SQLiteOpenHelper {
       db.execSQL("CREATE TABLE outgoing(token TEXT PRIMARY KEY REFERENCES sales(token))");
       db.execSQL("CREATE TABLE references_lan(token TEXT PRIMARY KEY REFERENCES sales(token),receipt TEXT UNIQUE)");
     }
+    if(from<5){
+      db.execSQL("CREATE TABLE changes(id INTEGER PRIMARY KEY,rev TEXT,received TEXT)");
+      db.execSQL("INSERT INTO changes VALUES(1,hex(randomblob(16)),'')");
+      List<String> tracked=new ArrayList<>(Arrays.asList(TABLES));
+      tracked.add("branches");tracked.add("owner");
+      for(String table:tracked)for(String op:new String[]{"INSERT","UPDATE","DELETE"}){
+        db.execSQL("CREATE TRIGGER revision_"+table+op+" AFTER "+op+" ON "+table+" BEGIN UPDATE changes SET rev=hex(randomblob(16)) WHERE id=1; END");
+      }
+    }
   }
+  boolean linkedWorker;
+  String revision(){return text("SELECT rev FROM changes");}
+  String received(){return text("SELECT received FROM changes");}
   long party(String kind,String name,String phone){
     permit(!satellite());
     permit(kind.equals("Supplier")?inventory():cashier());
@@ -344,7 +356,7 @@ final class Store extends SQLiteOpenHelper {
     return seal(snapshot(),secret);
   }
   JSONObject snapshot()throws Exception{
-    permit(owner());
+    permit(owner()||linkedWorker);
     JSONObject doc=new JSONObject().put("version",4).put("store",text("SELECT store FROM owner")).put("negative",number("SELECT negative FROM owner"));
     JSONArray sites=new JSONArray();
     try(Cursor x=query("SELECT id,name,active FROM branches ORDER BY id")){while(x.moveToNext())sites.put(new JSONArray().put(x.getLong(0)).put(x.getString(1)).put(x.getInt(2)));}
@@ -388,7 +400,7 @@ final class Store extends SQLiteOpenHelper {
     return new JSONObject(new String(cipher.doFinal(data,28,data.length-28),"UTF-8"));
   }
   void importDoc(JSONObject doc,boolean sync)throws Exception{
-    permit(owner());
+    permit(owner()||(sync&&linkedWorker));
     require(doc.getInt("version")>=1&&doc.getInt("version")<=4,"Versi backup tidak sesuai.");
     SQLiteDatabase database=db();database.beginTransaction();
     try{
@@ -433,6 +445,7 @@ final class Store extends SQLiteOpenHelper {
         for(int i=0;i<queue.length();i++)sql("INSERT INTO outgoing VALUES(?)",queue.getString(i));
         for(int i=0;i<refs.length();i++)sql("INSERT INTO references_lan VALUES(?,?)",refs.getJSONArray(i).getString(0),refs.getJSONArray(i).getString(1));
       }
+      sql("UPDATE changes SET received=?",sync?doc.optString("revision",""):"");
       rotate();database.setTransactionSuccessful();
     }finally{database.endTransaction();}
   }
