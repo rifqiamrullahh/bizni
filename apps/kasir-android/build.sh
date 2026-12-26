@@ -13,6 +13,8 @@ fi
 "$tools/aapt2" link -I "$platform" --manifest test/AndroidManifest.xml -o build/test/base.apk
 javac --release 8 -encoding UTF-8 -cp "$platform:build/barcode.jar" -d build/main src/*.java
 javac --release 8 -encoding UTF-8 -cp "$platform:build/main:build/barcode.jar" -d build/test test/*.java
+sed 's/versionCode="50"/versionCode="49"/;s/versionName="0.5.0"/versionName="0.5.0-qa"/' AndroidManifest.xml >build/AndroidManifest.xml
+"$tools/aapt2" link -I "$platform" --manifest build/AndroidManifest.xml -o build/before.apk build/resources.zip
 for kind in main test; do
   extra=(build/barcode.jar)
   if [[ $kind == test ]]; then extra=(--classpath build/main --classpath build/barcode.jar); fi
@@ -23,8 +25,11 @@ for kind in main test; do
   "$tools/apksigner" verify --verbose build/$kind.apk
 done
 cd build
-cp main.apk Bizni-Kasir-0.4.0.apk
+(cd main && zip -q -j ../before.apk classes.dex)
+"$tools/zipalign" -f 4 before.apk before-aligned.apk
+"$tools/apksigner" sign --ks test.jks --ks-pass pass:android --out previous.apk before-aligned.apk
+cp main/aligned.apk unsigned-50.apk
 "$tools/aapt" dump badging main.apk > manifest.txt
 grep -E 'package:|launchable-activity:' manifest.txt
-if grep -q 'android.permission.INTERNET' manifest.txt; then exit 1; fi
-sha256sum Bizni-Kasir-0.4.0.apk > SHA256SUMS.txt
+grep -q 'android.permission.INTERNET' manifest.txt
+sha256sum unsigned-50.apk > SHA256SUMS.txt

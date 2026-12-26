@@ -33,7 +33,10 @@ public class Kasir extends Activity {
   int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
   String rp(long n){return String.format(locale,"Rp%,d",n);}
   String time(long t){return new SimpleDateFormat("dd MMM yyyy · HH:mm",locale).format(new Date(t));}
-  String invoice(long id){return String.format(Locale.ROOT,"BZ-%06d",id);}
+  String invoice(long id){
+    String ref=store.text("SELECT coalesce(max(receipt),'') FROM references_lan JOIN sales USING(token) WHERE sales.id=?",""+id);
+    if(!ref.isEmpty())return ref;
+    return String.format(Locale.ROOT,"BZ-%06d",id);}
   String val(EditText e){return e.getText().toString().trim();}
   long num(EditText e,long max){
     String s=val(e);if(s.isEmpty())return 0;
@@ -108,6 +111,7 @@ public class Kasir extends Activity {
     body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(14),dp(12),dp(14),dp(16));scroll.addView(body);
     foot=box(shell,false);foot.setPadding(dp(14),dp(6),dp(14),dp(4));foot.setBackgroundColor(WHITE);
     if(!nav)txt(body,name,24,INK);
+    alert.setTextColor(RED);
   }
   void route(String tab){
     if(!logged){auth();return;}
@@ -118,11 +122,12 @@ public class Kasir extends Activity {
     shell.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});
     setContentView(shell);auth();
   }
-  public void onStop(){lastPause=SystemClock.elapsedRealtime();super.onStop();}
+  public void onStop(){Lan lan=session;if(lan!=null)lan.stop();lastPause=SystemClock.elapsedRealtime();super.onStop();}
   public void onResume(){super.onResume();if(logged&&!busy&&lastPause>0&&SystemClock.elapsedRealtime()-lastPause>300000)auth();}
   public void onDestroy(){worker.shutdown();if(!busy)store.close();super.onDestroy();}
   public void onBackPressed(){
     if(busy)return;
+    if(logged&&store.satellite()&&!store.cashier()){auth();return;}
     if(logged&&!store.cashier()){if(screen.equals("Barang"))auth();else catalog(false);return;}
     if(!logged||screen.equals("Kasir")){if(logged)auth();else finish();return;}
     if(screen.equals("Ubah barang")||screen.equals("Tambah barang"))catalog(false);
@@ -149,10 +154,10 @@ public class Kasir extends Activity {
     Runnable submit=()->{
       String owner=val(user),secret=val(pin),shop=init?val(name):"";
       if(init)require(secret.equals(val(confirm)),"Konfirmasi PIN berbeda.");
-      background(()->{if(init)store.setup(shop,owner,secret);else store.login(owner,secret);return null;},()->{logged=true;if(store.cashier())pos();else catalog(false);});
+      background(()->{if(init)store.setup(shop,owner,secret);else store.login(owner,secret);return null;},()->{logged=true;if(store.cashier())pos();else if(store.inventory())catalog(false);else settings();});
     };
     button(c,init?"Buat toko & masuk":"Masuk",true,submit);enter(init?confirm:pin,submit);
-    hint(body,"Bizni Kasir 0.4.0 · Offline");
+    hint(body,"Bizni Kasir 0.5.0 · Offline");
   }
   void product(long id){
     page(id==0?"Tambah barang":"Ubah barang",false);LinearLayout c=card();
@@ -225,8 +230,9 @@ public class Kasir extends Activity {
   }
   void pos(){
     store.permit(store.cashier());page("Kasir",true);
+    if(store.satellite())hint(body,"HP tambahan · "+store.pending()+" nota belum disinkronkan");
     if(store.number("SELECT count(*) FROM products")==0){
-      if(!store.inventory()){hint(body,"Minta bagian gudang menambah barang.");return;}
+      if(!store.inventory()){hint(body,"Tambahkan barang di HP utama lalu sinkronkan.");return;}
       LinearLayout c=card();txt(c,"Mulai berjualan",20,INK);hint(c,"Masukkan nama, harga dan stok barang pertama.");
       button(c,"Tambah barang",true,()->product(0));if(store.owner())button(c,"Pulihkan backup",false,()->backup(false));return;
     }
@@ -266,7 +272,7 @@ public class Kasir extends Activity {
       while(x.moveToNext()){ids.add(x.getLong(0));names.add(x.getString(1)+" · "+x.getString(2));}
     }
     hint(c,"Pelanggan");Spinner customer=choose(c,names);
-    button(c,"Pelanggan baru",false,()->{
+    if(!store.satellite())button(c,"Pelanggan baru",false,()->{
       EditText entry=new EditText(this);entry.setHint("Nama pelanggan");
       new AlertDialog.Builder(this).setTitle("Tambah pelanggan").setView(entry).setNegativeButton("Batal",null)
         .setPositiveButton("Tambah",(dlg,which)->safe(()->{
@@ -334,8 +340,8 @@ public class Kasir extends Activity {
     LinearLayout row=box(c,true);button(row,"Cetak / PDF",false,()->Printer.print(this,invoice(sale),content));
     button(row,"Bagikan",false,()->startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,content),"Bagikan nota")));
     button(c,"Cetak Bluetooth",false,()->thermal(content));
-    if(!canceled&&returnPage.equals("Laporan"))button(c,"Retur per barang",false,()->returns(sale));
-    if(!canceled&&returnPage.equals("Laporan")&&store.number("SELECT count(*) FROM credits JOIN items ON credits.item=items.id WHERE sale=?",id)==0)button(c,"Batalkan transaksi",false,()->{
+    if(!store.satellite()&&!canceled&&returnPage.equals("Laporan"))button(c,"Retur per barang",false,()->returns(sale));
+    if(!store.satellite()&&!canceled&&returnPage.equals("Laporan")&&store.number("SELECT count(*) FROM credits JOIN items ON credits.item=items.id WHERE sale=?",id)==0)button(c,"Batalkan transaksi",false,()->{
       EditText why=new EditText(this);why.setHint("Alasan pembatalan");
       new AlertDialog.Builder(this).setTitle("Batalkan nota dan kembalikan stok?").setMessage("Pengembalian uang dilakukan manual.").setView(why)
         .setNegativeButton("Kembali",null).setPositiveButton("Batalkan nota",(d,k)->safe(()->{store.cancel(sale,val(why));receipt(sale);})).show();
@@ -372,7 +378,7 @@ public class Kasir extends Activity {
     if(store.number("SELECT count(*)"+sold+" AND cost=0",from,to)>0)hint(c,"Laba belum tersedia karena harga modal belum lengkap.");
     else txt(c,"Estimasi laba "+rp(sales-tax-cost-expense-refunded+refundTax+refundCost),17,GREEN);
     hint(c,"Waktu mengikuti HP. Nota batal dikeluarkan dari hari penjualan.");
-    button(c,"Catat pengeluaran hari ini",false,this::expense);
+    if(!store.satellite())button(c,"Catat pengeluaran hari ini",false,this::expense);
     try(Cursor x=store.query("SELECT note,amount FROM expenses WHERE at>=? AND at<?"+site+" ORDER BY id DESC",from,to)){
       while(x.moveToNext())hint(c,x.getString(0)+" · "+rp(x.getLong(1)));
     }
@@ -623,12 +629,67 @@ public class Kasir extends Activity {
     }
     button(foot,"Kembali",false,()->receipt(sale));
   }
+  volatile Lan session;
+  void network(){
+    store.permit(store.owner());
+    page("Sinkronisasi Wi-Fi",false);
+    boolean replica=store.satellite();
+    LinearLayout c=card();txt(c,replica?"HP tambahan":"HP utama",20,INK);
+    long at=store.number("SELECT synced FROM network");
+    hint(c,at==0?"Belum tersambung":"Terakhir · "+time(at));
+    if(replica)txt(c,store.pending()+" nota menunggu pengiriman",18,RED);
+    hint(c,"Gunakan Wi-Fi lokal yang sama tanpa isolasi antarperangkat. Selesaikan keranjang di kedua HP. Tetap di layar ini sampai selesai.");
+    if(!replica){
+      hint(c,"Berikan kode hanya kepada pemilik HP tepercaya. Semua data operasional termasuk laporan dan pelanggan akan disalin. Akun dan PIN tetap lokal.");
+      button(c,"Terima dari HP tambahan",true,()->{
+        Lan.ready(store);
+        try{connect(true,Lan.local(null).getHostAddress(),Lan.code());}
+        catch(Exception e){error("Wi-Fi lokal tidak terdeteksi. Periksa sambungan.");}
+      });
+    }
+    if(replica||store.empty()){
+      LinearLayout join=card();txt(join,replica?"Kirim dan perbarui":"Jadikan HP tambahan",18,INK);
+      hint(join,replica?"Kirim nota baru lalu ambil data terbaru dari HP utama.":"Ambil data dari HP utama. HP ini tetap bisa menjual tanpa jaringan. Pengaturan barang, retur dan cicilan dikelola di HP utama.");
+      EditText ip=field(join,"Alamat IP utama",prefs().getString("ip",""),0),key=field(join,"Kode sekali pakai","",0);
+      button(join,replica?"Sinkronkan":"Hubungkan HP ini",true,()->{
+        String code=val(key).toUpperCase(Locale.ROOT).replace("-","").replace(" ","");
+        require(code.matches("[A-HJ-NP-Z2-9]{16}"),"Periksa 16 karakter kode.");
+        connect(false,val(ip),code);
+      });
+    }else hint(body,"Untuk menambahkan HP, buat toko kosong di HP tersebut lalu buka menu ini. Dua toko mandiri yang sudah berisi data tidak digabung otomatis.");
+    button(foot,"Kembali",false,this::settings);
+  }
+  void connect(boolean host,String ip,String code){
+    Lan.ready(store);
+    page(host?"Menunggu HP tambahan":"Menghubungkan",false);
+    LinearLayout c=card();txt(c,ip,22,INK);
+    if(host){
+      hint(c,"Masukkan IP dan kode ini di HP tambahan dalam 90 detik.");
+      txt(c,code.substring(0,4)+"-"+code.substring(4,8)+"-"+code.substring(8,12)+"-"+code.substring(12),19,RED);
+    }
+    hint(c,"Jangan tutup aplikasi. Jika terputus, ulangi dengan kode baru.");
+    Lan lan=new Lan();session=lan;
+    Button cancel=button(foot,"Kembali",false,this::network);
+    cancel.setOnClickListener(v->{if(busy){lan.stop();cancel.setText("Kembali");}else safe(this::network);});
+    background(()->{
+      try{lan.run(store,host,ip,code);}
+      finally{session=null;}
+      return null;
+    },()->{
+      if(!host)prefs().edit().putString("ip",ip).apply();
+      network();
+      long negative=store.number("SELECT count(*) FROM products WHERE stock<0")+store.number("SELECT count(*) FROM bins WHERE units<0");
+      alert.setTextColor(negative>0?RED:GREEN);
+      error("Sinkronisasi selesai."+(negative>0?" Periksa "+negative+" stok minus di seluruh cabang.":""));
+    });
+    cancel.setText("Hentikan / kembali");
+  }
   void settings(){
     page("Toko",true);LinearLayout c=card();
     txt(c,store.text("SELECT store FROM owner"),20,INK);hint(c,store.role+" · "+store.user);
     button(c,"Keluar dan kunci",false,this::auth);
     LinearLayout tools=card();txt(tools,"Operasional",19,INK);
-    if(store.cashier())button(tools,"Pelanggan & piutang",false,()->contacts(false));
+    if(store.cashier()&&!store.satellite())button(tools,"Pelanggan & piutang",false,()->contacts(false));
     if(store.inventory()){
       button(tools,"Cabang & gudang",false,this::sites);
       button(tools,"Stok opname",false,()->batch(false));
@@ -637,14 +698,17 @@ public class Kasir extends Activity {
     if(store.inventory())button(tools,"Pembelian supplier",false,()->contacts(true));
     if(store.cashier())button(tools,"Printer Bluetooth",false,this::bluetooth);
     if(!store.owner())return;
+    button(tools,store.satellite()?"Sinkronisasi Wi-Fi · "+store.pending()+" nota":"Sinkronisasi Wi-Fi",true,this::network);
     button(tools,"Karyawan",false,this::team);
+    if(!store.satellite()){
     button(tools,"Impor / ekspor Excel",false,this::sheets);
     CheckBox allow=add(c,new CheckBox(this),6);allow.setText("Izinkan penjualan stok minus");allow.setChecked(store.number("SELECT negative FROM owner")==1);
     allow.setOnCheckedChangeListener((v,checked)->safe(()->store.sql("UPDATE owner SET negative=?",checked?1:0)));
 
+    }
     LinearLayout data=card();txt(data,"Data lokal",19,INK);hint(data,"Simpan backup sebelum mengganti HP atau menghapus aplikasi. Data tidak disinkronkan dengan komputer.");
-    button(data,"Buat backup",true,()->backup(true));button(data,"Pulihkan backup",false,()->backup(false));
-    hint(body,"Bizni Kasir 0.4.0 · SQLite · Tanpa internet");
+    button(data,"Buat backup",true,()->backup(true));if(!store.satellite())button(data,"Pulihkan backup",false,()->backup(false));
+    hint(body,"Bizni Kasir 0.5.0 · SQLite · Tanpa internet");
   }
   void mapping(List<String[]> raw){
     page("Kolom barang",false);

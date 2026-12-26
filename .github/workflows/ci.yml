@@ -177,13 +177,22 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           bash apps/kasir-android/build.sh
+      - name: Exercise offline store, upgrade and sync on Android emulator
+        run: bash apps/kasir-android/test.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: bizni-kasir-android-offline-0.4.0
+          name: bizni-android-unsigned-0.5.0
           path: |
-            apps/kasir-android/build/Bizni-Kasir-0.4.0.apk
+            apps/kasir-android/build/unsigned-50.apk
             apps/kasir-android/build/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
-      - name: Exercise offline store on Android emulator
-        run: bash apps/kasir-android/test.sh
+      - name: Fetch Android open source signing library for the offline release workstation
+        run: |
+          curl -fsSL --retry 3 https://dl.google.com/dl/android/maven2/com/android/tools/build/apksig/8.7.3/apksig-8.7.3.jar -o apksig.jar
+          sha256sum apksig.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apksig-8.7.3
+          path: apksig.jar
+          retention-days: 1

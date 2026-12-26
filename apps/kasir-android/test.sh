@@ -28,15 +28,19 @@ done
 timeout 5 adb wait-for-device
 timeout 210 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == "1" ]];do sleep 2;done'
 adb shell input keyevent 82
-timeout 50 adb install build/main.apk
+timeout 50 adb install build/previous.apk
 timeout 50 adb install build/test.apk
 adb shell svc wifi disable
 adb shell svc data disable
 adb shell settings put global airplane_mode_on 1
 adb shell cmd connectivity airplane-mode enable
 adb shell settings get global airplane_mode_on | grep -q 1
-for phase in setup pay restart; do
-  adb shell am force-stop id.bizni.kasir
+for phase in setup pay restart lan; do
+  if [[ "$phase" == pay ]]; then
+    timeout 50 adb install -r build/main.apk
+    adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=50 '
+  fi
+  adb shell am force-stop id.bizni.kasir.offline
   timeout 100 adb shell am instrument -w -r -e phase "$phase" id.bizni.kasir.test/id.bizni.kasir.Check | tee build/result
   grep -q "PASS Bizni offline $phase" build/result
 done

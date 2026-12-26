@@ -121,6 +121,48 @@ public class Check extends Instrumentation {
     byte[] body=cipher.doFinal(data.getBytes("UTF-8"));
     return java.nio.ByteBuffer.allocate(28+body.length).put(salt).put(cipher.getIV()).put(body).array();
   }
+  void connect(Store host,Store client)throws Exception{
+    java.net.InetAddress addr=java.net.InetAddress.getLoopbackAddress();
+    String key=Lan.code();
+    try(java.net.ServerSocket listen=new java.net.ServerSocket(0,1,addr)){
+      java.util.concurrent.FutureTask<Void> task=new java.util.concurrent.FutureTask<>(()->{
+        try(java.net.Socket link=listen.accept()){Lan.serve(host,link,key);}return null;
+      });
+      new Thread(task).start();
+      try(java.net.Socket link=new java.net.Socket(addr,listen.getLocalPort())){Lan.join(client,link,key);}
+      task.get(20,java.util.concurrent.TimeUnit.SECONDS);
+    }
+  }
+  void syncTest()throws Exception{
+    Store h=new Store(getTargetContext(),"main-qa.db"),c=new Store(getTargetContext(),"sat-qa.db");
+    h.setup("Toko","owner","123456");c.setup("Kosong","local","654321");
+    h.product(0,"0001","Kain",10000,4000,10);
+    connect(h,c);check(c.satellite()&&c.number("SELECT stock FROM products")==10,"paired");
+    c.quantity(1,3);reject(()->Lan.ready(c));String tok=c.token();
+    c.checkout(tok,0,0,30000,"Tunai","");
+    check(c.pending()==1,"offline queued");
+    h.quantity(1,2);h.checkout(h.token(),0,0,20000,"Tunai","");
+    String key=Lan.code(),challenge=Lan.nonce();
+    org.json.JSONObject req=Lan.request(c,h.group(),challenge,"reply");
+    boolean rejected=false;
+    try{Lan.merge(h,req,"other",key);}catch(IllegalArgumentException expected){rejected=true;}
+    check(rejected&&h.number("SELECT count(*) FROM sales")==1,"reject stale session");
+    Lan.merge(h,req,challenge,key); // disconnect before the client gets the reply
+    check(h.number("SELECT stock FROM products")==5&&c.pending()==1,"host commit only");
+    connect(h,c);connect(h,c);
+    check(c.pending()==0&&c.number("SELECT stock FROM products")==5&&h.number("SELECT count(*) FROM sales")==2,"idempotent merge");
+    check(c.number("SELECT count(*) FROM references_lan")==1,"receipt preserved");
+    check(c.text("SELECT username FROM owner").equals("local"),"owner remains private");
+    h.product(1,"0001","Kain baru",15000,5000,0);
+    c.quantity(1,1);c.checkout(c.token(),0,0,10000,"Tunai","");
+    h.addBranch("Cabang");h.switchBranch(2);connect(h,c);
+    check(h.number("SELECT units FROM bins WHERE branch=1")==4&&c.branch()==2,"inactive branch");
+    check(h.number("SELECT sum(total) FROM sales")==60000&&c.number("SELECT price FROM products")==15000,"preserve historic price");
+    byte[] v3=Store.seal(h.snapshot().put("version",3),"offline-qa-123");
+    Store old=new Store(getTargetContext(),"legacy-qa.db");old.setup("New","new","111111");old.restore(v3,"offline-qa-123");
+    check(old.branch()==2&&old.number("SELECT count(*) FROM sales")==3,"0.4 format");
+    old.close();h.close();c.close();
+  }
   public void onStart(){
     Bundle result=new Bundle();
     try{
@@ -145,7 +187,7 @@ public class Check extends Instrumentation {
         check(db.number("SELECT count(*) FROM sales")==1&&db.number("SELECT stock FROM products")==98,"one sale");
         ui(()->{click("Transaksi baru");click("Laporan");});
         waitScreen("Laporan");
-      }else{
+      }else if("lan".equals(phase)){syncTest();}else{
         login();check(db.number("SELECT stock FROM products")==98&&db.number("SELECT total FROM sales")==24000,"durable sale");
         check(db.subtotal()==0,"cart cleared");
         byte[] backup=legacy();
