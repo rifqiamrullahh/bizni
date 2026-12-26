@@ -164,3 +164,26 @@ jobs:
             apps/android/build/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+
+  android-offline:
+    name: Bizni Kasir standalone offline
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and verify standalone APK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          bash apps/kasir-android/build.sh
+      - name: Exercise offline store on Android emulator
+        run: bash apps/kasir-android/test.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bizni-kasir-android-offline-0.2.0
+          path: |
+            apps/kasir-android/build/Bizni-Kasir-0.2.0.apk
+            apps/kasir-android/build/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

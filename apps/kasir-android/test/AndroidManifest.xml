@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="id.bizni.kasir.test">
+ <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+ <application android:label="Bizni Offline QA"/>
+ <instrumentation android:name="id.bizni.kasir.Check" android:targetPackage="id.bizni.kasir"/>
+</manifest>

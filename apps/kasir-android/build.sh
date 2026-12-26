@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+tools="$ANDROID_HOME/build-tools/35.0.0"
+platform="$ANDROID_HOME/platforms/android-35/android.jar"
+mkdir -p build/main build/test
+if [[ ! -f build/test.jks ]]; then
+ keytool -genkeypair -keystore build/test.jks -alias local -keyalg RSA -keysize 2048 -validity 3650 -storepass android -keypass android -dname "CN=Bizni Kasir Validation"
+fi
+"$tools/aapt2" compile --dir res -o build/resources.zip
+"$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml -o build/main/base.apk build/resources.zip
+"$tools/aapt2" link -I "$platform" --manifest test/AndroidManifest.xml -o build/test/base.apk
+javac --release 8 -encoding UTF-8 -cp "$platform" -d build/main src/*.java
+javac --release 8 -encoding UTF-8 -cp "$platform:build/main" -d build/test test/*.java
+for kind in main test; do
+  extra=()
+  if [[ $kind == test ]]; then extra=(--classpath build/main); fi
+  "$tools/d8" --min-api 26 --lib "$platform" "${extra[@]}" --output build/$kind build/$kind/id/bizni/kasir/*.class
+  (cd build/$kind && zip -q -j base.apk classes.dex)
+  "$tools/zipalign" -f 4 build/$kind/base.apk build/$kind/aligned.apk
+  "$tools/apksigner" sign --ks build/test.jks --ks-pass pass:android --out build/$kind.apk build/$kind/aligned.apk
+  "$tools/apksigner" verify --verbose build/$kind.apk
+done
+cd build
+cp main.apk Bizni-Kasir-0.2.0.apk
+"$tools/aapt" dump badging main.apk > manifest.txt
+grep -E 'package:|launchable-activity:' manifest.txt
+if grep -q 'android.permission.INTERNET' manifest.txt; then exit 1; fi
+sha256sum Bizni-Kasir-0.2.0.apk > SHA256SUMS.txt

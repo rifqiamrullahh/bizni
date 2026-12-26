@@ -53,3 +53,4 @@ next-env.d.ts
 *.private.pem
 *.bizni-pair.json
 /apps/android/build/
+/apps/kasir-android/build/
