@@ -2,9 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+export ANDROID_USER_HOME="$HOME/.android"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 sys="system-images;android-30;default;x86_64"
 timeout 300 sdkmanager "$sys" "emulator"
 echo no | avdmanager create avd --force --name store --package "$sys"
+if [[ ! -f "$ANDROID_AVD_HOME/store.ini" ]]; then
+  profile=$(find "$HOME" -type f -name store.ini -print -quit)
+  test -n "$profile"
+  export ANDROID_AVD_HOME="$(dirname "$profile")"
+fi
+emulator -list-avds | grep -Fx store
 sudo chown "$(id -u)" /dev/kvm
 adb start-server
 emulator -no-metrics -avd store -no-window -no-boot-anim -no-snapshot -no-audio -gpu swiftshader -camera-back none -memory 2048 >build/emulator.log 2>&1 &
