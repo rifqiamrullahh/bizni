@@ -23,8 +23,8 @@ for kind in main test; do
   "$tools/apksigner" verify --verbose build/$kind.apk
 done
 cd build
-cp main.apk Bizni-Kasir-0.3.0.apk
+cp main.apk Bizni-Kasir-0.4.0.apk
 "$tools/aapt" dump badging main.apk > manifest.txt
 grep -E 'package:|launchable-activity:' manifest.txt
 if grep -q 'android.permission.INTERNET' manifest.txt; then exit 1; fi
-sha256sum Bizni-Kasir-0.3.0.apk > SHA256SUMS.txt
+sha256sum Bizni-Kasir-0.4.0.apk > SHA256SUMS.txt

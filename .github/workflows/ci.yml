@@ -179,9 +179,9 @@ jobs:
           bash apps/kasir-android/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: bizni-kasir-android-offline-0.3.0
+          name: bizni-kasir-android-offline-0.4.0
           path: |
-            apps/kasir-android/build/Bizni-Kasir-0.3.0.apk
+            apps/kasir-android/build/Bizni-Kasir-0.4.0.apk
             apps/kasir-android/build/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30

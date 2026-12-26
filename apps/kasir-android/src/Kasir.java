@@ -98,7 +98,7 @@ public class Kasir extends Activity {
     screen=name;shell.removeAllViews();
     LinearLayout header=box(shell,true);header.setPadding(dp(16),dp(12),dp(16),dp(6));header.setBackgroundColor(WHITE);
     txt(header,"Bizni",22,RED);
-    TextView shop=hint(header,logged?store.text("SELECT store FROM owner"):"Kasir mandiri");shop.setGravity(Gravity.END);shop.setMaxLines(2);
+    TextView shop=hint(header,logged?store.text("SELECT store FROM owner")+" · "+store.location():"Kasir mandiri");shop.setGravity(Gravity.END);shop.setMaxLines(2);
     if(nav){
       LinearLayout tabs=box(shell,true);tabs.setPadding(dp(8),dp(6),dp(8),0);
       for(String tab:new String[]{"Kasir","Barang","Laporan","Toko"})if(tab.equals("Toko")||(tab.equals("Barang")?store.inventory():tab.equals("Laporan")?store.manager():store.cashier()))button(tabs,tab,name.equals(tab),()->route(tab));
@@ -152,7 +152,7 @@ public class Kasir extends Activity {
       background(()->{if(init)store.setup(shop,owner,secret);else store.login(owner,secret);return null;},()->{logged=true;if(store.cashier())pos();else catalog(false);});
     };
     button(c,init?"Buat toko & masuk":"Masuk",true,submit);enter(init?confirm:pin,submit);
-    hint(body,"Bizni Kasir 0.3.0 · Offline");
+    hint(body,"Bizni Kasir 0.4.0 · Offline");
   }
   void product(long id){
     page(id==0?"Tambah barang":"Ubah barang",false);LinearLayout c=card();
@@ -183,7 +183,7 @@ public class Kasir extends Activity {
   }
   void moves(long id){
     page("Riwayat stok",false);hint(body,"100 perubahan terakhir");
-    try(Cursor x=store.query("SELECT at,qty,reason FROM moves WHERE product=? ORDER BY id DESC LIMIT 100",""+id)){
+    try(Cursor x=store.query("SELECT at,qty,reason FROM moves WHERE branch=(SELECT id FROM branches WHERE active=1) AND product=? ORDER BY id DESC LIMIT 100",""+id)){
       while(x.moveToNext()){LinearLayout c=card();txt(c,(x.getLong(1)>0?"+":"")+x.getLong(1)+" · "+x.getString(2),17,INK);hint(c,time(x.getLong(0)));}
     }
     button(foot,"Kembali",false,()->product(id));
@@ -327,11 +327,15 @@ public class Kasir extends Activity {
       b.append("-----------------------------\nSubtotal  ").append(rp(x.getLong(1))).append("\nDiskon    ").append(rp(x.getLong(2))).append("\nPajak     ").append(rp(x.getLong(3))).append("\nTOTAL     ").append(rp(x.getLong(4))).append("\n").append(x.getString(6)).append("  ").append(rp(x.getLong(5))).append(credit?"\nSisa tagihan   ":"\nKembali   ").append(rp(credit?due:x.getLong(5)-x.getLong(4))).append("\n").append(x.getString(7)).append("\nTerima kasih");
       txt(c,canceled?"Dibatalkan":credit?"Sisa "+rp(due):"Kembali "+rp(x.getLong(5)-x.getLong(4)),22,canceled?RED:GREEN);
     }
+    try(Cursor r=store.query("SELECT i.name,c.qty,c.amount,c.cash,c.reason FROM credits c JOIN items i ON c.item=i.id WHERE i.sale=? ORDER BY c.id",id)){
+      while(r.moveToNext())b.append("\nRetur ").append(r.getString(0)).append(" × ").append(r.getLong(1)).append(" · ").append(rp(r.getLong(2))).append("\nDana kembali ").append(rp(r.getLong(3))).append(" · ").append(r.getString(4));
+    }
     String content=b.toString();lastReceipt=content;TextView receipt=txt(c,content,15,INK);receipt.setTypeface(Typeface.MONOSPACE);receipt.setTextIsSelectable(true);
     LinearLayout row=box(c,true);button(row,"Cetak / PDF",false,()->Printer.print(this,invoice(sale),content));
     button(row,"Bagikan",false,()->startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,content),"Bagikan nota")));
     button(c,"Cetak Bluetooth",false,()->thermal(content));
-    if(!canceled&&returnPage.equals("Laporan"))button(c,"Batalkan transaksi",false,()->{
+    if(!canceled&&returnPage.equals("Laporan"))button(c,"Retur per barang",false,()->returns(sale));
+    if(!canceled&&returnPage.equals("Laporan")&&store.number("SELECT count(*) FROM credits JOIN items ON credits.item=items.id WHERE sale=?",id)==0)button(c,"Batalkan transaksi",false,()->{
       EditText why=new EditText(this);why.setHint("Alasan pembatalan");
       new AlertDialog.Builder(this).setTitle("Batalkan nota dan kembalikan stok?").setMessage("Pengembalian uang dilakukan manual.").setView(why)
         .setNegativeButton("Kembali",null).setPositiveButton("Batalkan nota",(d,k)->safe(()->{store.cancel(sale,val(why));receipt(sale);})).show();
@@ -346,26 +350,34 @@ public class Kasir extends Activity {
     LinearLayout dates=box(body,true);button(dates,"‹ Hari lalu",false,()->report(offset-1));
     button(dates,"Hari ini",false,()->report(0));button(dates,"Berikut ›",false,()->report(offset+1)).setEnabled(offset<0);
     LinearLayout c=card();txt(c,title,18,INK);
-    String where=" FROM sales WHERE void_at IS NULL AND at>=? AND at<?";
+    String site=" AND branch="+store.branch();
+    String where=" FROM sales WHERE void_at IS NULL AND at>=? AND at<?"+site;
     long sales=store.number("SELECT coalesce(sum(total),0)"+where,from,to),tax=store.number("SELECT coalesce(sum(tax),0)"+where,from,to);
-    long expense=store.number("SELECT coalesce(sum(amount),0) FROM expenses WHERE at>=? AND at<?",from,to);
-    String sold=" FROM items JOIN sales ON items.sale=sales.id WHERE void_at IS NULL AND at>=? AND at<?";
+    long expense=store.number("SELECT coalesce(sum(amount),0) FROM expenses WHERE at>=? AND at<?"+site,from,to);
+    String sold=" FROM items JOIN sales ON items.sale=sales.id WHERE void_at IS NULL AND at>=? AND at<?"+site;
     long cost=store.number("SELECT coalesce(sum(qty*cost),0)"+sold,from,to);
-    txt(c,rp(sales),26,INK);hint(c,store.number("SELECT count(*)"+where,from,to)+" transaksi · termasuk pajak "+rp(tax));
+    String ret=" FROM credits c JOIN items i ON c.item=i.id JOIN sales s ON s.id=i.sale WHERE c.at>=? AND c.at<?"+site;
+    long refunded=store.number("SELECT coalesce(sum(c.amount),0)"+ret,from,to);
+    long refundTax=store.number("SELECT coalesce(sum(c.vat),0)"+ret,from,to);
+    long refundCost=store.number("SELECT coalesce(sum(c.qty*i.cost),0)"+ret,from,to);
+    txt(c,rp(sales-refunded),26,INK);
+    hint(c,"Omzet bersih · "+store.location()+"\nPenjualan "+rp(sales)+" · Retur "+rp(refunded));
+    hint(c,store.number("SELECT count(*)"+where,from,to)+" transaksi · termasuk pajak "+rp(tax-refundTax));
     for(String method:Store.METHODS)hint(c,method+" · "+rp(store.number("SELECT coalesce(sum(total),0)"+where+" AND method=?",from,to,method)));
-    hint(c,"Cicilan diterima · "+rp(store.number("SELECT coalesce(sum(amount),0) FROM collections WHERE at>=? AND at<?",from,to)));
-    hint(c,"Pembelian · "+rp(store.number("SELECT coalesce(sum(qty*cost),0) FROM purchases WHERE at>=? AND at<?",from,to)));
-    hint(c,"Retur supplier · "+rp(store.number("SELECT coalesce(sum(r.qty*p.cost),0) FROM refunds r JOIN purchases p ON p.id=r.purchase WHERE r.at>=? AND r.at<?",from,to)));
-    hint(c,"Modal terjual · "+rp(cost)+"\nPengeluaran · "+rp(expense));
+    hint(c,"Cicilan diterima · "+rp(store.number("SELECT coalesce(sum(amount),0) FROM collections WHERE at>=? AND at<?"+site,from,to)));
+    hint(c,"Pembelian · "+rp(store.number("SELECT coalesce(sum(qty*cost),0) FROM purchases WHERE at>=? AND at<?"+site,from,to)));
+    hint(c,"Retur supplier · "+rp(store.number("SELECT coalesce(sum(r.qty*p.cost),0) FROM refunds r JOIN purchases p ON p.id=r.purchase WHERE r.at>=? AND r.at<?"+site,from,to)));
+    hint(c,"Pembayaran utang · "+rp(store.number("SELECT coalesce(sum(y.amount),0) FROM payouts y JOIN purchases p ON y.purchase=p.id WHERE y.at>=? AND y.at<?"+site,from,to)));
+    hint(c,"Modal terjual · "+rp(cost-refundCost)+"\nPengeluaran · "+rp(expense));
     if(store.number("SELECT count(*)"+sold+" AND cost=0",from,to)>0)hint(c,"Laba belum tersedia karena harga modal belum lengkap.");
-    else txt(c,"Estimasi laba "+rp(sales-tax-cost-expense),17,GREEN);
+    else txt(c,"Estimasi laba "+rp(sales-tax-cost-expense-refunded+refundTax+refundCost),17,GREEN);
     hint(c,"Waktu mengikuti HP. Nota batal dikeluarkan dari hari penjualan.");
     button(c,"Catat pengeluaran hari ini",false,this::expense);
-    try(Cursor x=store.query("SELECT note,amount FROM expenses WHERE at>=? AND at<? ORDER BY id DESC",from,to)){
+    try(Cursor x=store.query("SELECT note,amount FROM expenses WHERE at>=? AND at<?"+site+" ORDER BY id DESC",from,to)){
       while(x.moveToNext())hint(c,x.getString(0)+" · "+rp(x.getLong(1)));
     }
     txt(body,"Riwayat nota",19,INK);
-    try(Cursor x=store.query("SELECT id,at,total,method,void_at FROM sales WHERE at>=? AND at<? ORDER BY id DESC",from,to)){
+    try(Cursor x=store.query("SELECT id,at,total,method,void_at FROM sales WHERE at>=? AND at<?"+site+" ORDER BY id DESC",from,to)){
       if(x.getCount()==0)hint(body,"Belum ada transaksi.");
       while(x.moveToNext()){
         long id=x.getLong(0);
@@ -467,7 +479,8 @@ public class Kasir extends Activity {
     String kind=supplier?"Supplier":"Pelanggan";
     page(supplier?"Pembelian supplier":"Pelanggan & piutang",false);
     LinearLayout p=card();
-    if(!supplier)txt(p,"Sisa piutang  "+rp(store.number("SELECT coalesce(sum(due),0) FROM balances")),20,RED);
+    if(supplier)txt(p,"Utang cabang "+rp(store.number("SELECT coalesce(sum(due),0) FROM debts WHERE branch=?",""+store.branch())),19,RED);
+    if(!supplier)txt(p,"Piutang semua cabang  "+rp(store.number("SELECT coalesce(sum(due),0) FROM balances")),20,RED);
     EditText name=field(p,"Nama "+kind,"",0),phone=field(p,"Telepon","",0);
     button(p,"Tambah "+kind,true,()->contact(store.party(kind,val(name),val(phone)),supplier));
     LinearLayout c=card();EditText search=field(c,"Cari nama atau telepon","",0);LinearLayout list=box(c,false);
@@ -491,13 +504,25 @@ public class Kasir extends Activity {
       TextView summary=hint(p,"");
       Runnable total=()->safe(()->summary.setText(store.text("SELECT coalesce(max(name),'SKU belum terdaftar') FROM products WHERE sku=?",val(sku))+" · "+rp(num(qty,1000000)*num(cost,1000000000))));
       watch(sku,total);watch(qty,total);watch(cost,total);
+      CheckBox debt=add(p,new CheckBox(this),6);debt.setText("Pembelian tempo");
+      EditText dueDate=field(p,"Jatuh tempo (opsional)","",0);
+      hint(p,"Sisa utang di cabang ini · "+rp(store.number("SELECT coalesce(sum(due),0) FROM debts WHERE supplier=? AND branch=?",key,""+store.branch())));
       hint(p,"Simpan per barang. Stok bertambah dan harga modal mengikuti harga beli terakhir.");
-      button(p,"Simpan pembelian",true,()->{store.buy(id,val(sku),num(qty,1000000),num(cost,1000000000),val(ref));contact(id,true);});
-      try(Cursor x=store.query("SELECT p.id,p.at,name,p.qty,p.cost,p.returned,p.ref,p.operator FROM purchases p JOIN products ON product=products.id WHERE supplier=? ORDER BY p.id DESC",key)){
+      button(p,"Simpan pembelian",true,()->{store.buy(id,val(sku),num(qty,1000000),num(cost,1000000000),val(ref),debt.isChecked()?val(dueDate):null);contact(id,true);});
+      try(Cursor x=store.query("SELECT p.id,p.at,name,p.qty,p.cost,p.returned,p.ref,p.operator FROM purchases p JOIN products ON product=products.id WHERE supplier=? AND p.branch=(SELECT id FROM branches WHERE active=1) ORDER BY p.id DESC",key)){
         while(x.moveToNext()){
           long purchase=x.getLong(0),units=x.getLong(3),back=x.getLong(5);LinearLayout c=card();
           txt(c,"#"+purchase+" · "+x.getString(2)+" · "+rp((units-back)*x.getLong(4)),17,INK);
           hint(c,time(x.getLong(1))+" · "+x.getString(7)+" · "+x.getString(6)+"\n"+units+" × "+rp(x.getLong(4))+" · Retur "+back);
+          try(Cursor t=store.query("SELECT due,deadline FROM debts WHERE id=?",""+purchase)){
+            if(t.moveToFirst()){
+              long due=t.getLong(0);hint(c,"Utang "+rp(due)+" · "+t.getString(1));
+              try(Cursor y=store.query("SELECT at,amount,operator FROM payouts WHERE purchase=?",""+purchase)){
+                while(y.moveToNext())hint(c,time(y.getLong(0))+" · "+rp(y.getLong(1))+" · "+y.getString(2));
+              }
+              if(due>0&&store.manager())button(c,"Bayar utang",true,()->amount("Pembayaran supplier",n->{store.settle(purchase,n);contact(id,true);}));
+            }
+          }
           if(back<units)button(c,"Retur barang",false,()->amount("Retur unit",n->{store.giveBack(purchase,n);contact(id,true);}));
         }
       }
@@ -521,12 +546,94 @@ public class Kasir extends Activity {
     new AlertDialog.Builder(this).setTitle(title).setView(e).setNegativeButton("Batal",null)
       .setPositiveButton("Simpan",(d,i)->safe(()->save.accept(num(e,999999999999999L)))).show();
   }
+  void sites(){
+    page("Cabang & gudang",false);
+    LinearLayout p=card();txt(p,"Aktif · "+store.location(),19,INK);
+    hint(p,"Setiap cabang punya satu gudang. Harga dan katalog dipakai bersama di HP ini.");
+    if(store.owner()){
+      EditText name=field(p,"Nama cabang baru","",0);
+      button(p,"Tambah cabang",true,()->{store.addBranch(val(name));sites();});
+    }
+    try(Cursor x=store.query("SELECT id,name FROM branches WHERE active=0 ORDER BY name")){
+      while(x.moveToNext()){
+        long dst=x.getLong(0);String dest=x.getString(1);LinearLayout c=card();
+        txt(c,dest,18,INK);
+        if(store.manager())button(c,"Pindah ke "+dest,false,()->{store.switchBranch(dst);sites();});
+        button(c,"Kirim stok ke "+dest,false,()->{
+          page("Transfer ke "+dest,false);LinearLayout pane=card();
+          EditText sku=field(pane,"SKU atau barcode","",0),units=field(pane,"Unit dikirim","",1);
+          TextView info=hint(pane,"");
+          watch(sku,()->info.setText(store.text("SELECT coalesce(max(name||' · tersedia '||stock),'Cari barang') FROM products WHERE sku=?",val(sku))));
+          button(pane,"Simpan transfer",true,()->{store.transfer(dst,val(sku),num(units,1000000));sites();});
+          button(foot,"Kembali",false,this::sites);
+        });
+      }
+    }
+    try(Cursor x=store.query("SELECT t.at,a.name,b.name,p.name,units,t.operator FROM transfers t JOIN branches a ON a.id=t.src JOIN branches b ON b.id=t.dst JOIN products p ON p.id=t.product ORDER BY t.id DESC LIMIT 50")){
+      while(x.moveToNext())hint(body,time(x.getLong(0))+" · "+x.getString(5)+"\n"+x.getString(1)+" → "+x.getString(2)+" · "+x.getString(3)+" × "+x.getLong(4));
+    }
+    button(foot,"Kembali",false,this::settings);
+  }
+  void batch(boolean labels){
+    page(labels?"Label barcode A4":"Stok opname",false);
+    long branch=store.branch();LinearLayout c=card();
+    hint(c,labels?"Label 5 kolom × 12 baris. Pilih beberapa barang dan jumlah cetaknya.":"Isi stok fisik akhir. Angka 0 mengosongkan stok. Barang lain tetap.");
+    EditText note=labels?null:field(c,"Keterangan opname","",0);
+    EditText sku=field(c,"SKU atau barcode","",0),qty=field(c,labels?"Jumlah label":"Stok fisik",labels?"1":"",1);
+    TextView info=hint(c,"");watch(sku,()->info.setText(store.text("SELECT coalesce(max(name||' · stok '||stock),'Cari barang') FROM products WHERE sku=?",val(sku))));
+    Map<Long,Long> rows=new LinkedHashMap<>();
+    LinearLayout list=box(body,false);
+    Runnable refresh=()->{
+      list.removeAllViews();
+      for(long id:rows.keySet()){
+        String item=store.text("SELECT name||' · '||sku FROM products WHERE id=?",""+id);
+        Button line=button(list,item+" → "+rows.get(id)+"   ×",false,()->{rows.remove(id);});
+        line.setOnClickListener(v->{rows.remove(id);list.removeView(v);});
+      }
+    };
+    Runnable save=()->{
+      long item=store.number("SELECT coalesce(max(id),0) FROM products WHERE sku=?",val(sku));
+      require(item>0&&!val(qty).isEmpty(),"Periksa barcode dan jumlah.");
+      long n=num(qty,labels?1200:1000000);require(!labels||n>0,"Minimal satu label.");
+      rows.put(item,n);refresh.run();sku.setText("");qty.setText(labels?"1":"");sku.requestFocus();
+    };
+    enter(sku,()->focus(qty));enter(qty,save);button(c,"Tambahkan ke daftar",false,save);
+    button(foot,labels?"Cetak / PDF":"Terapkan opname",true,()->{
+      require(!rows.isEmpty(),"Daftar masih kosong.");
+      if(labels){Labels.print(this,rows);return;}
+      new AlertDialog.Builder(this).setTitle("Sesuaikan stok "+rows.size()+" barang di "+store.location()+"?").setNegativeButton("Batal",null)
+        .setPositiveButton("Simpan",(d,i)->safe(()->{store.countStock(branch,rows,val(note));catalog(false);})).show();
+    });
+    button(foot,"Kembali",false,this::settings);
+  }
+  void returns(long sale){
+    page("Retur "+invoice(sale),false);
+    try(Cursor x=store.query("SELECT i.id,name,qty-coalesce((SELECT sum(qty) FROM credits WHERE item=i.id),0) FROM items i WHERE sale=?",""+sale)){
+      while(x.moveToNext()){
+        long item=x.getLong(0),left=x.getLong(2);LinearLayout c=card();
+        txt(c,x.getString(1)+" · sisa "+left,17,INK);if(left<=0)continue;
+        EditText qty=field(c,"Unit kembali","",1),reason=field(c,"Alasan retur","",0);
+        button(c,"Periksa nilai retur",true,()->{
+          long units=num(qty,left);long[] q=store.quote(item,units);
+          new AlertDialog.Builder(this).setTitle("Kembalikan "+units+" unit ke stok?")
+            .setMessage("Kurangi piutang "+rp(q[0]-q[2])+"\nKembalikan uang secara manual "+rp(q[2]))
+            .setNegativeButton("Batal",null).setPositiveButton("Catat retur",(d,k)->safe(()->{store.returnSale(item,units,val(reason));receipt(sale);})).show();
+        });
+      }
+    }
+    button(foot,"Kembali",false,()->receipt(sale));
+  }
   void settings(){
     page("Toko",true);LinearLayout c=card();
     txt(c,store.text("SELECT store FROM owner"),20,INK);hint(c,store.role+" · "+store.user);
     button(c,"Keluar dan kunci",false,this::auth);
     LinearLayout tools=card();txt(tools,"Operasional",19,INK);
     if(store.cashier())button(tools,"Pelanggan & piutang",false,()->contacts(false));
+    if(store.inventory()){
+      button(tools,"Cabang & gudang",false,this::sites);
+      button(tools,"Stok opname",false,()->batch(false));
+      button(tools,"Label barcode",false,()->batch(true));
+    }
     if(store.inventory())button(tools,"Pembelian supplier",false,()->contacts(true));
     if(store.cashier())button(tools,"Printer Bluetooth",false,this::bluetooth);
     if(!store.owner())return;
@@ -537,11 +644,30 @@ public class Kasir extends Activity {
 
     LinearLayout data=card();txt(data,"Data lokal",19,INK);hint(data,"Simpan backup sebelum mengganti HP atau menghapus aplikasi. Data tidak disinkronkan dengan komputer.");
     button(data,"Buat backup",true,()->backup(true));button(data,"Pulihkan backup",false,()->backup(false));
-    hint(body,"Bizni Kasir 0.3.0 · SQLite · Tanpa internet");
+    hint(body,"Bizni Kasir 0.4.0 · SQLite · Tanpa internet");
+  }
+  void mapping(List<String[]> raw){
+    page("Kolom barang",false);
+    LinearLayout c=card();hint(c,"Periksa "+(raw.size()-1)+" baris untuk cabang "+store.location()+". Pilih kolom stok sesuai gudang asal.");
+    List<String> names=new ArrayList<>();List<Integer> cols=new ArrayList<>();
+    names.add("Tidak dipakai");cols.add(-1);
+    String[] header=raw.get(0);int[] idx=Sheets.defaults(header);
+    for(int i=0;i<header.length;i++)if(!header[i].trim().isEmpty()){
+      names.add(header[i]+" · "+raw.get(1)[i]);cols.add(i);
+    }
+    Spinner[] select=new Spinner[5];
+    for(int i=0;i<5;i++){hint(c,Sheets.HEADER[i]);select[i]=choose(c,names);select[i].setSelection(cols.indexOf(idx[i]));}
+    button(foot,"Periksa impor",true,()->{
+      for(int i=0;i<5;i++)idx[i]=cols.get(select[i].getSelectedItemPosition());
+      List<String[]> rows=Sheets.map(raw,idx);String[] first=rows.get(0);
+      new AlertDialog.Builder(this).setTitle("Tambahkan "+rows.size()+" barang?").setMessage("Contoh · "+first[1]+" · "+first[0]+"\nHarga Rp"+first[2]+" · Modal Rp"+first[3]+" · Stok "+first[4]+"\nSKU ganda membatalkan seluruh impor.")
+        .setNegativeButton("Batal",null).setPositiveButton("Impor",(d,k)->safe(()->background(()->{Sheets.insert(store,rows);return null;},()->catalog(false)))).show();
+    });
+    button(foot,"Batal",false,this::sheets);
   }
   void sheets(){
     store.permit(store.owner());page("Excel · Barang",false);LinearLayout p=card();
-    hint(p,"Ekspor untuk mendapatkan contoh .xlsx. Impor hanya barang baru. Kolom berurutan SKU, Nama, Harga, Modal, Stok. Format SKU sebagai teks dan angka sebagai bilangan bulat. Maksimal 10.000 barang.");
+    hint(p,"Ekspor untuk mendapatkan contoh .xlsx. Impor hanya barang baru. Mendukung ekspor SID Retail berformat Excel modern termasuk ekstensi .xls. Petakan kolom sebelum menyimpan. Format SKU sebagai teks dan angka sebagai bilangan bulat. Maksimal 10.000 barang.");
     button(p,"Ekspor barang",true,()->background(()->{pendingFile=Sheets.export(store);return null;},()->
       startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").putExtra(Intent.EXTRA_TITLE,"Barang.xlsx"),73)));
     button(p,"Impor barang baru",false,()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),74));
@@ -569,9 +695,7 @@ public class Kasir extends Activity {
     if(!store.owner())return;
     if(code==74){
       List<String[]> rows=new ArrayList<>();
-      background(()->{try(InputStream in=getContentResolver().openInputStream(data.getData())){rows.addAll(Sheets.parse(in));}return null;},()->
-        new AlertDialog.Builder(this).setTitle("Tambahkan "+rows.size()+" barang?").setMessage("Barang pertama · "+rows.get(0)[1]+" · "+rows.get(0)[0]).setNegativeButton("Batal",null)
-          .setPositiveButton("Impor",(d,k)->safe(()->background(()->{Sheets.insert(store,rows);return null;},()->catalog(false)))).show());
+      background(()->{try(InputStream in=getContentResolver().openInputStream(data.getData())){rows.addAll(Sheets.read(in));}return null;},()->mapping(rows));
       return;
     }
     final Uri uri=data.getData();final byte[] bytes=pendingFile;final String key=password;

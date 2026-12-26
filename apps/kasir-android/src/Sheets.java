@@ -49,6 +49,38 @@ final class Sheets {
     p.setInput(new ByteArrayInputStream(data),"UTF-8");return p;
   }
   static List<String[]> parse(InputStream in)throws Exception{
+    List<String[]> raw=read(in);
+    return map(raw,defaults(raw.get(0)));
+  }
+  static int[] defaults(String[] header){
+    int[] selected={-1,-1,-1,-1,-1};
+    String[][] names={{"SKU","KODE_BARCODE","BARCODE","KODE_BARANG"},{"NAMA","NAMA_BARANG"},{"HARGA","HARGA_TOKO_1","HARGA_JUAL"},{"MODAL","HPP","HARGA_BELI"},{"STOK","TOKO","STOCK"}};
+    for(int i=0;i<5;i++){
+      outer:for(String alias:names[i])for(int j=0;j<header.length;j++)
+        if(alias.equalsIgnoreCase(header[j].trim().replace(' ','_'))){selected[i]=j;break outer;}
+    }
+    return selected;
+  }
+  static List<String[]> map(List<String[]> raw,int[] idx){
+    Set<Integer> used=new HashSet<>();
+    for(int j=0;j<5;j++)require(idx[j]<0?j>2:used.add(idx[j]),"Pilih kolom SKU, nama dan harga yang berbeda.");
+    List<String[]> rows=new ArrayList<>();
+    for(int i=1;i<raw.size();i++){
+      String[] row=new String[5];
+      for(int j=0;j<5;j++){
+        String s=idx[j]<0?"":raw.get(i)[idx[j]].trim();
+        if(j>=2){
+          if(j>=3&&s.isEmpty())s="0";
+          try{s=Long.toString(new java.math.BigDecimal(s).longValueExact());}
+          catch(RuntimeException e){throw new IllegalArgumentException("Angka tidak valid pada baris "+(i+1));}
+        }
+        row[j]=s;
+      }
+      rows.add(row);
+    }
+    return rows;
+  }
+  static List<String[]> read(InputStream in)throws Exception{
     byte[] sheet=null,strings=null;int left=12000000;
     try(ZipInputStream z=new ZipInputStream(in)){
       ZipEntry e;byte[] chunk=new byte[8192];
@@ -59,7 +91,7 @@ final class Sheets {
         if(e.getName().equals("xl/sharedStrings.xml"))strings=b.toByteArray();
       }
     }
-    require(sheet!=null,"Pilih file .xlsx dengan sheet pertama berisi barang.");
+    require(sheet!=null,"Gunakan Excel modern (.xlsx atau ekspor SID berformat OOXML).");
     List<String> pool=new ArrayList<>();
     if(strings!=null){
       XmlPullParser p=parser(strings);StringBuilder item=new StringBuilder();
@@ -73,14 +105,14 @@ final class Sheets {
     String[] row=null;int col=-1;String type="";
     for(int t=p.next();t!=1;t=p.next()){
       String tag=p.getName();
-      if(t==2&&"row".equals(tag)){row=new String[]{"","","","",""};col=-1;}
+      if(t==2&&"row".equals(tag)){row=new String[26];Arrays.fill(row,"");col=-1;}
       if(row==null)continue;
       if(t==2&&"c".equals(tag)){
         String ref=p.getAttributeValue(null,"r");type=p.getAttributeValue(null,"t");
-        col=ref==null?col+1:ref.matches("[A-E][0-9]+")?ref.charAt(0)-65:5;
+        col=ref==null?col+1:ref.matches("[A-Z][0-9]+")?ref.charAt(0)-65:26;
       }
       if(t==2&&"f".equals(tag))throw new IllegalArgumentException("Ubah rumus menjadi nilai dahulu.");
-      if(t==2&&col>=0&&col<5&&("v".equals(tag)||"t".equals(tag))){
+      if(t==2&&col>=0&&col<26&&("v".equals(tag)||"t".equals(tag))){
         String s=p.nextText();row[col]+="s".equals(type)?pool.get(Integer.parseInt(s)):s;
         require(row[col].length()<=100,"Isi sel terlalu panjang.");
       }
@@ -89,7 +121,7 @@ final class Sheets {
         require(rows.size()<=10001,"Maksimal 10.000 barang.");row=null;
       }
     }
-    require(rows.size()>1&&Arrays.equals(rows.remove(0),HEADER),"Gunakan header SKU, Nama, Harga, Modal, Stok dan isi data.");
+    require(rows.size()>1,"Gunakan header SKU, Nama, Harga, Modal, Stok dan isi data.");
     return rows;
   }
   static void insert(Store db,List<String[]> rows){

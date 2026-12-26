@@ -36,6 +36,44 @@ public class Check extends Instrumentation {
     try{r.run();}catch(IllegalArgumentException ok){return;}
     throw new AssertionError("Invalid operation accepted");
   }
+  void retail(Store s)throws Exception{
+    s.addBranch("Pasar");
+    s.transfer(2,"0009",40);
+    reject(()->s.transfer(2,"0009",61));
+    check(s.number("SELECT stock FROM products WHERE sku='0009'")==60,"source after transfer");
+    s.switchBranch(2);
+    check(s.number("SELECT stock FROM products WHERE sku='0009'")==40,"target after transfer");
+    java.util.Map<Long,Long> counts=new java.util.LinkedHashMap<>();
+    counts.put(2L,37L);counts.put(1L,2L);s.countStock(2,counts,"Tutup");
+    check(s.number("SELECT sum(stock) FROM products")==39,"physical inventory");
+    s.buy(1,"0009",100,8000,"TEST","Besok");
+    s.settle(2,300000);reject(()->s.settle(2,500001));s.giveBack(2,2);
+    check(s.number("SELECT due FROM debts")==484000,"supplier balance");
+    s.quantity(2,3);reject(()->s.switchBranch(1));
+    long sale=s.checkout(s.token(),1000,10,64900,"Piutang","uji",2);
+    check(s.number("SELECT branch FROM sales WHERE id=?",""+sale)==2,"sale branch");
+    long item=s.number("SELECT id FROM items WHERE sale=?",""+sale);
+    s.collect(sale,30000);s.returnSale(item,1,"Salah warna");
+    check(s.number("SELECT due FROM balances WHERE id=?",""+sale)==13267,"net credit");
+    reject(()->s.cancel(sale,"bad"));reject(()->s.returnSale(item,3,"bad"));
+    s.returnSale(item,2,"Kembali");
+    check(s.number("SELECT sum(amount) FROM credits")==64900&&s.number("SELECT sum(cash) FROM credits")==30000,"rounding and refund");
+    check(s.number("SELECT stock FROM products WHERE sku='0009'")==135,"restocked");
+    byte[] backup=s.backup("offline-qa-123");
+    s.close();getTargetContext().deleteDatabase("kasir.sqlite");
+    Store copy=new Store(getTargetContext());copy.setup("Test","owner","123456");copy.restore(backup,"offline-qa-123");
+    check(copy.branch()==2&&copy.number("SELECT due FROM debts")==484000,"branch restore");
+    copy.switchBranch(1);
+    check(copy.number("SELECT stock FROM products WHERE sku='0009'")==60&&copy.number("SELECT count(*) FROM sales WHERE branch=2")==1,"isolated stock");
+    copy.close();
+    String[] h={"KODE_BARANG","KODE_BARCODE","NAMA","TOKO","HPP","HARGA_TOKO_1"};
+    String[] data={"X","00013","Contoh","-1","0","14000.0"};
+    String[] mapped=Sheets.map(java.util.Arrays.asList(h,data),Sheets.defaults(h)).get(0);
+    check(mapped[0].equals("00013")&&mapped[4].equals("-1")&&mapped[2].equals("14000"),"SID mapping");
+    android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(240,140,android.graphics.Bitmap.Config.ARGB_8888);
+    Labels.draw(new android.graphics.Canvas(bmp),new android.graphics.Paint(),"Contoh","00013",new com.google.zxing.oned.Code128Writer().encode("00013"),240,140);
+    int black=0;for(int col=0;col<240;col++)if(bmp.getPixel(col,40)!=0)black++;check(black>20&&black<220,"draw label");
+  }
   void operations(Store s)throws Exception{
     long sup=s.party("Supplier","Grosir","012");
     s.buy(sup,"00123",100,6000,"A");
@@ -69,7 +107,7 @@ public class Check extends Instrumentation {
     clone.restore(full,"offline-qa-123");
     check(clone.number("SELECT due FROM balances")==7000&&clone.number("SELECT returned FROM purchases")==2,"extended restore");
     clone.collect(sale,7000);check(clone.number("SELECT due FROM balances")==0,"settled");
-    clone.close();
+    retail(clone);
     com.google.zxing.common.BitMatrix matrix=new com.google.zxing.oned.Code128Writer().encode("00123",com.google.zxing.BarcodeFormat.CODE_128,480,120);
     byte[] frame=new byte[480*120];
     for(int y=0;y<120;y++)for(int x=0;x<480;x++)frame[y*480+x]=(byte)(matrix.get(x,y)?0:255);
