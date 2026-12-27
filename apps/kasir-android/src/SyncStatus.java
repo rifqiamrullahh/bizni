@@ -43,7 +43,7 @@ final class SyncStatus {
     strip=a.add(a.shell,new TextView(a),0);
     strip.setTag("sync-status");strip.setGravity(Gravity.CENTER_VERTICAL);
     strip.setMinHeight(a.dp(48));strip.setPadding(a.dp(16),a.dp(5),a.dp(12),a.dp(5));
-    strip.setTextSize(14);strip.setFocusable(true);
+    Ui.leading(a,strip,"wifi",Kasir.MUTED);strip.setTextSize(13);strip.setFocusable(true);
     strip.setOnClickListener(v->show());
     strip.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
       public void onViewAttachedToWindow(View v){v.post(tick);}
@@ -93,6 +93,7 @@ final class SyncStatus {
     String summary=status+"   ›\n"+(!enabled&&!client?"Ketuk untuk melihat status Wi-Fi":"Sinkron · "+when(last)+"   /   "+queue);
     strip.setTextColor(good?Kasir.GREEN:enabled||pending>0?0xff854500:Kasir.MUTED);
     strip.setBackgroundColor(good?0xffdef6ee:enabled||pending>0?0xfffff1d8:0xffe9eef5);
+    if(!enabled&&!client)summary="Mode mandiri   ·   Status Wi-Fi   ›";
     if(!summary.contentEquals(strip.getText()))strip.setText(summary);
     if(details!=null){
       String id=prefs.getString("device","");

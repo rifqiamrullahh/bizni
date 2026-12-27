@@ -1,4 +1,4 @@
-# Bizni Kasir WiFi · Android 0.9.0
+# Bizni Kasir WiFi · Android 0.10.0
 
 Aplikasi kasir mandiri untuk Android 8+. Semua transaksi disimpan lokal. Setelah pemilik memasangkan kedua HP, layanan Wi-Fi berjalan otomatis. Izin INTERNET Android diperlukan untuk koneksi TCP ke alamat privat. Tidak ada akun cloud, server internet atau komputer pusat.
 
@@ -102,3 +102,9 @@ Toko → Pembelian supplier → pilih supplier → Faktur pembelian baru. Tambah
 Manajer atau pemilik mengaktifkan member melalui Toko → Pelanggan & piutang. Pilih pelanggan saat membayar. Berlaku harga terendah per SKU di antara eceran, grosir jika mencapai kuantitas minimal, dan harga member aktif. Diskon per unit tambahan berlaku setelah harga khusus. Nota menyimpan harga akhir dan total potongan per unit.
 
 Laporan → Laba rugi menyajikan hasil usaha per cabang dan periode tanggal lokal inklusif. Penjualan setelah diskon termasuk piutang dikurangi retur dan pajak bersih, lalu HPP historis setelah retur serta pengeluaran tercatat. Pembelian stok, cicilan dan pelunasan utang tidak dihitung ulang. Nota batal dikeluarkan dari tanggal penjualan. Laba disembunyikan bila ada modal nol. Periksa antrean HP sebelum menggunakan rekap.
+
+## Tampilan 0.10.0
+
+Pemilik masuk ke Beranda cabang aktif. Grafik tujuh hari memakai omzet setelah retur termasuk pajak. Jumlah nota dan unit terjual mengabaikan pembatalan, unit ditampilkan sebelum retur. Laba usaha memakai perhitungan yang sama dengan Laporan. Ketuk Perbarui beranda atau buka kembali Beranda untuk memuat data baru.
+
+Navigasi bawah mengikuti hak akses. Pada lebar minimal 700 dp, Beranda dan Kasir memakai dua panel dengan gulir terpisah. Di HP ketik nama atau barcode untuk memfilter katalog. Kosongkan pencarian untuk melihat keranjang kembali. Bayar tetap tersedia di bawah. Uang pas, Rp50.000 dan Rp100.000 mengisi nominal tanpa langsung menyimpan. F8 dan Enter tetap didukung.

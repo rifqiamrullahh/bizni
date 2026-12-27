@@ -181,9 +181,15 @@ jobs:
         run: bash apps/kasir-android/test.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: bizni-android-unsigned-0.9.0
+          name: bizni-layout-0.10.0
+          path: apps/kasir-android/build/screens/*.png
+          if-no-files-found: error
+          retention-days: 5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bizni-android-unsigned-0.10.0
           path: |
-            apps/kasir-android/build/unsigned-90.apk
+            apps/kasir-android/build/unsigned-100.apk
             apps/kasir-android/build/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30

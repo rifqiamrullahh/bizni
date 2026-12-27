@@ -30,7 +30,7 @@ public class Check extends Instrumentation {
   void click(String s){Button b=find(app.shell,s);check(b!=null&&b.isEnabled(),"Missing "+s+" in "+app.screen);b.performClick();}
   void field(String name,String value){((EditText)app.shell.findViewWithTag(name)).setText(value);}
   void login()throws Exception{
-    waitScreen("Masuk ke toko");ui(()->{field("Nama pengguna","pemilik");field("PIN 6 angka","456789");click("Masuk");});waitScreen("Kasir");
+    waitScreen("Masuk ke toko");ui(()->{field("Nama pengguna","pemilik");field("PIN 6 angka","456789");click("Masuk");});waitScreen("Beranda");ui(()->click("Kasir"));waitScreen("Kasir");
   }
   static void reject(Runnable r){
     try{r.run();}catch(IllegalArgumentException ok){return;}
@@ -350,16 +350,59 @@ public class Check extends Instrumentation {
     ui(()->{click("Toko");click("Backup harian");click("Uji pemulihan file");});
     waitScreen("Uji pemulihan");
   }
+  void capture(String name)throws Exception{
+    waitForIdleSync();Thread.sleep(480);
+    android.graphics.Bitmap[] bit=new android.graphics.Bitmap[1];
+    ui(()->{
+      check(app.shell.getWidth()>0&&app.shell.getHeight()>0,"window measured");
+      if(app.navBar!=null){
+        check(app.navBar.isShown()&&app.navBar.getBottom()<=app.shell.getHeight(),"bottom nav bounds");
+        for(int j=0;j<app.navBar.getChildCount();j++){
+          View tab=app.navBar.getChildAt(j);
+          check(tab.getWidth()>=app.dp(48)&&tab.getHeight()>=app.dp(48),"navigation touch area");
+        }
+      }
+      bit[0]=android.graphics.Bitmap.createBitmap(app.shell.getWidth(),app.shell.getHeight(),android.graphics.Bitmap.Config.ARGB_8888);
+      app.shell.draw(new android.graphics.Canvas(bit[0]));
+    });
+    try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(getTargetContext().getExternalFilesDir(null),phase+"-"+name+".png"))){
+      check(bit[0].compress(android.graphics.Bitmap.CompressFormat.PNG,100,out),"save screenshot");
+    }finally{bit[0].recycle();}
+  }
+  void layoutTest(boolean tablet)throws Exception{
+    Store demo=new Store(getTargetContext(),null);
+    demo.setup("Toko Contoh","pemilik","123456");demo.openShift(100000);
+    String[] products={"Batik Parang","Kemeja Lurik","Selendang","Tas kanvas","Blus katun","Kain cap","Dompet batik"};
+    for(int i=0;i<products.length;i++)demo.product(0,"B00"+(i+1),products[i],85000+i*10000,50000,i==5?0:100);
+    int[] units={6,3,9,7,13,8,15};
+    for(int i=0;i<7;i++){
+      demo.quantity(1,units[i]);long id=demo.checkout(demo.token(),0,0,units[i]*85000,"Tunai","");
+      java.util.Calendar cal=Profit.day();cal.add(java.util.Calendar.DATE,i-6);cal.add(java.util.Calendar.HOUR,10);
+      demo.sql("UPDATE sales SET at=? WHERE id=?",cal.getTimeInMillis(),id);
+    }
+    demo.quantity(1,2);demo.quantity(2,1);
+    ui(()->{app.store.close();app.store=demo;app.logged=true;Home.show(app);});
+    check(app.wide()==tablet,"responsive breakpoint");
+    check(app.panes.getChildCount()==(tablet?2:1),"home columns");
+    capture("home");
+    ui(()->{check(((TextView)app.shell.findViewWithTag("today-sales")).getText().toString().equals(app.rp(1275000)),"dashboard sales");click("Kasir");});
+    check(app.panes.getChildCount()==(tablet?2:1),"register columns");
+    capture("pos");
+    ui(()->{field("Cari atau pindai barcode","B003");click("Selendang");check(demo.subtotal()==370000,"search and add");click("Bayar");click("Uang pas");check(((EditText)app.shell.findViewWithTag("Uang diterima")).getText().toString().equals("370000"),"exact payment");app.onBackPressed();click("Toko");});
+    capture("settings");
+    ui(()->{app.store.role="Kasir";app.pos();check(find(app.shell,"Beranda")==null&&find(app.shell,"Laporan")==null,"restricted navigation");});
+  }
   public void onStart(){
     Bundle result=new Bundle();
     try{
       Intent i=new Intent(getTargetContext(),Kasir.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
       app=(Kasir)startActivitySync(i);waitForIdleSync();
       Store db=app.store;
-      if("setup".equals(phase)){
+      if("phone".equals(phase)||"tablet".equals(phase)){layoutTest("tablet".equals(phase));}
+      else if("setup".equals(phase)){
         waitScreen("Buat toko");
         ui(()->{field("Nama toko","Toko Uji");field("Nama pengguna","pemilik");field("PIN 6 angka","456789");field("Ulangi PIN","456789");click("Buat toko & masuk");});
-        waitScreen("Kasir");
+        waitScreen("Beranda");ui(()->click("Kasir"));waitScreen("Kasir");
         ui(()->{click("Tambah barang");field("Nama barang","Kain");field("SKU atau barcode","00123");field("Harga jual","12000");field("Harga modal","7000");field("Stok awal","100");click("Simpan barang");click("Kasir");click("Kain");click("+");});
         ui(()->{
           check(app.shell.findViewWithTag("sync-status")!=null,"cashier status");

@@ -35,7 +35,16 @@ adb shell svc data disable
 adb shell settings put global airplane_mode_on 1
 adb shell cmd connectivity airplane-mode enable
 adb shell settings get global airplane_mode_on | grep -q 1
-for phase in setup pay backup restart lan background; do
+for phase in setup pay backup restart lan phone tablet background; do
+  if [[ "$phase" == phone ]]; then
+    adb shell wm size 720x1520
+    adb shell wm density 320
+    sleep 2
+  elif [[ "$phase" == tablet ]]; then
+    adb shell wm size 1600x1200
+    adb shell wm density 240
+    sleep 2
+  fi
   if [[ "$phase" == backup ]]; then
     adb shell am force-stop id.bizni.kasir.offline
     timeout 60 adb shell am instrument -w -r -e phase crash id.bizni.kasir.test/id.bizni.kasir.Check || true
@@ -44,11 +53,20 @@ for phase in setup pay backup restart lan background; do
   fi
   if [[ "$phase" == pay ]]; then
     timeout 50 adb install -r build/main.apk
-    adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=90 '
+    adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=100 '
   fi
   adb shell am force-stop id.bizni.kasir.offline
   timeout 100 adb shell am instrument -w -r -e phase "$phase" id.bizni.kasir.test/id.bizni.kasir.Check | tee build/result
   grep -q "PASS Bizni offline $phase" build/result
+  if [[ "$phase" == phone || "$phase" == tablet ]]; then
+    mkdir -p build/screens
+    for screen in home pos settings; do
+      adb pull "/sdcard/Android/data/id.bizni.kasir.offline/files/$phase-$screen.png" build/screens/
+    done
+    adb shell wm size reset
+    adb shell wm density reset
+    sleep 2
+  fi
 done
 
 # Android must start the previously paired service without a launcher activity.
