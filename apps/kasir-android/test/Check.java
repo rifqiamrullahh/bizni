@@ -245,7 +245,7 @@ public class Check extends Instrumentation {
     DailyBackup.schedule(ctx);
     check(ctx.getSystemService(android.app.job.JobScheduler.class).getPendingJob(DailyBackup.JOB).isPersisted(),"persistent job");
     DailyBackup.stopDaily(ctx);
-    byte[] bytes=DailyBackup.scheduled(ctx,pass);
+    byte[] bytes=Store.scheduled(ctx,pass);
     java.io.File f=new java.io.File(ctx.getCacheDir(),"test.bzk");
     android.net.Uri uri=android.net.Uri.fromFile(f);
     DailyBackup.write(ctx,uri,bytes);
