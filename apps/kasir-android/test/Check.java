@@ -387,7 +387,7 @@ public class Check extends Instrumentation {
     }
     demo.quantity(1,2);demo.quantity(2,1);
     ui(()->{app.store.close();app.store=demo;app.logged=true;Home.show(app);});
-    check(app.wide()==tablet,"responsive breakpoint");
+    check(app.wide()==tablet,"responsive breakpoint "+app.getResources().getConfiguration()+" width "+app.shell.getWidth());
     check(app.panes.getChildCount()==(tablet?2:1),"home columns");
     capture("home");
     ui(()->{check(((TextView)app.shell.findViewWithTag("today-sales")).getText().toString().equals(app.rp(1275000)),"dashboard sales");click("Kasir");});

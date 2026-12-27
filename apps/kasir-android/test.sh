@@ -8,7 +8,7 @@ export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 sys="system-images;android-30;default;x86_64"
 timeout 300 sdkmanager "$sys" "emulator"
-echo no | avdmanager create avd --force --name store --package "$sys"
+echo no | avdmanager create avd --force --name store --device pixel_5 --package "$sys"
 if [[ ! -f "$ANDROID_AVD_HOME/store.ini" ]]; then
   profile=$(find "$HOME" -type f -name store.ini -print -quit)
   test -n "$profile"
@@ -41,10 +41,11 @@ for phase in setup pay backup restart lan phone tablet background; do
     adb shell wm density 320
     sleep 2
   elif [[ "$phase" == tablet ]]; then
-    adb shell wm size 1600x1200
-    adb shell wm density 240
+    adb shell wm size 1200x900
+    adb shell wm density 160
     sleep 2
   fi
+  adb shell wm size; adb shell wm density
   if [[ "$phase" == backup ]]; then
     adb shell am force-stop id.bizni.kasir.offline
     timeout 60 adb shell am instrument -w -r -e phase crash id.bizni.kasir.test/id.bizni.kasir.Check || true

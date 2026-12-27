@@ -180,6 +180,7 @@ jobs:
       - name: Exercise offline store, upgrade and sync on Android emulator
         run: bash apps/kasir-android/test.sh
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: bizni-layout-0.10.0
           path: apps/kasir-android/build/screens/*.png
