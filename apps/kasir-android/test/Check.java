@@ -365,8 +365,13 @@ public class Check extends Instrumentation {
       bit[0]=android.graphics.Bitmap.createBitmap(app.shell.getWidth(),app.shell.getHeight(),android.graphics.Bitmap.Config.ARGB_8888);
       app.shell.draw(new android.graphics.Canvas(bit[0]));
     });
-    try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(getTargetContext().getExternalFilesDir(null),phase+"-"+name+".png"))){
+    try(java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
       check(bit[0].compress(android.graphics.Bitmap.CompressFormat.PNG,100,out),"save screenshot");
+      String data=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
+      for(int i=0;i<data.length();i+=8192){
+        Bundle packet=new Bundle();packet.putString("picture",name+" "+data.substring(i,Math.min(data.length(),i+8192)));
+        sendStatus(2,packet);
+      }
     }finally{bit[0].recycle();}
   }
   void layoutTest(boolean tablet)throws Exception{

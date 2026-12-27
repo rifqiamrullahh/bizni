@@ -56,12 +56,13 @@ for phase in setup pay backup restart lan phone tablet background; do
     adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=100 '
   fi
   adb shell am force-stop id.bizni.kasir.offline
-  timeout 100 adb shell am instrument -w -r -e phase "$phase" id.bizni.kasir.test/id.bizni.kasir.Check | tee build/result
+  timeout 100 adb shell am instrument -w -r -e phase "$phase" id.bizni.kasir.test/id.bizni.kasir.Check | tee build/result | grep -v "^INSTRUMENTATION_STATUS: picture="
   grep -q "PASS Bizni offline $phase" build/result
   if [[ "$phase" == phone || "$phase" == tablet ]]; then
     mkdir -p build/screens
     for screen in home pos settings; do
-      adb pull "/sdcard/Android/data/id.bizni.kasir.offline/files/$phase-$screen.png" build/screens/
+      sed -n "s/^INSTRUMENTATION_STATUS: picture=$screen //p" build/result | tr -d '\r\n' | base64 -d > "build/screens/$phase-$screen.png"
+      test -s "build/screens/$phase-$screen.png"
     done
     adb shell wm size reset
     adb shell wm density reset
