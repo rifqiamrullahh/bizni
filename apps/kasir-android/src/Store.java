@@ -24,7 +24,8 @@ final class Store extends SQLiteOpenHelper {
     return true;
   }
   public void onConfigure(SQLiteDatabase db){db.setForeignKeyConstraintsEnabled(true);}
-  public void onCreate(SQLiteDatabase db){
+  public void onCreate(SQLiteDatabase db){createSchema(db,7);}
+  void createSchema(SQLiteDatabase db,int version){
     db.execSQL("CREATE TABLE owner(id INTEGER PRIMARY KEY CHECK(id=1),store TEXT NOT NULL,username TEXT NOT NULL,salt BLOB NOT NULL,hash BLOB NOT NULL,failures INTEGER DEFAULT 0,retry INTEGER DEFAULT 0,negative INTEGER DEFAULT 0)");
     db.execSQL("CREATE TABLE products(id INTEGER PRIMARY KEY,sku TEXT UNIQUE COLLATE NOCASE NOT NULL,name TEXT NOT NULL,price INTEGER NOT NULL CHECK(price>=0),cost INTEGER NOT NULL CHECK(cost>=0),stock INTEGER NOT NULL)");
     db.execSQL("CREATE TABLE moves(id INTEGER PRIMARY KEY,product INTEGER REFERENCES products(id),at INTEGER NOT NULL,qty INTEGER NOT NULL,reason TEXT NOT NULL)");
@@ -35,7 +36,7 @@ final class Store extends SQLiteOpenHelper {
     db.execSQL("CREATE TABLE expenses(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,note TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0))");
     db.execSQL("CREATE TABLE draft(id INTEGER PRIMARY KEY CHECK(id=1),token TEXT NOT NULL)");
     db.execSQL("INSERT INTO draft VALUES(1,?)",new Object[]{UUID.randomUUID().toString()});
-    onUpgrade(db,1,7);
+    onUpgrade(db,1,version);
   }
   static final String[] ROLES={"Kasir","Gudang","Manajer","Admin"};
   String role="",user="";
@@ -171,7 +172,7 @@ final class Store extends SQLiteOpenHelper {
       db.execSQL("CREATE TABLE outgoing(token TEXT PRIMARY KEY REFERENCES sales(token))");
       db.execSQL("CREATE TABLE references_lan(token TEXT PRIMARY KEY REFERENCES sales(token),receipt TEXT UNIQUE)");
     }
-    if(from<7)migrate7(db);
+    if(from<7&&to>=7)migrate7(db);
     if(from<6)SyncHistory.create(db);
     if(from<5){
       db.execSQL("CREATE TABLE changes(id INTEGER PRIMARY KEY,rev TEXT,received TEXT)");

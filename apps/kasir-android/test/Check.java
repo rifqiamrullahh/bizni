@@ -37,6 +37,21 @@ public class Check extends Instrumentation {
     throw new AssertionError("Invalid operation accepted");
   }
   void shiftTest()throws Exception{
+    String file="migration-v6.sqlite";
+    getTargetContext().deleteDatabase(file);
+    try(Store upgraded=new Store(getTargetContext(),file)){
+      try(android.database.sqlite.SQLiteDatabase old=getTargetContext().openOrCreateDatabase(file,0,null)){
+        upgraded.createSchema(old,6);
+        old.execSQL("INSERT INTO products VALUES(1,'SKU','Produk lama',12000,1000,8)");
+        old.execSQL("INSERT INTO cart VALUES(1,2)");
+        old.execSQL("INSERT INTO sales VALUES(1,'old',1,12000,0,0,12000,15000,'Tunai','',null,null,1)");
+        old.execSQL("INSERT INTO items VALUES(1,1,1,'Produk lama','SKU',1,12000,1000)");
+        old.setVersion(6);
+      }
+      check(upgraded.subtotal()==24000&&upgraded.number("SELECT total-bank FROM sales")==12000&&
+        upgraded.number("SELECT price-cut FROM items")==12000&&upgraded.shift()==0,"upgrade schema v6");
+      upgraded.integrity();
+    }
     try(Store s=new Store(getTargetContext(),null);Store copy=new Store(getTargetContext(),null)){
       s.setup("Shift","owner","123456");
       s.product(0,"D","Batik",50000,20000,10);
@@ -219,7 +234,7 @@ public class Check extends Instrumentation {
     c.quantity(1,1);connect(h,c);
     check(hp.getLong(prefix+"count",-1)==1&&hp.getLong(prefix+"synced",0)==synced&&c.pending()==1&&c.subtotal()==10000,"heartbeat preserves cart");
     String peer=cp.getString("device","");
-    check(h.number("SELECT count(*) FROM unconfirmed WHERE peer=? AND token=? AND amount=30000 AND lines=? AND method='Tunai'",peer,tok,"Kain × 3")==1,"pending receipt details");
+    check(h.number("SELECT count(*) FROM unconfirmed WHERE peer=? AND token=? AND amount=30000 AND lines=? AND method='Tunai + Transfer'",peer,tok,"Kain × 3")==1,"pending receipt details");
     long last=h.number("SELECT seen FROM tills WHERE peer=?",peer);
     SyncHistory.expire(h,last+89999);
     check(h.number("SELECT count(*) FROM timeline WHERE event='Terputus'")==0,"not disconnected early");
