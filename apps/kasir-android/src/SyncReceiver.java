@@ -11,7 +11,8 @@ public final class SyncReceiver extends BroadcastReceiver {
     String action=event.getAction();
     if(!Intent.ACTION_BOOT_COMPLETED.equals(action)
        && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action))return;
-    if(context.getSystemService(UserManager.class).isUserUnlocked())
-      AutoSync.start(context);
+    if(context.getSystemService(UserManager.class).isUserUnlocked()){
+      AutoSync.start(context);DailyBackup.resume(context);
+    }
   }
 }

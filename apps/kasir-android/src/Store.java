@@ -354,15 +354,47 @@ final class Store extends SQLiteOpenHelper {
   // Portable, authenticated data backup. The replacement device retains its own owner PIN.
   byte[] backup(String secret)throws Exception{
     permit(owner());
-    return seal(snapshot(),secret);
+    return archive(secret);
+  }
+  void integrity(){
+    require("ok".equals(text("PRAGMA quick_check")),"Pemeriksaan database gagal. Simpan salinan lama.");
+    try(Cursor c=query("PRAGMA foreign_key_check")){
+      require(!c.moveToFirst(),"Relasi data tidak lengkap.");
+    }
+  }
+  static final String[] HISTORY={"tills","timeline","unconfirmed"};
+  private byte[] archive(String secret)throws Exception{
+    JSONObject doc;
+    SQLiteDatabase source=db();source.beginTransactionNonExclusive();
+    try{
+      integrity();
+      doc=exportRows().put("version",5).put("savedAt",System.currentTimeMillis());
+      for(String table:HISTORY)doc.put(table,rows(table));
+      source.setTransactionSuccessful();
+    }finally{source.endTransaction();}
+    return seal(doc,secret);
+  }
+  static byte[] scheduled(Context context,String secret)throws Exception{
+    try(Store s=new Store(context)){
+      return s.archive(secret);
+    }
   }
   JSONObject snapshot()throws Exception{
     permit(owner()||linkedWorker);
+    return exportRows();
+  }
+  private JSONObject exportRows()throws Exception{
     JSONObject doc=new JSONObject().put("version",4).put("store",text("SELECT store FROM owner")).put("negative",number("SELECT negative FROM owner"));
     JSONArray sites=new JSONArray();
     try(Cursor x=query("SELECT id,name,active FROM branches ORDER BY id")){while(x.moveToNext())sites.put(new JSONArray().put(x.getLong(0)).put(x.getString(1)).put(x.getInt(2)));}
     doc.put("sites",sites);
-    for(String table:TABLES){
+    for(String table:TABLES)doc.put(table,rows(table));
+    JSONArray queue=new JSONArray(),refs=new JSONArray();
+    try(Cursor x=query("SELECT token FROM outgoing")){while(x.moveToNext())queue.put(x.getString(0));}
+    try(Cursor x=query("SELECT token,receipt FROM references_lan")){while(x.moveToNext())refs.put(new JSONArray().put(x.getString(0)).put(x.getString(1)));}
+    return doc.put("group",group()).put("replica",satellite()).put("queue",queue).put("refs",refs);
+  }
+  private JSONArray rows(String table)throws Exception{
       JSONArray rows=new JSONArray();
       try(Cursor c=query("SELECT * FROM "+table+" ORDER BY 1")){
         while(c.moveToNext()){
@@ -375,12 +407,7 @@ final class Store extends SQLiteOpenHelper {
           rows.put(row);
         }
       }
-      doc.put(table,rows);
-    }
-    JSONArray queue=new JSONArray(),refs=new JSONArray();
-    try(Cursor x=query("SELECT token FROM outgoing")){while(x.moveToNext())queue.put(x.getString(0));}
-    try(Cursor x=query("SELECT token,receipt FROM references_lan")){while(x.moveToNext())refs.put(new JSONArray().put(x.getString(0)).put(x.getString(1)));}
-    return doc.put("group",group()).put("replica",satellite()).put("queue",queue).put("refs",refs);
+    return rows;
   }
   static byte[] seal(JSONObject doc,String secret)throws Exception{
     require(secret.length()>=8,"Kata sandi minimal 8 karakter.");
@@ -402,7 +429,7 @@ final class Store extends SQLiteOpenHelper {
   }
   void importDoc(JSONObject doc,boolean sync)throws Exception{
     permit(owner()||(sync&&linkedWorker));
-    require(doc.getInt("version")>=1&&doc.getInt("version")<=4,"Versi backup tidak sesuai.");
+    require(doc.getInt("version")>=1&&doc.getInt("version")<=(sync?4:5),"Versi backup tidak sesuai.");
     SQLiteDatabase database=db();database.beginTransaction();
     try{
       if(sync){
@@ -423,7 +450,12 @@ final class Store extends SQLiteOpenHelper {
         }
       }
       for(String table:TABLES)require(number("SELECT count(*) FROM "+table)==0,"Pulihkan hanya ke toko kosong agar data tidak tertimpa.");
-      for(String table:TABLES){
+      List<String> source=new ArrayList<>(Arrays.asList(TABLES));
+      if(!sync){
+        for(String table:HISTORY)require(number("SELECT count(*) FROM "+table)==0,"Gunakan toko kosong tanpa riwayat sinkronisasi.");
+        if(doc.getInt("version")==5)source.addAll(Arrays.asList(HISTORY));
+      }
+      for(String table:source){
         if(doc.getInt("version")==1&&table.equals("parties"))break;
         if(doc.getInt("version")<3&&table.equals("bins"))break;
         JSONArray rows=doc.getJSONArray(table);
@@ -440,13 +472,17 @@ final class Store extends SQLiteOpenHelper {
       }
       sql("UPDATE branches SET active=1 WHERE id=?",active);branch();
       sql("UPDATE owner SET store=?,negative=?",doc.getString("store"),doc.getInt("negative"));
-      if(doc.getInt("version")==4){
+      if(doc.getInt("version")>=4){
         sql("UPDATE network SET store_id=?,replica=?,synced=?",doc.getString("group"),(sync||doc.getBoolean("replica"))?1:0,sync?System.currentTimeMillis():0);
         JSONArray queue=doc.getJSONArray("queue"),refs=doc.getJSONArray("refs");
         for(int i=0;i<queue.length();i++)sql("INSERT INTO outgoing VALUES(?)",queue.getString(i));
         for(int i=0;i<refs.length();i++)sql("INSERT INTO references_lan VALUES(?,?)",refs.getJSONArray(i).getString(0),refs.getJSONArray(i).getString(1));
       }
       sql("UPDATE changes SET received=?",sync?doc.optString("revision",""):"");
+      if(!sync){
+        sql("UPDATE tills SET online=0");
+        integrity();
+      }
       rotate();database.setTransactionSuccessful();
     }finally{database.endTransaction();}
   }

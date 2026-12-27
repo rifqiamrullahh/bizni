@@ -1,6 +1,13 @@
-# Bizni Kasir WiFi · Android 0.6.4
+# Bizni Kasir WiFi · Android 0.7.0
 
 Aplikasi kasir mandiri untuk Android 8+. Semua transaksi disimpan lokal. Setelah pemilik memasangkan kedua HP, layanan Wi-Fi berjalan otomatis. Izin INTERNET Android diperlukan untuk koneksi TCP ke alamat privat. Tidak ada akun cloud, server internet atau komputer pusat.
+
+## Backup harian dan pemulihan
+
+1. Masuk sebagai pemilik di setiap HP. Toko → Backup harian. Pilih jam setelah toko tutup, tentukan kata sandi, lalu pilih subfolder lokal seperti Dokumen/Bizni. Android meminta izin folder. File pertama langsung dibuat dan dibaca ulang. Pilih folder yang mengizinkan baca, tulis dan ganti nama.
+2. Android menjadwalkan pemeriksaan berkala sekitar 30 menit sekali, tanpa jaringan. Waktu aktual bergantung pada baterai dan penjadwalan Android. Jika terlewat, aplikasi mengejar jadwal terakhir. Cek waktu sukses atau kegagalan di Toko. File lama tidak dihapus. Salin secara rutin ke media terpisah. Abaikan file .part dari penulisan terputus.
+3. Simpan kata sandi di tempat aman terpisah. Pengaturan jadwal memakai Android Keystore. Uji pemulihan file menggunakan database sementara. Backup mencakup data operasional, keranjang, antrean dan riwayat sinkronisasi. Akun, PIN dan kunci pasangan tetap lokal. File lama tanpa riwayat tetap bisa dipulihkan.
+4. Setelah aplikasi berhenti mendadak, buka kembali tanpa menghapus data. Cek nota dan stok sebelum mengulang pembayaran. Gunakan Periksa database. Jika data hilang, pulihkan file .bzk terakhir yang lolos uji pada profil kosong di HP terpisah. Jangan menimpa data aktif. Buat ulang akun dan pasangan, lalu aktifkan kembali jadwal. Transaksi setelah backup terakhir tidak ada dalam file tersebut.
 
 ## Pindah dari aplikasi uji
 
@@ -8,7 +15,7 @@ Paket baru id.bizni.kasir.offline dapat dipasang bersama versi uji id.bizni.kasi
 
 ## Riwayat di HP utama
 
-Pemilik membuka Toko → Riwayat sinkronisasi atau mengetuk indikator di kasir lalu Riwayat. Pilih nama HP. Perbarui untuk memuat laporan terbaru. Riwayat dimulai setelah pembaruan dan tersimpan lokal di HP utama, tidak termasuk backup atau salinan ke HP lain. Terputus dicatat 90 detik setelah kabar terakhir, bukan waktu pasti Wi-Fi terputus. Jika aplikasi tidak berjalan selama interval tersebut, waktu putus merupakan perkiraan dari jeda laporan.
+Pemilik membuka Toko → Riwayat sinkronisasi atau mengetuk indikator di kasir lalu Riwayat. Pilih nama HP. Perbarui untuk memuat laporan terbaru. Riwayat dimulai setelah pembaruan dan tersimpan lokal di HP utama, termasuk backup 0.7.0 tetapi tidak dikirim saat sinkronisasi Wi-Fi. Terputus dicatat 90 detik setelah kabar terakhir, bukan waktu pasti Wi-Fi terputus. Jika aplikasi tidak berjalan selama interval tersebut, waktu putus merupakan perkiraan dari jeda laporan.
 
 Rincian antrean memerlukan versi 0.6.4 di kedua HP. Laporan mencantumkan nomor nota, waktu transaksi pada HP kasir, operator, barang, jumlah, metode dan total. Nota baru saat tidak ada koneksi belum dapat diketahui HP utama. Setelah dikonfirmasi, nota keluar dari antrean dan tersedia di Laporan.
 

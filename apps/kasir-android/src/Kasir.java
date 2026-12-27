@@ -123,7 +123,7 @@ public class Kasir extends Activity {
   public void onCreate(Bundle state){
     super.onCreate(state);store=new Store(this);shell=new LinearLayout(this);shell.setOrientation(1);shell.setBackgroundColor(BG);
     shell.setOnApplyWindowInsetsListener((v,i)->{v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;});
-    setContentView(shell);auth();AutoSync.start(this);
+    setContentView(shell);auth();AutoSync.start(this);DailyBackup.resume(this);
   }
   public void onStop(){unregisterReceiver(refreshWifi);Lan lan=session;if(lan!=null)lan.stop();lastPause=SystemClock.elapsedRealtime();super.onStop();}
   public void onResume(){super.onResume();if(logged&&!busy&&lastPause>0&&SystemClock.elapsedRealtime()-lastPause>300000)auth();}
@@ -162,7 +162,7 @@ public class Kasir extends Activity {
       background(()->{if(init)store.setup(shop,owner,secret);else store.login(owner,secret);return null;},()->{logged=true;askAlerts();if(store.cashier())pos();else if(store.inventory())catalog(false);else settings();});
     };
     button(c,init?"Buat toko & masuk":"Masuk",true,submit);enter(init?confirm:pin,submit);
-    hint(body,"Bizni Kasir 0.6.4 · Offline");
+    hint(body,"Bizni Kasir 0.7.0 · Offline");
   }
   void product(long id){
     page(id==0?"Tambah barang":"Ubah barang",false);LinearLayout c=card();
@@ -788,8 +788,11 @@ public class Kasir extends Activity {
 
     }
     LinearLayout data=card();txt(data,"Data lokal",19,INK);hint(data,"Simpan backup sebelum mengganti HP atau menghapus aplikasi. Data tidak disinkronkan dengan komputer.");
-    button(data,"Buat backup",true,()->backup(true));if(!store.satellite())button(data,"Pulihkan backup",false,()->backup(false));
-    hint(body,"Bizni Kasir 0.6.4 · SQLite · Tanpa internet");
+    SharedPreferences schedule=DailyBackup.prefs(this);
+    if(schedule.contains("failed"))txt(data,"Backup harian gagal. Periksa folder.",16,RED);
+    button(data,"Backup harian",true,this::daily);
+    button(data,"Buat backup",false,()->backup(true));if(!store.satellite())button(data,"Pulihkan backup",false,()->backup(false));
+    hint(body,"Bizni Kasir 0.7.0 · SQLite · Tanpa internet");
   }
   void mapping(List<String[]> raw){
     page("Kolom barang",false);
@@ -818,6 +821,47 @@ public class Kasir extends Activity {
     button(p,"Impor barang baru",false,()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),74));
     button(foot,"Kembali",false,this::settings);
   }
+  int dailyHour=21;
+  void daily(){
+    store.permit(store.owner());page("Backup harian",false);
+    SharedPreferences p=DailyBackup.prefs(this);
+    LinearLayout c=card();boolean enabled=p.contains("folder");
+    txt(c,enabled?"Backup otomatis aktif":"Belum diaktifkan",19,enabled?GREEN:INK);
+    if(enabled){
+      hint(c,"Folder · "+android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(p.getString("folder",""))));
+      hint(c,"Terakhir berhasil · "+time(p.getLong("last",0))+"\n"+p.getString("file",""));
+      if(p.contains("failed"))txt(c,"Gagal pada "+time(p.getLong("failed",0))+". Periksa ruang kosong dan pilih ulang folder.",15,RED);
+      button(c,"Backup sekarang",true,()->background(()->{DailyBackup.runBackup(this,true);return null;},this::daily));
+      button(c,"Nonaktifkan jadwal",false,()->background(()->{DailyBackup.stopDaily(this);return null;},this::daily));
+    }
+    LinearLayout setup=card();
+    hint(setup,"Pilih jam setelah toko tutup. Android bisa menunda saat HP hemat daya. File lama tetap disimpan. Periksa ruang kosong secara rutin.");
+    ArrayList<String> hours=new ArrayList<>();for(int i=0;i<24;i++)hours.add(String.format(Locale.ROOT,"%02d.00",i));
+    Spinner hour=choose(setup,hours);hour.setSelection(p.getInt("hour",21));
+    EditText pass=field(setup,"Kata sandi backup","",3),again=field(setup,"Ulangi kata sandi","",3);
+    hint(setup,"Gunakan minimal 8 karakter dan simpan kata sandi di tempat lain. Pilih subfolder lokal, misalnya Dokumen/Bizni. Backup pertama dibuat langsung.");
+    button(setup,enabled?"Ganti folder atau jadwal":"Pilih folder dan aktifkan",true,()->{
+      String key=pass.getText().toString();
+      require(key.length()>=8&&key.equals(again.getText().toString()),"Periksa panjang dan konfirmasi kata sandi.");
+      dailyHour=hour.getSelectedItemPosition();password=key;
+      startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        |Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PREFIX_URI_PERMISSION),75);
+    });
+    button(c,"Uji pemulihan file",false,this::verifyBackup);
+    button(c,"Periksa database",false,()->background(()->{store.integrity();return null;},()->new AlertDialog.Builder(this)
+      .setTitle("Pemeriksaan selesai").setMessage("Struktur dan relasi database valid.").setPositiveButton("Tutup",null).show()));
+    button(foot,"Kembali",false,this::settings);
+  }
+  void verifyBackup(){
+    page("Uji pemulihan",false);LinearLayout c=card();
+    hint(c,"File akan dipulihkan ke database sementara tanpa mengubah toko aktif.");
+    EditText pass=field(c,"Kata sandi backup","",3);
+    button(c,"Pilih file .bzk",true,()->{
+      require(pass.length()>=8,"Minimal 8 karakter.");password=pass.getText().toString();
+      startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),76);
+    });
+    button(foot,"Kembali",false,this::daily);
+  }
   void backup(boolean save){
     page(save?"Buat backup":"Pulihkan backup",false);
     LinearLayout c=card();
@@ -845,15 +889,27 @@ public class Kasir extends Activity {
     }
     final Uri uri=data.getData();final byte[] bytes=pendingFile;final String key=password;
     pendingFile=null;password="";
+    if(code==75&&!key.isEmpty()){
+      background(()->{DailyBackup.configure(this,uri,dailyHour,key);return null;},this::daily);return;
+    }
+    if(code==76&&!key.isEmpty()){
+      String[] summary={""};
+      background(()->{
+        try(Store test=new Store(this,null)){
+          test.setup("Uji","lokal","000000");
+          test.restore(DailyBackup.read(this,uri),key);
+          summary[0]=test.text("SELECT store FROM owner")+"\n"+test.number("SELECT count(*) FROM products")+" barang · "+
+            test.number("SELECT count(*) FROM sales")+" nota\n"+test.number("SELECT count(*) FROM timeline")+" peristiwa sinkronisasi";
+        }
+        return null;
+      },()->new AlertDialog.Builder(this).setTitle("Uji pemulihan berhasil").setMessage(summary[0]).setPositiveButton("Tutup",null).show());return;
+    }
     background(()->{
-      if((code==71||code==73)&&bytes!=null){
+      if(code==71&&bytes!=null)DailyBackup.write(this,uri,bytes);
+      else if(code==73&&bytes!=null){
         try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){out.write(bytes);}
       }else if(code==72&&!key.isEmpty()){
-        try(InputStream in=getContentResolver().openInputStream(uri);ByteArrayOutputStream buf=new ByteArrayOutputStream()){
-          byte[] block=new byte[8192];int size;
-          while((size=in.read(block))!=-1){require(buf.size()+size<=16000028,"Backup terlalu besar.");buf.write(block,0,size);}
-          store.restore(buf.toByteArray(),key);
-        }
+        store.restore(DailyBackup.read(this,uri),key);
       }else throw new IOException();
       return null;
     },()->{settings();Toast.makeText(this,code==73?"Excel tersimpan":code==71?"Backup tersimpan":"Data dipulihkan",Toast.LENGTH_LONG).show();});

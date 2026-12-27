@@ -35,10 +35,16 @@ adb shell svc data disable
 adb shell settings put global airplane_mode_on 1
 adb shell cmd connectivity airplane-mode enable
 adb shell settings get global airplane_mode_on | grep -q 1
-for phase in setup pay restart lan background; do
+for phase in setup pay backup restart lan background; do
+  if [[ "$phase" == backup ]]; then
+    adb shell am force-stop id.bizni.kasir.offline
+    timeout 60 adb shell am instrument -w -r -e phase crash id.bizni.kasir.test/id.bizni.kasir.Check || true
+    adb logcat -d -s BizniQA:I >build/crash-test
+    grep -q UNCOMMITTED build/crash-test
+  fi
   if [[ "$phase" == pay ]]; then
     timeout 50 adb install -r build/main.apk
-    adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=64 '
+    adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=70 '
   fi
   adb shell am force-stop id.bizni.kasir.offline
   timeout 100 adb shell am instrument -w -r -e phase "$phase" id.bizni.kasir.test/id.bizni.kasir.Check | tee build/result

@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="id.bizni.kasir.offline" android:versionCode="64" android:versionName="0.6.4">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="id.bizni.kasir.offline" android:versionCode="70" android:versionName="0.7.0">
  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
  <uses-feature android:name="android.hardware.camera" android:required="false"/>
  <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
@@ -14,6 +14,7 @@
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <application android:label="Bizni Kasir WiFi" android:icon="@drawable/bizni" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+  <service android:name="id.bizni.kasir.DailyBackup" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
   <receiver android:name="id.bizni.kasir.SyncReceiver" android:exported="false">
    <intent-filter>
     <action android:name="android.intent.action.BOOT_COMPLETED"/>

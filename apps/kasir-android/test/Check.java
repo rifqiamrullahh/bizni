@@ -196,6 +196,13 @@ public class Check extends Instrumentation {
     check(h.number("SELECT count(*) FROM unconfirmed")==1,"durable queue report");
     connect(h,c);
     check(h.number("SELECT count(*) FROM timeline WHERE event='Terhubung kembali'")==1,"reconnected");
+    try(Store saved=new Store(getTargetContext(),null)){
+      saved.setup("Uji","tester","123456");
+      saved.restore(h.backup("offline-qa-123"),"offline-qa-123");
+      check(saved.number("SELECT count(*) FROM timeline WHERE event='Terhubung kembali'")==1&&
+        saved.number("SELECT count(*) FROM unconfirmed")==1&&saved.number("SELECT online FROM tills")==0,"sync history restore");
+      check(!h.snapshot().has("timeline"),"history not shared over LAN");
+    }
     c.clear();
     h.quantity(1,2);h.checkout(h.token(),0,0,20000,"Tunai","");
     String key=Lan.code(),challenge=Lan.nonce();
@@ -228,6 +235,37 @@ public class Check extends Instrumentation {
     check(revoked&&!h.linkedWorker&&!c.linkedWorker,"revoked device");
     old.close();h.close();c.close();
   }
+  void backupCheck(Store db)throws Exception{
+    android.content.Context ctx=getTargetContext();
+    String pass="tes-offline-123";
+    check(pass.equals(DailyBackup.unwrap(DailyBackup.wrap(pass))),"keystore round trip");
+    java.util.Calendar cal=java.util.Calendar.getInstance();
+    cal.set(2026,11,27,21,0,0);cal.set(java.util.Calendar.MILLISECOND,0);long t=cal.getTimeInMillis();
+    check(DailyBackup.due(t,t-10000,21)&&!DailyBackup.due(t+3600000,t,21)&&DailyBackup.due(t+86400000L,t,21),"daily schedule");
+    DailyBackup.schedule(ctx);
+    check(ctx.getSystemService(android.app.job.JobScheduler.class).getPendingJob(DailyBackup.JOB).isPersisted(),"persistent job");
+    DailyBackup.stopDaily(ctx);
+    byte[] bytes=DailyBackup.scheduled(ctx,pass);
+    java.io.File f=new java.io.File(ctx.getCacheDir(),"test.bzk");
+    android.net.Uri uri=android.net.Uri.fromFile(f);
+    DailyBackup.write(ctx,uri,bytes);
+    try(Store test=new Store(ctx,null)){
+      test.setup("Restore","test","123456");
+      byte[] bad=DailyBackup.read(ctx,uri);bad[bad.length-1]^=1;
+      boolean refused=false;
+      try{test.restore(bad,pass);}catch(Exception e){refused=true;}
+      check(refused&&test.empty(),"damaged archive");
+      org.json.JSONObject broken=Store.open(bytes,pass);
+      broken.getJSONArray("timeline").put(new org.json.JSONArray().put(1));
+      refused=false;
+      try{test.importDoc(broken,false);}catch(Exception e){refused=true;}
+      check(refused&&test.empty(),"restore rollback");
+      test.restore(DailyBackup.read(ctx,uri),pass);
+      check(test.number("SELECT stock FROM products")==98&&test.number("SELECT count(*) FROM sales")==1,"file restored");
+    }finally{f.delete();}
+    ui(()->{click("Toko");click("Backup harian");click("Uji pemulihan file");});
+    waitScreen("Uji pemulihan");
+  }
   public void onStart(){
     Bundle result=new Bundle();
     try{
@@ -257,6 +295,17 @@ public class Check extends Instrumentation {
         check(db.number("SELECT count(*) FROM sales")==1&&db.number("SELECT stock FROM products")==98,"one sale");
         ui(()->{click("Transaksi baru");click("Laporan");});
         waitScreen("Laporan");
+      }else if("crash".equals(phase)){
+        login();
+        db.db().beginTransaction();
+        db.sql("UPDATE products SET stock=0");
+        db.sql("DELETE FROM moves");
+        android.util.Log.i("BizniQA","UNCOMMITTED");
+        android.os.Process.killProcess(android.os.Process.myPid());
+      }else if("backup".equals(phase)){
+        login();db.integrity();
+        check(db.number("SELECT stock FROM products")==98&&db.number("SELECT count(*) FROM moves")==2,"crash rollback");
+        backupCheck(db);
       }else if("lan".equals(phase)){syncTest();}
       else if("background".equals(phase)){
         android.content.Context context=getTargetContext();
