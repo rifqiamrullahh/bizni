@@ -36,6 +36,38 @@ public class Check extends Instrumentation {
     try{r.run();}catch(IllegalArgumentException ok){return;}
     throw new AssertionError("Invalid operation accepted");
   }
+  void retail9()throws Exception{
+    try(Store s=new Store(getTargetContext(),null);Store copy=new Store(getTargetContext(),null)){
+      s.setup("Toko","owner","123456");
+      s.saveProduct(0,"A","Batik",10000,2000,0,5,3,9000,8000);
+      s.saveProduct(0,"B","Kain",30000,1000,1,2,2,20000,25000);
+      long vendor=s.party("Supplier","Grosir",""),buyer=s.party("Pelanggan","Ani","");
+      s.membership(buyer,true);
+      Store.Line first=new Store.Line("A",100,4000),second=new Store.Line("B",2,10000);
+      reject(()->s.receive(1,vendor,java.util.Arrays.asList(first,new Store.Line("Z",1,1)),"F1",null));
+      check(s.number("SELECT count(*) FROM purchases")==0&&s.number("SELECT stock FROM products WHERE id=1")==0,"rollback invoice");
+      s.receive(1,vendor,java.util.Arrays.asList(first,second),"F1","Besok");
+      reject(()->s.receive(1,vendor,java.util.Arrays.asList(first,second),"f1","Besok"));
+      check(s.number("SELECT count(DISTINCT batch) FROM purchases")==1&&s.number("SELECT stock FROM products WHERE id=1")==100,"100 units");
+      reject(()->s.payInvoice(1,420001));check(s.number("SELECT count(*) FROM payouts")==0,"rollback payout");
+      s.payInvoice(1,405000);check(s.number("SELECT sum(due) FROM debts")==15000,"allocate invoice");
+      s.openShift(0);s.quantity(1,2);
+      check(s.subtotal()==20000&&s.subtotal(buyer)==16000,"member price");
+      s.quantity(2,2);check(s.subtotal(buyer)==56000,"cheaper bulk");
+      s.quantity(2,0);s.quantity(1,3);check(s.subtotal()==27000,"bulk at threshold");
+      s.discountItem(1,500);s.checkout(s.token(),0,10,25000,"Tunai","",buyer);
+      s.returnSale(1,1,"Retur");
+      s.sql("INSERT INTO expenses(at,note,amount) VALUES(?,?,?)",System.currentTimeMillis(),"Bensin",1000);
+      s.product(1,"A","Batik",10000,6000,0);
+      Profit p=new Profit(s,0,Long.MAX_VALUE);
+      check(p.sales==24750&&p.returns==8250&&p.tax==1500&&p.revenue==15000&&p.cost==8000&&p.gross==7000&&p.net==6000,"historic cost and net profit");
+      check(new Profit(s,0,1).net==0,"period");
+      reject(()->s.countStock(1,java.util.Collections.singletonMap(1L,99L),"Tes",java.util.Collections.singletonMap(1L,100L)));
+      check(s.number("SELECT stock FROM products WHERE id=1")==98,"stale count rejected");
+      copy.setup("Backup","owner","123456");copy.restore(s.backup("password9"),"password9");
+      check(copy.number("SELECT bulk_qty FROM products WHERE id=1")==3&&copy.number("SELECT member FROM parties WHERE id=2")==1&&new Profit(copy,0,Long.MAX_VALUE).net==6000,"backup tiers and profit");
+    }
+  }
   void shiftTest()throws Exception{
     String file="migration-v6.sqlite";
     getTargetContext().deleteDatabase(file);
@@ -222,8 +254,10 @@ public class Check extends Instrumentation {
     cp.edit().putString("label","Kasir 2").commit();
     hp.edit().putString("label","Meja utama").commit();
     h.setup("Toko","owner","123456");c.setup("Kosong","local","654321");
-    h.product(0,"0001","Kain",10000,4000,10);
+    h.saveProduct(0,"0001","Kain",10000,4000,10,2,5,9000,8000);
+    h.membership(h.party("Pelanggan","Member",""),true);
     connect(h,c);check(c.satellite()&&c.number("SELECT stock FROM products")==10,"paired");
+    check(c.number("SELECT member_price FROM products")==8000&&c.number("SELECT member FROM parties")==1,"sync pricing");
     c.openShift(1000);h.openShift(0);c.quantity(1,3);reject(()->Lan.ready(c));String tok=c.token();
     c.checkout(tok,0,0,30000,Store.MIX,"",0,10000);
     check(c.pending()==1,"offline queued");
@@ -347,6 +381,8 @@ public class Check extends Instrumentation {
         check(db.number("SELECT count(*) FROM sales")==1&&db.number("SELECT stock FROM products")==98,"one sale");
         ui(()->{click("Transaksi baru");click("Laporan");});
         waitScreen("Laporan");
+        ui(()->{click("Laba rugi");click("Bulan lalu");click("Hari ini");click("Kembali ke laporan");});
+        waitScreen("Laporan");
       }else if("crash".equals(phase)){
         login();
         db.db().beginTransaction();
@@ -357,7 +393,7 @@ public class Check extends Instrumentation {
       }else if("backup".equals(phase)){
         login();db.integrity();
         check(db.number("SELECT stock FROM products")==98&&db.number("SELECT count(*) FROM moves")==2,"crash rollback");
-        check(db.expected(db.shift())==124000,"shift survived crash");shiftTest();backupCheck(db);
+        check(db.expected(db.shift())==124000,"shift survived crash");shiftTest();retail9();backupCheck(db);
       }else if("lan".equals(phase)){syncTest();}
       else if("background".equals(phase)){
         android.content.Context context=getTargetContext();

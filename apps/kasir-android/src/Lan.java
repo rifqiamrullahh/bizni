@@ -150,7 +150,7 @@ final class Lan {
     require(!db.satellite(),"Hanya HP utama dapat menerima.");
     socket.setSoTimeout(30000);String challenge=nonce();
     JSONObject hello=new JSONObject().put("challenge",challenge).put("group",db.group());
-    hello.put("split",true).put("history",true).put("label",SyncStatus.name(prefs)).put("occupied",db.number("SELECT count(*) FROM cart")>0);
+    hello.put("tiers",true).put("split",true).put("history",true).put("label",SyncStatus.name(prefs)).put("occupied",db.number("SELECT count(*) FROM cart")>0);
     String device=pairedId==null?nonce():pairedId,secret=code()+code();
     if(pairing!=null)hello.put("device",device).put("secret",secret);
     write(socket,Store.seal(hello,code));
@@ -183,7 +183,7 @@ final class Lan {
     android.content.SharedPreferences pairing=automatic?null:prefs;
     socket.setSoTimeout(30000);String reply=nonce();
     JSONObject hello=read(socket,code);String group=hello.getString("group");
-    require(hello.optBoolean("split"),"Perbarui aplikasi HP utama ke 0.8.0.");
+    require(hello.optBoolean("tiers"),"Perbarui aplikasi HP utama ke 0.9.0.");
     String host=hello.optString("label","HP utama");
     if(automatic&&hello.has("occupied")&&(hello.getBoolean("occupied")||db.number("SELECT count(*) FROM cart")>0)){
       require(db.group().equals(group),"Identitas toko berbeda.");

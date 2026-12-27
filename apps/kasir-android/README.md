@@ -1,4 +1,4 @@
-# Bizni Kasir WiFi · Android 0.8.0
+# Bizni Kasir WiFi · Android 0.9.0
 
 Aplikasi kasir mandiri untuk Android 8+. Semua transaksi disimpan lokal. Setelah pemilik memasangkan kedua HP, layanan Wi-Fi berjalan otomatis. Izin INTERNET Android diperlukan untuk koneksi TCP ke alamat privat. Tidak ada akun cloud, server internet atau komputer pusat.
 
@@ -92,3 +92,13 @@ Perbarui semua HP mulai dari HP utama. Buat backup setiap HP dahulu. Buka shift 
 Kas seharusnya menghitung modal awal, penjualan tunai bersih setelah kembalian, bagian tunai pembayaran kombinasi, serta penerimaan cicilan. Dikurangi pengeluaran, dana retur yang dibayar tunai dan pembatalan bagian tunai selama shift di HP tersebut. Catat pengeluaran, retur tunai dan pembatalan pada HP yang mengeluarkan uang. Pembelian stok dan pembayaran supplier dianggap terpisah dari laci kasir.
 
 Tahan transaksi menyimpan barang, jumlah dan diskon per unit tanpa memesan stok. Lanjutkan melalui Tertahan dengan keranjang kosong. Harga mengikuti katalog terbaru. Diskon rupiah per unit harus di bawah harga jual. Diskon nota diterapkan setelah diskon barang, sebelum pajak. Untuk Tunai + Transfer masukkan uang tunai yang diterima dan nominal transfer yang sudah dikonfirmasi secara manual. Kelebihan dibayar kembali tunai.
+
+## Stok, faktur dan harga 0.9.0
+
+Cadangkan dahulu, selesaikan sinkronisasi, lalu perbarui HP utama dan semua HP kasir. Batas stok dan harga khusus diatur pada Barang. Pantau stok menampilkan barang minus, habis atau mencapai batas, serta nilai stok positif di cabang aktif. Opname membandingkan stok ketika baris ditambahkan dengan stok saat penyimpanan. Hitung ulang dan tambahkan kembali baris yang berubah.
+
+Toko → Pembelian supplier → pilih supplier → Faktur pembelian baru. Tambah satu baris per SKU, maksimal 500 SKU. SKU sama memperbarui baris. Periksa jumlah dan harga per unit. Daftar yang belum disimpan hanya ada selama layar terbuka. Nomor faktur jika diisi harus unik per cabang dan supplier. Penyimpanan sekaligus memperbarui stok dan harga modal terakhir pada katalog bersama. Pembayaran tempo per faktur dialokasikan menurut urutan baris. Retur tempo dibatasi sisa utang per baris.
+
+Manajer atau pemilik mengaktifkan member melalui Toko → Pelanggan & piutang. Pilih pelanggan saat membayar. Berlaku harga terendah per SKU di antara eceran, grosir jika mencapai kuantitas minimal, dan harga member aktif. Diskon per unit tambahan berlaku setelah harga khusus. Nota menyimpan harga akhir dan total potongan per unit.
+
+Laporan → Laba rugi menyajikan hasil usaha per cabang dan periode tanggal lokal inklusif. Penjualan setelah diskon termasuk piutang dikurangi retur dan pajak bersih, lalu HPP historis setelah retur serta pengeluaran tercatat. Pembelian stok, cicilan dan pelunasan utang tidak dihitung ulang. Nota batal dikeluarkan dari tanggal penjualan. Laba disembunyikan bila ada modal nol. Periksa antrean HP sebelum menggunakan rekap.

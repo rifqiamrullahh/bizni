@@ -14,7 +14,7 @@ final class Store extends SQLiteOpenHelper {
   static final String[] TABLES={"products","moves","sales","items","expenses","cart","parties","detail","collections","purchases","refunds","bins","transfers","terms","payouts","credits"};
   static final String[] METHODS={"Tunai","Transfer","QRIS","Piutang","Tunai + Transfer"};
   Store(Context context){this(context,"kasir.sqlite");}
-  Store(Context context,String file){super(context,file,null,7);}
+  Store(Context context,String file){super(context,file,null,8);}
   boolean satellite(){return number("SELECT replica FROM network")==1;}
   String group(){return text("SELECT store_id FROM network");}
   long pending(){return number("SELECT count(*) FROM outgoing");}
@@ -24,7 +24,7 @@ final class Store extends SQLiteOpenHelper {
     return true;
   }
   public void onConfigure(SQLiteDatabase db){db.setForeignKeyConstraintsEnabled(true);}
-  public void onCreate(SQLiteDatabase db){createSchema(db,7);}
+  public void onCreate(SQLiteDatabase db){createSchema(db,8);}
   void createSchema(SQLiteDatabase db,int version){
     db.execSQL("CREATE TABLE owner(id INTEGER PRIMARY KEY CHECK(id=1),store TEXT NOT NULL,username TEXT NOT NULL,salt BLOB NOT NULL,hash BLOB NOT NULL,failures INTEGER DEFAULT 0,retry INTEGER DEFAULT 0,negative INTEGER DEFAULT 0)");
     db.execSQL("CREATE TABLE products(id INTEGER PRIMARY KEY,sku TEXT UNIQUE COLLATE NOCASE NOT NULL,name TEXT NOT NULL,price INTEGER NOT NULL CHECK(price>=0),cost INTEGER NOT NULL CHECK(cost>=0),stock INTEGER NOT NULL)");
@@ -106,13 +106,18 @@ final class Store extends SQLiteOpenHelper {
     });
   }
   void countStock(long site,Map<Long,Long> counts,String note){
+    countStock(site,counts,note,null);
+  }
+  void countStock(long site,Map<Long,Long> counts,String note,Map<Long,Long> before){
     permit(inventory());require(!counts.isEmpty()&&!note.isEmpty(),"Isi stok fisik dan keterangan.");
     atomic(()->{
       require(site==branch(),"Cabang berubah.");
       for(Map.Entry<Long,Long> row:counts.entrySet()){
         long id=row.getKey(),actual=row.getValue();
         require(actual>=0&&actual<=1000000,"Jumlah fisik tidak valid.");
-        long delta=actual-number("SELECT stock FROM products WHERE id=?",""+id);
+        long current=number("SELECT stock FROM products WHERE id=?",""+id);
+        require(before==null||Long.valueOf(current).equals(before.get(id)),"Stok berubah saat opname. Hitung ulang barang yang berubah.");
+        long delta=actual-current;
         if(delta!=0)adjust(id,delta,"Opname · "+note+" · "+user);
       }
     });
@@ -183,6 +188,82 @@ final class Store extends SQLiteOpenHelper {
         db.execSQL("CREATE TRIGGER revision_"+table+op+" AFTER "+op+" ON "+table+" BEGIN UPDATE changes SET rev=hex(randomblob(16)) WHERE id=1; END");
       }
     }
+    if(from<8&&to>=8)migrate8(db);
+  }
+  static void migrate8(SQLiteDatabase db){
+    for(String name:new String[]{"reorder","bulk_qty","bulk_price","member_price"})
+      db.execSQL("ALTER TABLE products ADD COLUMN "+name+" INTEGER NOT NULL DEFAULT 0 CHECK("+name+">=0)");
+    db.execSQL("ALTER TABLE parties ADD COLUMN member INTEGER NOT NULL DEFAULT 0 CHECK(member IN (0,1))");
+    db.execSQL("ALTER TABLE purchases ADD COLUMN batch INTEGER NOT NULL DEFAULT 0");
+    db.execSQL("UPDATE purchases SET batch=id");
+    db.execSQL("CREATE INDEX purchase_batch ON purchases(batch)");
+    db.execSQL("CREATE INDEX supplier_ref ON purchases(supplier,branch,ref COLLATE NOCASE)");
+    db.execSQL("UPDATE changes SET rev=hex(randomblob(16)),received=''");
+  }
+  void saveProduct(long id,String sku,String name,long price,long cost,long stock,long reorder,long min,long bulk,long member){
+    require(reorder>=0&&reorder<=1000000&&min>=0&&min<=1000000&&bulk>=0&&member>=0&&bulk<=price&&member<=price,"Periksa batas stok dan harga khusus.");
+    require((min==0&&bulk==0)||(min>=2&&bulk>0),"Isi harga grosir dan minimal 2 unit, atau kosongkan keduanya.");
+    atomic(()->{
+      product(id,sku,name,price,cost,stock);
+      sql("UPDATE products SET reorder=?,bulk_qty=?,bulk_price=?,member_price=? WHERE sku=?",reorder,min,bulk,member,sku);
+    });
+  }
+  void membership(long id,boolean enabled){
+    permit(manager()&&!satellite());
+    atomic(()->{
+      require(number("SELECT count(*) FROM parties WHERE kind='Pelanggan' AND id=?",""+id)==1,"Pelanggan tidak ditemukan.");
+      sql("UPDATE parties SET member=? WHERE id=?",enabled?1:0,id);rotate();
+    });
+  }
+  static final String TIER="min(price,CASE WHEN bulk_price>0 AND qty>=bulk_qty THEN bulk_price ELSE price END,CASE WHEN member_price>0 AND EXISTS(SELECT 1 FROM parties WHERE id=? AND member=1 AND kind='Pelanggan') THEN member_price ELSE price END)";
+  static final String BASKET=" FROM cart JOIN products ON products.id=cart.product";
+  long subtotal(long customer){
+    return number("SELECT coalesce(sum(qty*("+TIER+"-cut)),0)"+BASKET,""+customer);
+  }
+  static final class Line {
+    final String sku;final long units,cost;
+    Line(String sku,long units,long cost){
+      require(!sku.trim().isEmpty()&&units>0&&units<=1000000&&cost>0&&cost<=1000000000,"Isi SKU, jumlah dan harga beli satuan.");
+      this.sku=sku.trim();this.units=units;this.cost=cost;
+    }
+  }
+  void receive(long site,long supplier,List<Line> lines,String reference,String deadline){
+    permit(inventory());
+    require(!lines.isEmpty(),"Tambahkan barang ke faktur.");
+    String ref=reference.trim();
+    atomic(()->{
+      require(branch()==site,"Cabang berubah. Periksa faktur kembali.");
+      require(number("SELECT count(*) FROM parties WHERE id=? AND kind='Supplier'",""+supplier)==1,"Pilih supplier.");
+      require(ref.isEmpty()||number("SELECT count(*) FROM purchases WHERE supplier=? AND branch=? AND ref=? COLLATE NOCASE",""+supplier,""+site,ref)==0,"Nomor faktur sudah tersimpan untuk supplier ini.");
+      long batch=0,now=System.currentTimeMillis(),total=0;
+      Set<Long> seen=new HashSet<>();
+      for(Line line:lines){
+        long product=number("SELECT coalesce(max(id),0) FROM products WHERE sku=?",line.sku);
+        require(product>0,"SKU tidak ditemukan · "+line.sku);
+        require(seen.add(product),"SKU ganda · "+line.sku);
+        total=Math.addExact(total,line.units*line.cost);
+        sql("INSERT INTO purchases(supplier,product,at,qty,cost,ref,operator) VALUES(?,?,?,?,?,?,?)",supplier,product,now,line.units,line.cost,ref,user);
+        long id=number("SELECT last_insert_rowid()");
+        if(batch==0)batch=id;
+        sql("UPDATE purchases SET batch=? WHERE id=?",batch,id);
+        if(deadline!=null)sql("INSERT INTO terms VALUES(?,?)",id,deadline);
+        sql("UPDATE products SET cost=? WHERE id=?",line.cost,product);
+        adjust(product,line.units,"Faktur #"+batch+" · "+ref+" · "+user);
+      }
+    });
+  }
+  void payInvoice(long batch,long amount){
+    permit(manager()&&!satellite());
+    atomic(()->{
+      long left=amount;
+      require(left>0,"Isi nominal pembayaran.");
+      try(Cursor c=query("SELECT d.id,d.due FROM debts d JOIN purchases p ON d.id=p.id WHERE p.batch=? AND p.branch=? AND d.due>0 ORDER BY d.id",""+batch,""+branch())){
+        while(left>0&&c.moveToNext()){
+          long part=Math.min(left,c.getLong(1));settle(c.getLong(0),part);left-=part;
+        }
+      }
+      require(left==0,"Pembayaran melebihi utang faktur.");
+    });
   }
   static final String[] LOCAL={"shifts","drawer","held","held_items"};
   static void migrate7(SQLiteDatabase db){
@@ -248,7 +329,7 @@ final class Store extends SQLiteOpenHelper {
   void discountItem(long id,long amount){
     permit(cashier());
     atomic(()->{
-      require(amount>=0&&amount<number("SELECT price FROM products JOIN cart ON product=id WHERE id=?",""+id),"Diskon per unit harus di bawah harga jual.");
+      require(amount>=0&&amount<number("SELECT "+TIER+BASKET+" WHERE product=?","0",""+id),"Diskon per unit harus di bawah harga jual.");
       sql("UPDATE cart SET cut=? WHERE product=?",amount,id);rotate();
     });
   }
@@ -271,18 +352,7 @@ final class Store extends SQLiteOpenHelper {
     buy(supplier,sku,units,cost,ref,null);
   }
   void buy(long supplier,String sku,long units,long cost,String ref,String deadline){
-    permit(inventory());
-    require(units>0&&units<=1000000&&cost>0&&cost<=1000000000,"Isi jumlah dan harga beli satuan.");
-    atomic(()->{
-      require(number("SELECT count(*) FROM parties WHERE id=? AND kind='Supplier'",""+supplier)==1,"Pilih supplier.");
-      long product=number("SELECT coalesce(max(id),0) FROM products WHERE sku=?",sku);
-      require(product>0,"SKU tidak ditemukan.");
-      sql("INSERT INTO purchases(supplier,product,at,qty,cost,ref,operator) VALUES(?,?,?,?,?,?,?)",supplier,product,System.currentTimeMillis(),units,cost,ref,user);
-      long id=number("SELECT last_insert_rowid()");
-      if(deadline!=null)sql("INSERT INTO terms VALUES(?,?)",id,deadline);
-      sql("UPDATE products SET cost=? WHERE id=?",cost,product);
-      adjust(product,units,"Pembelian #"+id+" · "+ref);
-    });
+    receive(branch(),supplier,Collections.singletonList(new Line(sku,units,cost)),ref,deadline);
   }
   void giveBack(long id,long qty){
     permit(inventory());
@@ -379,7 +449,7 @@ final class Store extends SQLiteOpenHelper {
   }
   void clear(){
     permit(cashier());atomic(()->{sql("DELETE FROM cart");rotate();});}
-  long subtotal(){return number("SELECT coalesce(sum(qty*(price-cut)),0) FROM cart JOIN products ON products.id=cart.product");}
+  long subtotal(){return subtotal(0);}
   static long total(long sub,long disc,long tax){
     require(disc>=0&&disc<=sub&&tax>=0&&tax<=100,"Periksa diskon dan pajak (0–100%).");
     long base=sub-disc;
@@ -398,11 +468,11 @@ final class Store extends SQLiteOpenHelper {
       long prior=number("SELECT coalesce(max(id),0) FROM sales WHERE token=?",token);
       if(prior!=0){result[0]=prior;return;}
       checkShift();
-      require(number("SELECT count(*) FROM cart JOIN products ON product=id WHERE cut>=price")==0,"Periksa diskon barang.");
+      require(number("SELECT count(*)"+BASKET+" WHERE cut>="+TIER,""+customer)==0,"Diskon tambahan terlalu besar untuk harga khusus. Kurangi diskon barang.");
       require(token.equals(token()),"Keranjang berubah. Buka ulang pembayaran.");
       require(number("SELECT count(*) FROM cart")>0,"Keranjang kosong.");
       require(number("SELECT negative FROM owner")==1||number("SELECT count(*) FROM cart JOIN products ON product=products.id WHERE stock<qty")==0,"Stok kurang. Periksa jumlah atau aktifkan stok minus di Toko.");
-      long sub=subtotal(),sum=total(sub,discount,percent);
+      long sub=subtotal(customer),sum=total(sub,discount,percent);
       validateBank(method,sum,bank);
       require(Arrays.asList(METHODS).contains(method)&&paid>=sum,"Uang diterima kurang.");
       require(!method.equals("Piutang")||customer>0,"Pilih pelanggan untuk piutang.");
@@ -417,7 +487,7 @@ final class Store extends SQLiteOpenHelper {
         sql("INSERT INTO references_lan VALUES(?,?)",token,"HP-"+token.replace("-","").substring(0,16).toUpperCase(Locale.ROOT));
       }
       sql("INSERT INTO detail VALUES(?,?,?)",sale,customer==0?null:customer,user);
-      sql("INSERT INTO items(sale,product,name,sku,qty,price,cost,cut) SELECT ?,product,name,sku,qty,price-cut,cost,cut FROM cart JOIN products ON product=products.id",sale);
+      sql("INSERT INTO items(sale,product,name,sku,qty,price,cost,cut) SELECT ?,product,name,sku,qty,"+TIER+"-cut,cost,price-("+TIER+"-cut)"+BASKET,sale,customer,customer);
       sql("INSERT INTO moves(product,at,qty,reason) SELECT product,?,-qty,? FROM cart",now,"Penjualan #"+sale);
       sql("UPDATE products SET stock=stock-(SELECT qty FROM cart WHERE product=products.id) WHERE id IN(SELECT product FROM cart)");
       sql("DELETE FROM cart");rotate();result[0]=sale;
@@ -460,7 +530,7 @@ final class Store extends SQLiteOpenHelper {
     SQLiteDatabase source=db();source.beginTransactionNonExclusive();
     try{
       integrity();
-      doc=exportRows().put("version",6).put("savedAt",System.currentTimeMillis());
+      doc=exportRows().put("version",7).put("savedAt",System.currentTimeMillis());
       for(String table:LOCAL)doc.put(table,rows(table));
       for(String table:HISTORY)doc.put(table,rows(table));
       source.setTransactionSuccessful();
@@ -522,7 +592,7 @@ final class Store extends SQLiteOpenHelper {
   }
   void importDoc(JSONObject doc,boolean sync)throws Exception{
     permit(owner()||(sync&&linkedWorker));
-    require(doc.getInt("version")>=1&&doc.getInt("version")<=(sync?4:6),"Versi backup tidak sesuai.");
+    require(doc.getInt("version")>=1&&doc.getInt("version")<=(sync?4:7),"Versi backup tidak sesuai.");
     SQLiteDatabase database=db();database.beginTransaction();
     try{
       if(sync){
@@ -547,7 +617,7 @@ final class Store extends SQLiteOpenHelper {
       if(!sync){
         for(String table:HISTORY)require(number("SELECT count(*) FROM "+table)==0,"Gunakan toko kosong tanpa riwayat sinkronisasi.");
         for(String table:LOCAL)require(number("SELECT count(*) FROM "+table)==0,"Gunakan toko kosong tanpa shift.");
-        if(doc.getInt("version")==6)source.addAll(Arrays.asList(LOCAL));
+        if(doc.getInt("version")>=6)source.addAll(Arrays.asList(LOCAL));
         if(doc.getInt("version")>=5)source.addAll(Arrays.asList(HISTORY));
       }
       for(String table:source){
@@ -561,6 +631,11 @@ final class Store extends SQLiteOpenHelper {
           JSONArray row=rows.getJSONArray(i);
           if(doc.getInt("version")<3&&Arrays.asList("sales","moves","expenses","purchases","collections").contains(table))row.put(1);
           if(row.length()==width-1&&Arrays.asList("cart","items","sales").contains(table)&&doc.getInt("version")<6)row.put(0);
+          if(doc.getInt("version")<7){
+            if(table.equals("products")&&row.length()==width-4)for(int j=0;j<4;j++)row.put(0);
+            if(table.equals("parties")&&row.length()==width-1)row.put(0);
+            if(table.equals("purchases")&&row.length()==width-1)row.put(row.getLong(0));
+          }
           require(row.length()==width,"Struktur backup tidak cocok.");
           Object[] args=new Object[width];for(int j=0;j<width;j++)args[j]=row.isNull(j)?null:row.get(j);
           sql("INSERT INTO "+table+" VALUES("+marks+")",args);
