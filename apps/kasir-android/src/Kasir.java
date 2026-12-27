@@ -162,7 +162,7 @@ public class Kasir extends Activity {
       background(()->{if(init)store.setup(shop,owner,secret);else store.login(owner,secret);return null;},()->{logged=true;askAlerts();if(store.cashier())pos();else if(store.inventory())catalog(false);else settings();});
     };
     button(c,init?"Buat toko & masuk":"Masuk",true,submit);enter(init?confirm:pin,submit);
-    hint(body,"Bizni Kasir 0.7.0 · Offline");
+    hint(body,"Bizni Kasir 0.8.0 · Offline");
   }
   void product(long id){
     page(id==0?"Tambah barang":"Ubah barang",false);LinearLayout c=card();
@@ -233,6 +233,75 @@ public class Kasir extends Activity {
     });
     refresh.run();
   }
+  String difference(long n){return n==0?"Kas sesuai":n<0?"Kurang "+rp(-n):"Lebih "+rp(n);}
+  void shifts(){
+    store.permit(store.cashier());page("Shift kasir",false);
+    LinearLayout c=card();long id=store.shift();
+    if(id==0){
+      txt(c,store.user+" · "+store.location(),18,INK);
+      EditText start=field(c,"Modal awal (Rp)","",1);
+      button(c,"Buka shift",true,()->{
+        require(!val(start).isEmpty(),"Masukkan modal awal, termasuk jika nol.");
+        store.openShift(num(start,999999999999L));pos();
+      });
+    }else{
+      String key=""+id;
+      String operator=store.text("SELECT operator FROM shifts WHERE id=?",key);
+      txt(c,"#"+id+" · "+operator,18,INK);
+      hint(c,"Dibuka "+time(store.number("SELECT opened FROM shifts WHERE id=?",key)));
+      if(store.manager()||operator.equals(store.user)){
+        long expected=store.expected(id);
+        hint(c,"Modal awal  "+rp(store.number("SELECT opening FROM shifts WHERE id=?",key)));
+        try(Cursor r=store.query("SELECT CASE WHEN label LIKE 'Jual %' THEN 'Penjualan' ELSE label END AS jenis,sum(cash) FROM drawer WHERE session=? GROUP BY jenis",key)){
+          while(r.moveToNext())hint(c,r.getString(0)+"  "+rp(r.getLong(1)));
+        }
+        hint(c,"Transfer di luar laci  "+rp(store.number("SELECT coalesce(sum(bank),0) FROM drawer WHERE session=?",key)));
+        txt(c,"Kas seharusnya  "+rp(expected),19,INK);
+        EditText actual=field(c,"Uang fisik di laci (Rp)","",1);
+        TextView delta=txt(c,"",17,GREEN);
+        watch(actual,()->{
+          long diff=num(actual,999999999999999L)-expected;
+          delta.setText(val(actual).isEmpty()?"":difference(diff));delta.setTextColor(diff==0?GREEN:RED);
+        });
+        button(c,"Tutup shift",true,()->{
+          require(!val(actual).isEmpty(),"Hitung dan isi uang fisik.");
+          long n=num(actual,999999999999999L);
+          new AlertDialog.Builder(this).setTitle("Tutup shift #"+id+"?").setMessage("Uang fisik "+rp(n)+"\n"+difference(n-expected))
+            .setNegativeButton("Kembali",null).setPositiveButton("Tutup shift",(d,i)->safe(()->{store.closeShift(id,n);shifts();})).show();
+        });
+      }else hint(c,"Minta kasir tersebut atau manajer menutup shift.");
+    }
+    hint(body,"Riwayat di HP ini · 30 shift terakhir di "+store.location());
+    try(Cursor r=store.query("SELECT id,operator,opened,closed,opening,expected,actual,closer FROM shifts WHERE closed IS NOT NULL AND branch=? AND (operator=? OR ?='1') ORDER BY id DESC LIMIT 30",""+store.branch(),store.user,store.manager()?"1":"0")){
+      while(r.moveToNext()){
+        LinearLayout h=card();long diff=r.getLong(6)-r.getLong(5);
+        txt(h,"#"+r.getLong(0)+" · "+r.getString(1)+" · "+difference(diff),17,diff==0?GREEN:RED);
+        hint(h,time(r.getLong(2))+"\nDitutup "+r.getString(7)+" · "+time(r.getLong(3))+"\nModal "+rp(r.getLong(4))+" · Seharusnya "+rp(r.getLong(5))+" · Fisik "+rp(r.getLong(6)));
+      }
+    }
+    button(foot,"Kembali ke kasir",false,this::pos);
+  }
+  void held(){
+    page("Transaksi tertahan",false);
+    hint(body,"Harga mengikuti katalog saat dilanjutkan. Periksa lagi sebelum membayar.");
+    try(Cursor x=store.query("SELECT h.id,label,at,operator,sum(qty) FROM held h JOIN held_items ON ticket=h.id WHERE branch=? GROUP BY h.id ORDER BY h.id DESC",""+store.branch())){
+      while(x.moveToNext()){
+        long id=x.getLong(0);LinearLayout c=card();
+        txt(c,"#"+id+" · "+x.getString(1)+" · "+x.getLong(4)+" unit",17,INK);
+        hint(c,x.getString(3)+" · "+time(x.getLong(2)));
+        try(Cursor r=store.query("SELECT sku,qty FROM held_items WHERE ticket=?",""+id)){
+          while(r.moveToNext())hint(c,r.getString(0)+" × "+r.getLong(1));
+        }
+        button(c,"Lanjutkan",true,()->{store.resumeCart(id);pos();});
+        button(c,"Hapus",false,()->new AlertDialog.Builder(this).setMessage("Hapus transaksi tertahan #"+id+"?")
+          .setNegativeButton("Batal",null).setPositiveButton("Hapus",(d,i)->safe(()->{
+            store.permit(store.manager()||store.user.equals(store.text("SELECT operator FROM held WHERE id=?",""+id)));
+            store.sql("DELETE FROM held WHERE id=?",id);pos();
+          })).show());
+      }
+    }
+    button(foot,"Kembali",false,this::pos);
+  }
   void pos(){
     store.permit(store.cashier());page("Kasir",true);
 
@@ -242,12 +311,16 @@ public class Kasir extends Activity {
       button(c,"Tambah barang",true,()->product(0));if(store.owner())button(c,"Pulihkan backup",false,()->backup(false));return;
     }
     LinearLayout c=card();long count=store.number("SELECT coalesce(sum(qty),0) FROM cart");
+    LinearLayout actions=box(c,true);
+    button(actions,store.shift()==0?"Buka shift":"Shift · "+store.text("SELECT operator FROM shifts WHERE closed IS NULL"),false,this::shifts);
+    long waiting=store.number("SELECT count(*) FROM held WHERE branch=?",""+store.branch());
+    if(waiting>0)button(actions,"Tertahan ("+waiting+")",false,this::held);
     txt(c,"Keranjang · "+count+" unit",18,INK);
     if(count==0)hint(c,"Pilih barang atau pindai barcode untuk memulai.");
-    try(Cursor x=store.query("SELECT product,name,price,qty,stock FROM cart JOIN products ON product=products.id ORDER BY product")){
+    try(Cursor x=store.query("SELECT product,name,price,qty,stock,cut FROM cart JOIN products ON product=products.id ORDER BY product")){
       while(x.moveToNext()){
-        long id=x.getLong(0),price=x.getLong(2),qty=x.getLong(3),stock=x.getLong(4);
-        txt(c,x.getString(1)+"  ·  "+rp(price*qty),17,INK);
+        long id=x.getLong(0),price=x.getLong(2),qty=x.getLong(3),stock=x.getLong(4),cut=x.getLong(5);
+        txt(c,x.getString(1)+"  ·  "+rp((price-cut)*qty),17,INK);
         txt(c,rp(price)+"/unit   ·   Sisa stok "+(stock-qty),14,stock<qty?RED:MUTED);
         LinearLayout r=box(c,true);
         button(r,"−",false,()->{store.quantity(id,qty-1);pos();});
@@ -257,20 +330,36 @@ public class Kasir extends Activity {
             .setPositiveButton("Simpan",(d,i)->safe(()->{require(!val(entry).isEmpty(),"Isi jumlah.");store.quantity(id,num(entry,1000000));pos();})).show();
         });
         button(r,"+",false,()->{store.quantity(id,qty+1);pos();});
+        button(c,cut==0?"Diskon per unit":"Diskon "+rp(cut)+" per unit · Ubah",false,()->{
+          EditText entry=new EditText(this);entry.setInputType(InputType.TYPE_CLASS_NUMBER);entry.setText(""+cut);entry.selectAll();
+          new AlertDialog.Builder(this).setTitle("Diskon per unit (Rp)").setView(entry).setNegativeButton("Batal",null)
+            .setPositiveButton("Simpan",(d,i)->safe(()->{store.discountItem(id,num(entry,price));pos();})).show();
+        });
       }
     }
+    if(count>0)button(c,"Tahan transaksi",false,()->{
+      EditText label=new EditText(this);label.setHint("Nama pelanggan atau penanda");label.setSingleLine();
+      new AlertDialog.Builder(this).setTitle("Tahan transaksi").setView(label).setNegativeButton("Batal",null)
+        .setPositiveButton("Tahan",(d,i)->safe(()->{store.park(val(label));pos();})).show();
+    });
     if(count>0)button(c,"Kosongkan",false,()->new AlertDialog.Builder(this).setMessage("Kosongkan keranjang?").setNegativeButton("Batal",null).setPositiveButton("Ya",(d,i)->safe(()->{store.clear();pos();})).show());
     catalog(true);
     Button next=button(foot,"Bayar  ·  "+rp(store.subtotal()),true,this::pay);next.setEnabled(count>0);next.setAlpha(count>0?1f:.55f);
   }
   void pay(){
+    if(store.shift()==0){shifts();return;}
+    store.checkShift();
     long sub=store.subtotal();require(sub>0,"Keranjang kosong.");
     String token=store.token();page("Pembayaran",false);LinearLayout c=card();
     TextView total=txt(c,rp(sub),28,INK);
     EditText amount=field(c,"Uang diterima","",1);
     TextView change=txt(c,"",17,GREEN);
-    LinearLayout methods=box(c,true);Button[] options=new Button[4];int[] choice={0};
-    EditText disc=field(c,"Diskon rupiah","",1),tax=field(c,"Pajak persen","",1),note=field(c,"Pelanggan atau catatan","",0);
+    LinearLayout methods=box(c,true),more=box(c,true),split=box(c,false);
+    EditText transfer=field(split,"Nominal transfer","",1);
+    hint(split,"Isi uang tunai di kolom Uang diterima. Pastikan transfer sudah masuk.");
+    split.setVisibility(View.GONE);
+    Button[] options=new Button[Store.METHODS.length];int[] choice={0};
+    EditText disc=field(c,"Diskon tambahan per nota (Rp)","",1),tax=field(c,"Pajak persen","",1),note=field(c,"Pelanggan atau catatan","",0);
     List<Long> ids=new ArrayList<>();List<String> names=new ArrayList<>();
     ids.add(0L);names.add("Umum");
     try(Cursor x=store.query("SELECT id,name,phone FROM parties WHERE kind='Pelanggan' ORDER BY name")){
@@ -290,31 +379,36 @@ public class Kasir extends Activity {
       try{
         long sum=Store.total(sub,num(disc,sub),num(tax,100));
         total.setText(rp(sum));
-        long diff=choice[0]==0?num(amount,999999999999999L)-sum:0;
-        change.setTextColor(diff<0?RED:GREEN);change.setText(choice[0]==3?"Dicatat sebagai piutang":choice[0]!=0?"Pastikan pembayaran sudah diterima":diff<0?"Kurang "+rp(-diff):"Kembali "+rp(diff));
+        long bank=choice[0]==4?num(transfer,sum):0;
+        long diff=choice[0]==0||choice[0]==4?num(amount,999999999999999L)+bank-sum:0;
+        change.setTextColor(diff<0?RED:GREEN);change.setText(choice[0]==3?"Dicatat sebagai piutang":choice[0]!=0&&choice[0]!=4?"Pastikan pembayaran sudah diterima":diff<0?"Kurang "+rp(-diff):"Kembali "+rp(diff));
         explain.setText(choice[0]==3?"Pilih pelanggan. Tagihan dapat dicicil melalui Toko.":choice[0]==0?"":"Pencatatan manual. Konfirmasi di perangkat pembayaran terlebih dahulu.");
       }catch(RuntimeException e){total.setText("Periksa nominal");change.setText("");}
     };
-    for(int i=0;i<4;i++){
+    for(int i=0;i<options.length;i++){
       final int k=i;
-      options[i]=button(methods,Store.METHODS[i],i==0,()->{
+      options[i]=button(i<3?methods:more,Store.METHODS[i],i==0,()->{
         choice[0]=k;
-        for(int j=0;j<3;j++){options[j].setBackground(shape(k==j?RED:0xffe9eef5,12));options[j].setTextColor(k==j?WHITE:INK);}
-        amount.setEnabled(k==0);amount.setText("");calc.run();
+        for(int j=0;j<options.length;j++){options[j].setBackground(shape(k==j?RED:0xffe9eef5,12));options[j].setTextColor(k==j?WHITE:INK);}
+        split.setVisibility(k==4?View.VISIBLE:View.GONE);amount.setEnabled(k==0||k==4);amount.setText("");transfer.setText("");calc.run();
       });
     }
-    watch(amount,calc);watch(disc,calc);watch(tax,calc);calc.run();
+    watch(transfer,calc);watch(amount,calc);watch(disc,calc);watch(tax,calc);calc.run();
     Runnable submit=()->{
       if(!screen.equals("Pembayaran"))return;
       long d=num(disc,sub),pct=num(tax,100),sum=Store.total(sub,d,pct);
-      long tender=choice[0]==0?num(amount,999999999999999L):sum;
+      String method=Store.METHODS[choice[0]];
+      long bank=choice[0]==4?num(transfer,sum):0;
+      Store.validateBank(method,sum,bank);
+      long tender=choice[0]==0||choice[0]==4?num(amount,999999999999999L)+bank:sum;
+      require(tender>=sum,"Uang diterima kurang.");
       Runnable commit=()->{
-        long sale=store.checkout(token,d,pct,tender,Store.METHODS[choice[0]],val(note),ids.get(customer.getSelectedItemPosition()));
+        long sale=store.checkout(token,d,pct,tender,method,val(note),ids.get(customer.getSelectedItemPosition()),bank);
         returnPage="Kasir";receipt(sale);
         if(prefs().getBoolean("auto",false))thermal(lastReceipt);
       };
       if(choice[0]==0)commit.run();
-      else new AlertDialog.Builder(this).setMessage(choice[0]==3?"Catat piutang "+rp(sum)+"?":"Sudah menerima "+rp(sum)+" melalui "+Store.METHODS[choice[0]]+"?").setNegativeButton("Batal",null).setPositiveButton("Ya",(v,k)->safe(commit)).show();
+      else new AlertDialog.Builder(this).setMessage(choice[0]==3?"Catat piutang "+rp(sum)+"?":choice[0]==4?"Transfer "+rp(bank)+" sudah masuk?\nTunai "+rp(tender-bank)+" · Kembali "+rp(tender-sum):"Sudah menerima "+rp(sum)+" melalui "+Store.METHODS[choice[0]]+"?").setNegativeButton("Batal",null).setPositiveButton("Ya",(v,k)->safe(commit)).show();
     };
     button(foot,"Simpan transaksi",true,submit);button(foot,"Kembali ke kasir",false,this::pos);enter(amount,submit);focus(amount);
   }
@@ -323,7 +417,7 @@ public class Kasir extends Activity {
     String id=""+sale;page("Nota "+invoice(sale),false);
     LinearLayout c=card();StringBuilder b=new StringBuilder(store.text("SELECT store FROM owner")).append("\n").append(invoice(sale)).append("\n");
     boolean canceled;
-    try(Cursor x=store.query("SELECT at,subtotal,discount,tax,total,paid,method,note,void_at,reason FROM sales WHERE id=?",id)){
+    try(Cursor x=store.query("SELECT at,subtotal,discount,tax,total,paid,method,note,void_at,reason,bank FROM sales WHERE id=?",id)){
       x.moveToFirst();canceled=!x.isNull(8);
       if(canceled)b.append("DIBATALKAN · ").append(x.getString(9)).append("\n");
       try(Cursor d=store.query("SELECT operator,name FROM detail LEFT JOIN parties ON parties.id=customer WHERE sale=?",id)){
@@ -332,10 +426,13 @@ public class Kasir extends Activity {
       boolean credit=x.getString(6).equals("Piutang");
       long due=store.number("SELECT coalesce(max(due),0) FROM balances WHERE id=?",id);
       b.append(time(x.getLong(0))).append("\n-----------------------------\n");
-      try(Cursor row=store.query("SELECT name,qty,price FROM items WHERE sale=? ORDER BY id",id)){
-        while(row.moveToNext())b.append(row.getString(0)).append("\n").append(row.getLong(1)).append(" × ").append(rp(row.getLong(2))).append(" = ").append(rp(row.getLong(1)*row.getLong(2))).append("\n");
+      try(Cursor row=store.query("SELECT name,qty,price,cut FROM items WHERE sale=? ORDER BY id",id)){
+        while(row.moveToNext()){
+          if(row.getLong(3)>0)b.append("Diskon/unit ").append(rp(row.getLong(3))).append("\n");
+          b.append(row.getString(0)).append("\n").append(row.getLong(1)).append(" × ").append(rp(row.getLong(2))).append(" = ").append(rp(row.getLong(1)*row.getLong(2))).append("\n");
+        }
       }
-      b.append("-----------------------------\nSubtotal  ").append(rp(x.getLong(1))).append("\nDiskon    ").append(rp(x.getLong(2))).append("\nPajak     ").append(rp(x.getLong(3))).append("\nTOTAL     ").append(rp(x.getLong(4))).append("\n").append(x.getString(6)).append("  ").append(rp(x.getLong(5))).append(credit?"\nSisa tagihan   ":"\nKembali   ").append(rp(credit?due:x.getLong(5)-x.getLong(4))).append("\n").append(x.getString(7)).append("\nTerima kasih");
+      b.append("-----------------------------\nSubtotal  ").append(rp(x.getLong(1))).append("\nDiskon nota ").append(rp(x.getLong(2))).append("\nPajak     ").append(rp(x.getLong(3))).append("\nTOTAL     ").append(rp(x.getLong(4))).append("\n").append(x.getLong(10)>0?"Transfer  "+rp(x.getLong(10))+"\nTunai":x.getString(6)).append("  ").append(rp(x.getLong(5)-x.getLong(10))).append(credit?"\nSisa tagihan   ":"\nKembali   ").append(rp(credit?due:x.getLong(5)-x.getLong(4))).append("\n").append(x.getString(7)).append("\nTerima kasih");
       txt(c,canceled?"Dibatalkan":credit?"Sisa "+rp(due):"Kembali "+rp(x.getLong(5)-x.getLong(4)),22,canceled?RED:GREEN);
     }
     try(Cursor r=store.query("SELECT i.name,c.qty,c.amount,c.cash,c.reason FROM credits c JOIN items i ON c.item=i.id WHERE i.sale=? ORDER BY c.id",id)){
@@ -374,7 +471,13 @@ public class Kasir extends Activity {
     txt(c,rp(sales-refunded),26,INK);
     hint(c,"Omzet bersih · "+store.location()+"\nPenjualan "+rp(sales)+" · Retur "+rp(refunded));
     hint(c,store.number("SELECT count(*)"+where,from,to)+" transaksi · termasuk pajak "+rp(tax-refundTax));
-    for(String method:Store.METHODS)hint(c,method+" · "+rp(store.number("SELECT coalesce(sum(total),0)"+where+" AND method=?",from,to,method)));
+    for(String method:Store.METHODS){
+      if(Store.MIX.equals(method))continue;
+      long value=store.number("SELECT coalesce(sum(total),0)"+where+" AND method=?",from,to,method);
+      if(method.equals("Tunai")||method.equals("Transfer"))
+        value+=store.number("SELECT coalesce(sum("+(method.equals("Tunai")?"total-bank":"bank")+"),0)"+where+" AND method=?",from,to,Store.MIX);
+      hint(c,method+" · "+rp(value));
+    }
     hint(c,"Cicilan diterima · "+rp(store.number("SELECT coalesce(sum(amount),0) FROM collections WHERE at>=? AND at<?"+site,from,to)));
     hint(c,"Pembelian · "+rp(store.number("SELECT coalesce(sum(qty*cost),0) FROM purchases WHERE at>=? AND at<?"+site,from,to)));
     hint(c,"Retur supplier · "+rp(store.number("SELECT coalesce(sum(r.qty*p.cost),0) FROM refunds r JOIN purchases p ON p.id=r.purchase WHERE r.at>=? AND r.at<?"+site,from,to)));
@@ -399,9 +502,13 @@ public class Kasir extends Activity {
   void expense(){
     page("Pengeluaran",false);LinearLayout c=card();
     EditText reason=field(c,"Keperluan","",0),amount=field(c,"Nominal","",1);
+    if(store.shift()!=0)hint(c,"Pengeluaran ini mengurangi kas shift aktif.");
     button(c,"Simpan pengeluaran",true,()->{
       long n=num(amount,999999999999L);require(n>0&&!val(reason).isEmpty(),"Isi keperluan dan nominal.");
-      store.sql("INSERT INTO expenses(at,note,amount) VALUES(?,?,?)",System.currentTimeMillis(),val(reason),n);report(0);
+      store.atomic(()->{
+        store.sql("INSERT INTO expenses(at,note,amount) VALUES(?,?,?)",System.currentTimeMillis(),val(reason),n);
+        store.recordCash("Pengeluaran · "+val(reason),-n,0);
+      });report(0);
     });
     button(c,"Batal",false,()->report(0));
   }
@@ -792,7 +899,7 @@ public class Kasir extends Activity {
     if(schedule.contains("failed"))txt(data,"Backup harian gagal. Periksa folder.",16,RED);
     button(data,"Backup harian",true,this::daily);
     button(data,"Buat backup",false,()->backup(true));if(!store.satellite())button(data,"Pulihkan backup",false,()->backup(false));
-    hint(body,"Bizni Kasir 0.7.0 · SQLite · Tanpa internet");
+    hint(body,"Bizni Kasir 0.8.0 · SQLite · Tanpa internet");
   }
   void mapping(List<String[]> raw){
     page("Kolom barang",false);

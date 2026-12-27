@@ -1,4 +1,4 @@
-# Bizni Kasir WiFi · Android 0.7.0
+# Bizni Kasir WiFi · Android 0.8.0
 
 Aplikasi kasir mandiri untuk Android 8+. Semua transaksi disimpan lokal. Setelah pemilik memasangkan kedua HP, layanan Wi-Fi berjalan otomatis. Izin INTERNET Android diperlukan untuk koneksi TCP ke alamat privat. Tidak ada akun cloud, server internet atau komputer pusat.
 
@@ -84,3 +84,11 @@ Dengan SDK Android 35 dan Build Tools 35.0.0, jalankan bash apps/kasir-android/b
 - Laporan → nota → Retur per barang. Pembagian diskon dan pajak proporsional dengan nilai barang. Stok kembali ke cabang penjualan. Piutang dikurangi lebih dulu. Sisa pengembalian dibayarkan manual. Omzet bersih mengurangi retur pada tanggal pengembalian.
 - Label barcode Code 128 melalui layanan cetak Android atau PDF A4, 5 × 12 per lembar. Uji hasil pada kertas biasa sebelum mencetak banyak.
 - Impor menerima sheet pertama Excel OOXML, 26 kolom pertama. Pilih kolom SKU, nama, harga, modal dan stok. Untuk SID periksa pilihan TOKO atau GUDANG. SKU wajib unik. Simpan barcode sebagai teks.
+
+## Shift kasir dan pembayaran 0.8.0
+
+Perbarui semua HP mulai dari HP utama. Buat backup setiap HP dahulu. Buka shift dari Kasir dan isi modal awal, termasuk jika nol. Satu shift aktif per HP. Tutup sebelum berganti kasir atau cabang. Manajer dapat menutup shift kasir lain. Masukkan uang fisik untuk melihat selisih terhadap kas seharusnya. Riwayat menampilkan 30 shift terakhir di cabang aktif. Shift dan keranjang tertahan masuk backup lokal masing-masing HP. Wi-Fi membawa nota beserta diskon dan bagian transfer, tanpa menggabungkan laci kas.
+
+Kas seharusnya menghitung modal awal, penjualan tunai bersih setelah kembalian, bagian tunai pembayaran kombinasi, serta penerimaan cicilan. Dikurangi pengeluaran, dana retur yang dibayar tunai dan pembatalan bagian tunai selama shift di HP tersebut. Catat pengeluaran, retur tunai dan pembatalan pada HP yang mengeluarkan uang. Pembelian stok dan pembayaran supplier dianggap terpisah dari laci kasir.
+
+Tahan transaksi menyimpan barang, jumlah dan diskon per unit tanpa memesan stok. Lanjutkan melalui Tertahan dengan keranjang kosong. Harga mengikuti katalog terbaru. Diskon rupiah per unit harus di bawah harga jual. Diskon nota diterapkan setelah diskon barang, sebelum pajak. Untuk Tunai + Transfer masukkan uang tunai yang diterima dan nominal transfer yang sudah dikonfirmasi secara manual. Kelebihan dibayar kembali tunai.

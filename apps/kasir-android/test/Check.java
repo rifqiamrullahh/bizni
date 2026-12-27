@@ -36,6 +36,39 @@ public class Check extends Instrumentation {
     try{r.run();}catch(IllegalArgumentException ok){return;}
     throw new AssertionError("Invalid operation accepted");
   }
+  void shiftTest()throws Exception{
+    try(Store s=new Store(getTargetContext(),null);Store copy=new Store(getTargetContext(),null)){
+      s.setup("Shift","owner","123456");
+      s.product(0,"D","Batik",50000,20000,10);
+      s.quantity(1,1);
+      reject(()->s.checkout(s.token(),0,0,50000,"Tunai",""));
+      s.openShift(100000);reject(()->s.openShift(1));
+      s.discountItem(1,5000);s.quantity(1,2);
+      reject(()->s.discountItem(1,50000));
+      reject(()->s.closeShift(s.shift(),100000));
+      s.park("Ani");
+      check(s.subtotal()==0&&s.number("SELECT stock FROM products")==10,"held stock");
+      s.quantity(1,1);reject(()->s.resumeCart(1));s.clear();
+      copy.setup("Copy","owner","123456");copy.restore(s.backup("shift-password"),"shift-password");
+      copy.resumeCart(1);check(copy.subtotal()==90000&&copy.expected(1)==100000,"restore parked shift");
+      s.resumeCart(1);reject(()->s.resumeCart(1));
+      String token=s.token();
+      reject(()->s.checkout(token,0,0,90000,Store.MIX,"",0,90000));
+      reject(()->s.checkout(token,0,0,89999,Store.MIX,"",0,30000));
+      long sale=s.checkout(token,10000,10,90000,Store.MIX,"",0,30000);
+      check(s.expected(1)==158000&&s.number("SELECT paid-total FROM sales")==2000,"mixed change");
+      check(s.number("SELECT cut FROM items")==5000&&s.number("SELECT bank FROM sales")==30000,"breakdown");
+      s.returnSale(1,1,"Rusak");
+      check(s.expected(1)==114000,"cash refund");
+      s.closeShift(1,113000);
+      check(s.number("SELECT actual-expected FROM shifts")==-1000,"short drawer");
+      reject(()->s.closeShift(1,200000));
+      s.openShift(0);s.quantity(1,1);s.checkout(s.token(),0,0,50000,"Transfer","");
+      check(s.expected(2)==0,"noncash");
+      s.closeShift(2,500);
+      check(s.number("SELECT actual-expected FROM shifts WHERE id=2")==500,"over drawer");
+    }
+  }
   void retail(Store s)throws Exception{
     s.addBranch("Pasar");
     s.transfer(2,"0009",40);
@@ -49,7 +82,7 @@ public class Check extends Instrumentation {
     s.buy(1,"0009",100,8000,"TEST","Besok");
     s.settle(2,300000);reject(()->s.settle(2,500001));s.giveBack(2,2);
     check(s.number("SELECT due FROM debts")==484000,"supplier balance");
-    s.quantity(2,3);reject(()->s.switchBranch(1));
+    s.openShift(0);s.quantity(2,3);reject(()->s.switchBranch(1));
     long sale=s.checkout(s.token(),1000,10,64900,"Piutang","uji",2);
     check(s.number("SELECT branch FROM sales WHERE id=?",""+sale)==2,"sale branch");
     long item=s.number("SELECT id FROM items WHERE sale=?",""+sale);
@@ -63,7 +96,7 @@ public class Check extends Instrumentation {
     s.close();getTargetContext().deleteDatabase("kasir.sqlite");
     Store copy=new Store(getTargetContext());copy.setup("Test","owner","123456");copy.restore(backup,"offline-qa-123");
     check(copy.branch()==2&&copy.number("SELECT due FROM debts")==484000,"branch restore");
-    copy.switchBranch(1);
+    copy.closeShift(copy.shift(),0);copy.switchBranch(1);
     check(copy.number("SELECT stock FROM products WHERE sku='0009'")==60&&copy.number("SELECT count(*) FROM sales WHERE branch=2")==1,"isolated stock");
     copy.close();
     String[] h={"KODE_BARANG","KODE_BARCODE","NAMA","TOKO","HPP","HARGA_TOKO_1"};
@@ -82,7 +115,7 @@ public class Check extends Instrumentation {
     reject(()->s.giveBack(1,99));
     check(s.number("SELECT stock FROM products")==97,"return");
     s.staff("tina","123456","Kasir");
-    s.login("tina","123456");
+    s.login("tina","123456");s.openShift(0);
     reject(()->s.adjust(1,10,"denied"));
     reject(()->s.buy(sup,"00123",1,1000,""));
     long buyer=s.party("Pelanggan","Rani","123");
@@ -92,7 +125,7 @@ public class Check extends Instrumentation {
     s.collect(sale,5000);
     reject(()->s.collect(sale,7001));
     check(s.number("SELECT due FROM balances")==7000,"partial");
-    s.login("pemilik","456789");
+    s.closeShift(s.shift(),5000);s.login("pemilik","456789");
     reject(()->s.cancel(sale,"has payments"));
     java.util.List<String[]> rows=Sheets.parse(new java.io.ByteArrayInputStream(Sheets.export(s)));
     check(rows.size()==1&&rows.get(0)[0].equals("00123"),"barcode text");
@@ -176,8 +209,8 @@ public class Check extends Instrumentation {
     h.setup("Toko","owner","123456");c.setup("Kosong","local","654321");
     h.product(0,"0001","Kain",10000,4000,10);
     connect(h,c);check(c.satellite()&&c.number("SELECT stock FROM products")==10,"paired");
-    c.quantity(1,3);reject(()->Lan.ready(c));String tok=c.token();
-    c.checkout(tok,0,0,30000,"Tunai","");
+    c.openShift(1000);h.openShift(0);c.quantity(1,3);reject(()->Lan.ready(c));String tok=c.token();
+    c.checkout(tok,0,0,30000,Store.MIX,"",0,10000);
     check(c.pending()==1,"offline queued");
     String prefix="report."+cp.getString("device","")+".";
     long synced=hp.getLong(prefix+"synced",0);
@@ -220,6 +253,8 @@ public class Check extends Instrumentation {
     check(c.text("SELECT username FROM owner").equals("local"),"owner remains private");
     h.product(1,"0001","Kain baru",15000,5000,0);
     c.quantity(1,1);c.checkout(c.token(),0,0,10000,"Tunai","");
+    check(h.expected(h.shift())==20000&&c.expected(c.shift())==31000&&h.number("SELECT sum(bank) FROM sales")==10000,"separate drawers after sync");
+    h.closeShift(h.shift(),20000);c.closeShift(c.shift(),31000);
     h.addBranch("Cabang");h.switchBranch(2);connect(h,c);
     check(h.number("SELECT units FROM bins WHERE branch=1")==4&&c.branch()==2,"inactive branch");
     check(h.number("SELECT sum(total) FROM sales")==60000&&c.number("SELECT price FROM products")==15000,"preserve historic price");
@@ -286,6 +321,7 @@ public class Check extends Instrumentation {
         check(db.number("SELECT stock FROM products")==100,"pre-sale stock");
       }else if("pay".equals(phase)){
         login();check(db.subtotal()==24000,"cart after restart");String token=db.token();
+        ui(()->{click("Buka shift");field("Modal awal (Rp)","100000");click("Buka shift");});
         ui(()->{click("Bayar");field("Uang diterima","1000");click("Simpan transaksi");});
         check(db.number("SELECT count(*) FROM sales")==0,"underpayment");
         ui(()->{field("Uang diterima","30000");click("Simpan transaksi");});
@@ -305,7 +341,7 @@ public class Check extends Instrumentation {
       }else if("backup".equals(phase)){
         login();db.integrity();
         check(db.number("SELECT stock FROM products")==98&&db.number("SELECT count(*) FROM moves")==2,"crash rollback");
-        backupCheck(db);
+        check(db.expected(db.shift())==124000,"shift survived crash");shiftTest();backupCheck(db);
       }else if("lan".equals(phase)){syncTest();}
       else if("background".equals(phase)){
         android.content.Context context=getTargetContext();
@@ -330,13 +366,13 @@ public class Check extends Instrumentation {
         check(fresh.number("SELECT stock FROM products")==98,"restored");
         fresh.cancel(1,"Uji");
         check(fresh.number("SELECT stock FROM products")==100,"void stock");
-        fresh.quantity(1,101);boolean blocked=false;
+        fresh.openShift(0);fresh.quantity(1,101);boolean blocked=false;
         try{fresh.checkout(fresh.token(),0,0,2000000,"Tunai","");}catch(IllegalArgumentException expected){blocked=true;}
         check(blocked&&fresh.number("SELECT stock FROM products")==100,"insufficient stock");
         fresh.sql("UPDATE owner SET negative=1");
         fresh.checkout(fresh.token(),12000,10,1400000,"Tunai","Uji");
         check(fresh.number("SELECT stock FROM products")==-1&&fresh.number("SELECT total FROM sales WHERE id=2")==1320000,"negative stock and pricing");
-        operations(fresh);
+        fresh.closeShift(fresh.shift(),1320000);operations(fresh);
       }
       result.putString("stream","PASS Bizni offline "+phase+"\n");finish(-1,result);
     }catch(Throwable e){result.putString("stream","FAILED "+android.util.Log.getStackTraceString(e));finish(0,result);}

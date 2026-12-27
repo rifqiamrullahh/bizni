@@ -63,13 +63,13 @@ final class Lan {
   }
   static JSONArray queued(Store db)throws Exception{
     JSONArray orders=new JSONArray();
-    try(Cursor x=db.query("SELECT s.id,s.token,s.at,s.discount,s.tax,s.total,s.paid,s.method,s.note,s.branch,d.customer,d.operator FROM sales s JOIN outgoing o ON s.token=o.token JOIN detail d ON d.sale=s.id WHERE s.void_at IS NULL ORDER BY s.id")){
+    try(Cursor x=db.query("SELECT s.id,s.token,s.at,s.discount,s.tax,s.total,s.paid,s.method,s.note,s.branch,d.customer,d.operator,s.bank FROM sales s JOIN outgoing o ON s.token=o.token JOIN detail d ON d.sale=s.id WHERE s.void_at IS NULL ORDER BY s.id")){
       while(x.moveToNext()){
         JSONArray items=new JSONArray();
-        try(Cursor r=db.query("SELECT product,name,sku,qty,price,cost FROM items WHERE sale=? ORDER BY id",x.getString(0))){
-          while(r.moveToNext())items.put(new JSONArray().put(r.getLong(0)).put(r.getString(1)).put(r.getString(2)).put(r.getLong(3)).put(r.getLong(4)).put(r.getLong(5)));
+        try(Cursor r=db.query("SELECT product,name,sku,qty,price,cost,cut FROM items WHERE sale=? ORDER BY id",x.getString(0))){
+          while(r.moveToNext())items.put(new JSONArray().put(r.getLong(0)).put(r.getString(1)).put(r.getString(2)).put(r.getLong(3)).put(r.getLong(4)).put(r.getLong(5)).put(r.getLong(6)));
         }
-        orders.put(new JSONObject().put("token",x.getString(1)).put("at",x.getLong(2)).put("discount",x.getLong(3)).put("tax",x.getLong(4)).put("total",x.getLong(5)).put("paid",x.getLong(6)).put("method",x.getString(7)).put("note",x.getString(8)).put("branch",x.getLong(9)).put("customer",x.getLong(10)).put("operator",x.getString(11)).put("items",items));
+        orders.put(new JSONObject().put("token",x.getString(1)).put("at",x.getLong(2)).put("discount",x.getLong(3)).put("tax",x.getLong(4)).put("total",x.getLong(5)).put("paid",x.getLong(6)).put("method",x.getString(7)).put("note",x.getString(8)).put("branch",x.getLong(9)).put("customer",x.getLong(10)).put("operator",x.getString(11)).put("bank",x.getLong(12)).put("items",items));
       }
     }
     return orders;
@@ -87,18 +87,20 @@ final class Lan {
     for(int j=0;j<items.length();j++){
       JSONArray item=items.getJSONArray(j);long qty=item.getLong(3),price=item.getLong(4),cost=item.getLong(5);
       require(qty>0&&qty<=1000000&&price>0&&price<=1000000000&&cost>=0&&cost<=1000000000,"Baris nota tidak valid.");
+      require(item.optLong(6,0)>=0&&item.optLong(6,0)<=1000000000-price,"Diskon tidak valid.");
       sub=Math.addExact(sub,Math.multiplyExact(qty,price));
     }
     require(sub>0&&discount>=0&&discount<=sub&&tax>=0&&tax<=sub-discount&&Math.addExact(sub-discount,tax)==total&&paid>=total,"Total tidak cocok.");
+    long bank=sale.optLong("bank",0);Store.validateBank(method,total,bank);
     db.sql("INSERT INTO sales(token,at,subtotal,discount,tax,total,paid,method,note) VALUES(?,?,?,?,?,?,?,?,?)",token,at,sub,discount,tax,total,paid,method,sale.getString("note"));
     long id=db.number("SELECT last_insert_rowid()");
-    db.sql("UPDATE sales SET branch=? WHERE id=?",site,id);
+    db.sql("UPDATE sales SET branch=?,bank=? WHERE id=?",site,bank,id);
     db.sql("INSERT INTO detail VALUES(?,?,?)",id,customer==0?null:customer,sale.getString("operator"));
     String receipt="HP-"+token.replace("-","").substring(0,16).toUpperCase(Locale.ROOT);
     db.sql("INSERT INTO references_lan VALUES(?,?)",token,receipt);
     for(int j=0;j<items.length();j++){
       JSONArray item=items.getJSONArray(j);long product=item.getLong(0),units=item.getLong(3);
-      db.sql("INSERT INTO items(sale,product,name,sku,qty,price,cost) VALUES(?,?,?,?,?,?,?)",id,product,item.getString(1),item.getString(2),units,item.getLong(4),item.getLong(5));
+      db.sql("INSERT INTO items(sale,product,name,sku,qty,price,cost,cut) VALUES(?,?,?,?,?,?,?,?)",id,product,item.getString(1),item.getString(2),units,item.getLong(4),item.getLong(5),item.optLong(6,0));
       if(site==db.branch())db.sql("UPDATE products SET stock=stock-? WHERE id=?",units,product);
       else{
         db.sql("INSERT OR IGNORE INTO bins VALUES(?,?,0)",site,product);
@@ -148,7 +150,7 @@ final class Lan {
     require(!db.satellite(),"Hanya HP utama dapat menerima.");
     socket.setSoTimeout(30000);String challenge=nonce();
     JSONObject hello=new JSONObject().put("challenge",challenge).put("group",db.group());
-    hello.put("history",true).put("label",SyncStatus.name(prefs)).put("occupied",db.number("SELECT count(*) FROM cart")>0);
+    hello.put("split",true).put("history",true).put("label",SyncStatus.name(prefs)).put("occupied",db.number("SELECT count(*) FROM cart")>0);
     String device=pairedId==null?nonce():pairedId,secret=code()+code();
     if(pairing!=null)hello.put("device",device).put("secret",secret);
     write(socket,Store.seal(hello,code));
@@ -181,6 +183,7 @@ final class Lan {
     android.content.SharedPreferences pairing=automatic?null:prefs;
     socket.setSoTimeout(30000);String reply=nonce();
     JSONObject hello=read(socket,code);String group=hello.getString("group");
+    require(hello.optBoolean("split"),"Perbarui aplikasi HP utama ke 0.8.0.");
     String host=hello.optString("label","HP utama");
     if(automatic&&hello.has("occupied")&&(hello.getBoolean("occupied")||db.number("SELECT count(*) FROM cart")>0)){
       require(db.group().equals(group),"Identitas toko berbeda.");
