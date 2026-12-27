@@ -130,6 +130,8 @@ public class Kasir extends Activity {
   public void onDestroy(){if(syncStatus!=null)syncStatus.close();worker.shutdown();if(!busy)store.close();super.onDestroy();}
   public void onBackPressed(){
     if(busy)return;
+    if(logged&&screen.equals("Riwayat HP kasir")){new SyncHistory(this).list();return;}
+    if(logged&&screen.equals("Riwayat sinkronisasi")){settings();return;}
     if(logged&&store.satellite()&&!store.cashier()){auth();return;}
     if(logged&&!store.cashier()){if(screen.equals("Barang"))auth();else catalog(false);return;}
     if(!logged||screen.equals("Kasir")){if(logged)auth();else finish();return;}
@@ -160,7 +162,7 @@ public class Kasir extends Activity {
       background(()->{if(init)store.setup(shop,owner,secret);else store.login(owner,secret);return null;},()->{logged=true;askAlerts();if(store.cashier())pos();else if(store.inventory())catalog(false);else settings();});
     };
     button(c,init?"Buat toko & masuk":"Masuk",true,submit);enter(init?confirm:pin,submit);
-    hint(body,"Bizni Kasir 0.6.3 · Offline");
+    hint(body,"Bizni Kasir 0.6.4 · Offline");
   }
   void product(long id){
     page(id==0?"Tambah barang":"Ubah barang",false);LinearLayout c=card();
@@ -777,6 +779,7 @@ public class Kasir extends Activity {
     if(store.cashier())button(tools,"Printer Bluetooth",false,this::bluetooth);
     if(!store.owner())return;
     button(tools,store.satellite()?"Sinkronisasi Wi-Fi · "+store.pending()+" nota":"Sinkronisasi Wi-Fi",true,this::network);
+    if(!store.satellite())button(tools,"Riwayat sinkronisasi",false,()->new SyncHistory(this).list());
     button(tools,"Karyawan",false,this::team);
     if(!store.satellite()){
     button(tools,"Impor / ekspor Excel",false,this::sheets);
@@ -786,7 +789,7 @@ public class Kasir extends Activity {
     }
     LinearLayout data=card();txt(data,"Data lokal",19,INK);hint(data,"Simpan backup sebelum mengganti HP atau menghapus aplikasi. Data tidak disinkronkan dengan komputer.");
     button(data,"Buat backup",true,()->backup(true));if(!store.satellite())button(data,"Pulihkan backup",false,()->backup(false));
-    hint(body,"Bizni Kasir 0.6.3 · SQLite · Tanpa internet");
+    hint(body,"Bizni Kasir 0.6.4 · SQLite · Tanpa internet");
   }
   void mapping(List<String[]> raw){
     page("Kolom barang",false);

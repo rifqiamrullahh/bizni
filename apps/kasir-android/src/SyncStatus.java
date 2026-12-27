@@ -108,6 +108,7 @@ final class SyncStatus {
     ScrollView scroll=new ScrollView(app);details=new TextView(app);details.setTextSize(16);details.setTextColor(Kasir.INK);
     int pad=app.dp(22);details.setPadding(pad,pad,pad,pad);scroll.addView(details);
     dialog=new AlertDialog.Builder(app).setTitle("Status sinkronisasi").setView(scroll).setPositiveButton("Tutup",null).create();
+    if(app.store.owner()&&!app.store.satellite())dialog.setButton(AlertDialog.BUTTON_NEUTRAL,"Riwayat",(d,i)->app.safe(()->new SyncHistory(app).list()));
     dialog.setOnDismissListener(d->{dialog=null;details=null;});
     update();dialog.show();
   }

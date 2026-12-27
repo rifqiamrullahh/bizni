@@ -185,6 +185,17 @@ public class Check extends Instrumentation {
     check(SyncStatus.recent(synced,synced+89999)&&!SyncStatus.recent(synced,synced+90000),"stale peer");
     c.quantity(1,1);connect(h,c);
     check(hp.getLong(prefix+"count",-1)==1&&hp.getLong(prefix+"synced",0)==synced&&c.pending()==1&&c.subtotal()==10000,"heartbeat preserves cart");
+    String peer=cp.getString("device","");
+    check(h.number("SELECT count(*) FROM unconfirmed WHERE peer=? AND token=? AND amount=30000 AND lines=? AND method='Tunai'",peer,tok,"Kain × 3")==1,"pending receipt details");
+    long last=h.number("SELECT seen FROM tills WHERE peer=?",peer);
+    SyncHistory.expire(h,last+89999);
+    check(h.number("SELECT count(*) FROM timeline WHERE event='Terputus'")==0,"not disconnected early");
+    SyncHistory.expire(h,last+90000);SyncHistory.expire(h,last+90001);
+    check(h.number("SELECT count(*) FROM timeline WHERE event='Terputus'")==1,"one disconnect");
+    h.close();h.db();
+    check(h.number("SELECT count(*) FROM unconfirmed")==1,"durable queue report");
+    connect(h,c);
+    check(h.number("SELECT count(*) FROM timeline WHERE event='Terhubung kembali'")==1,"reconnected");
     c.clear();
     h.quantity(1,2);h.checkout(h.token(),0,0,20000,"Tunai","");
     String key=Lan.code(),challenge=Lan.nonce();
@@ -196,6 +207,7 @@ public class Check extends Instrumentation {
     check(h.number("SELECT stock FROM products")==5&&c.pending()==1,"host commit only");
     connect(h,c);connect(h,c);
     check(c.pending()==0&&c.number("SELECT stock FROM products")==5&&h.number("SELECT count(*) FROM sales")==2,"idempotent merge");
+    check(h.number("SELECT count(*) FROM unconfirmed")==0&&h.number("SELECT count(*) FROM timeline WHERE event LIKE 'Antrean selesai%'")==1,"clear after receipt");
     check(hp.getLong(prefix+"count",-1)==0&&hp.getLong(prefix+"synced",0)>synced,"queue cleared");
     check(c.number("SELECT count(*) FROM references_lan")==1,"receipt preserved");
     check(c.text("SELECT username FROM owner").equals("local"),"owner remains private");
@@ -231,6 +243,7 @@ public class Check extends Instrumentation {
           check(app.shell.findViewWithTag("sync-status")!=null,"cashier status");
           app.syncStatus.show();check(app.syncStatus.dialog.isShowing(),"details");app.syncStatus.dialog.dismiss();
         });
+        ui(()->{click("Toko");click("Riwayat sinkronisasi");click("Kembali");click("Kasir");});
         check(db.subtotal()==24000,"saved cart");
         check(db.number("SELECT stock FROM products")==100,"pre-sale stock");
       }else if("pay".equals(phase)){

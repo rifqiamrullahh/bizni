@@ -14,7 +14,7 @@ final class Store extends SQLiteOpenHelper {
   static final String[] TABLES={"products","moves","sales","items","expenses","cart","parties","detail","collections","purchases","refunds","bins","transfers","terms","payouts","credits"};
   static final String[] METHODS={"Tunai","Transfer","QRIS","Piutang"};
   Store(Context context){this(context,"kasir.sqlite");}
-  Store(Context context,String file){super(context,file,null,5);}
+  Store(Context context,String file){super(context,file,null,6);}
   boolean satellite(){return number("SELECT replica FROM network")==1;}
   String group(){return text("SELECT store_id FROM network");}
   long pending(){return number("SELECT count(*) FROM outgoing");}
@@ -35,7 +35,7 @@ final class Store extends SQLiteOpenHelper {
     db.execSQL("CREATE TABLE expenses(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,note TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0))");
     db.execSQL("CREATE TABLE draft(id INTEGER PRIMARY KEY CHECK(id=1),token TEXT NOT NULL)");
     db.execSQL("INSERT INTO draft VALUES(1,?)",new Object[]{UUID.randomUUID().toString()});
-    onUpgrade(db,1,5);
+    onUpgrade(db,1,6);
   }
   static final String[] ROLES={"Kasir","Gudang","Manajer","Admin"};
   String role="",user="";
@@ -169,6 +169,7 @@ final class Store extends SQLiteOpenHelper {
       db.execSQL("CREATE TABLE outgoing(token TEXT PRIMARY KEY REFERENCES sales(token))");
       db.execSQL("CREATE TABLE references_lan(token TEXT PRIMARY KEY REFERENCES sales(token),receipt TEXT UNIQUE)");
     }
+    if(from<6)SyncHistory.create(db);
     if(from<5){
       db.execSQL("CREATE TABLE changes(id INTEGER PRIMARY KEY,rev TEXT,received TEXT)");
       db.execSQL("INSERT INTO changes VALUES(1,hex(randomblob(16)),'')");

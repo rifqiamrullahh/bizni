@@ -57,6 +57,11 @@ final class Lan {
   static JSONObject request(Store db,String group,String challenge,String reply)throws Exception{
     ready(db);
     require(db.satellite()?db.group().equals(group):db.empty(),"Toko berbeda atau HP tambahan sudah berisi data.");
+    JSONArray orders=queued(db);
+    require(orders.length()==db.pending(),"Antrean tidak lengkap.");
+    return new JSONObject().put("challenge",challenge).put("reply",reply).put("group",group).put("sales",orders);
+  }
+  static JSONArray queued(Store db)throws Exception{
     JSONArray orders=new JSONArray();
     try(Cursor x=db.query("SELECT s.id,s.token,s.at,s.discount,s.tax,s.total,s.paid,s.method,s.note,s.branch,d.customer,d.operator FROM sales s JOIN outgoing o ON s.token=o.token JOIN detail d ON d.sale=s.id WHERE s.void_at IS NULL ORDER BY s.id")){
       while(x.moveToNext()){
@@ -67,8 +72,7 @@ final class Lan {
         orders.put(new JSONObject().put("token",x.getString(1)).put("at",x.getLong(2)).put("discount",x.getLong(3)).put("tax",x.getLong(4)).put("total",x.getLong(5)).put("paid",x.getLong(6)).put("method",x.getString(7)).put("note",x.getString(8)).put("branch",x.getLong(9)).put("customer",x.getLong(10)).put("operator",x.getString(11)).put("items",items));
       }
     }
-    require(orders.length()==db.pending(),"Antrean tidak lengkap.");
-    return new JSONObject().put("challenge",challenge).put("reply",reply).put("group",group).put("sales",orders);
+    return orders;
   }
   static boolean accept(Store db,JSONObject sale)throws Exception{
     String token=sale.getString("token"),method=sale.getString("method");
@@ -144,7 +148,7 @@ final class Lan {
     require(!db.satellite(),"Hanya HP utama dapat menerima.");
     socket.setSoTimeout(30000);String challenge=nonce();
     JSONObject hello=new JSONObject().put("challenge",challenge).put("group",db.group());
-    hello.put("label",SyncStatus.name(prefs)).put("occupied",db.number("SELECT count(*) FROM cart")>0);
+    hello.put("history",true).put("label",SyncStatus.name(prefs)).put("occupied",db.number("SELECT count(*) FROM cart")>0);
     String device=pairedId==null?nonce():pairedId,secret=code()+code();
     if(pairing!=null)hello.put("device",device).put("secret",secret);
     write(socket,Store.seal(hello,code));
@@ -152,10 +156,12 @@ final class Lan {
     require(challenge.equals(request.getString("challenge"))&&db.group().equals(request.getString("group")),"Sesi tidak cocok.");
     String label=request.optString("label","HP tambahan");
     if(pairedId!=null&&request.optBoolean("pulse")){
+      SyncHistory.report(db,device,label,System.currentTimeMillis(),request.optLong("pending",-1),request.optJSONArray("queue"),false);
       SyncStatus.record(prefs,device,label,request.optLong("pending",-1),false,request.optLong("age",-1));
       write(socket,Store.seal(new JSONObject().put("pulse",request.getString("reply")),code));
       return;
     }
+    if(pairedId!=null)SyncHistory.report(db,device,label,System.currentTimeMillis(),request.getJSONArray("sales").length(),request.getJSONArray("sales"),false);
     if(pairedId!=null&&request.getJSONArray("sales").length()>0)
       SyncStatus.record(prefs,device,label,request.getJSONArray("sales").length(),false,request.optLong("age",-1));
     byte[] packet=merge(db,request,challenge,code);
@@ -163,6 +169,8 @@ final class Lan {
     write(socket,packet);
     JSONObject ack=read(socket,code);
     require(request.getString("reply").equals(ack.getString("saved")),"Konfirmasi belum diterima.");
+    if(pairedId!=null||request.optBoolean("pair"))
+      SyncHistory.report(db,device,label,System.currentTimeMillis(),ack.optLong("pending",-1),ack.optJSONArray("queue"),true);
     SyncStatus.record(prefs,device,label,ack.optLong("pending",-1),true,ack.optLong("age",-1));
   }
   static void join(Store db,Socket socket,String code)throws Exception{join(db,socket,code,null);}
@@ -178,6 +186,10 @@ final class Lan {
       require(db.group().equals(group),"Identitas toko berbeda.");
       JSONObject pulse=new JSONObject().put("pulse",true).put("group",group).put("challenge",hello.getString("challenge"))
         .put("reply",reply).put("pending",db.pending()).put("age",oldestAge(db)).put("label",SyncStatus.name(prefs));
+      if(hello.optBoolean("history")){
+        JSONArray queue=queued(db);
+        pulse.put("queue",queue).put("pending",queue.length());
+      }
       write(socket,Store.seal(pulse,code));
       require(reply.equals(read(socket,code).getString("pulse")),"Respons tidak sesuai.");
       SyncStatus.record(prefs,"main",host,db.pending(),false);
@@ -198,7 +210,11 @@ final class Lan {
     }finally{sql.endTransaction();}
     if(pair)pairing.edit().putString("device",hello.getString("device")).putString("secret",hello.getString("secret")).putString("group",group).putBoolean("enabled",true).commit();
     SyncStatus.record(prefs,"main",host,db.pending(),true);
-    write(socket,Store.seal(new JSONObject().put("saved",reply).put("pending",db.pending()).put("age",oldestAge(db)),code));
+    JSONObject ack=new JSONObject().put("saved",reply).put("pending",db.pending()).put("age",oldestAge(db));
+    if(hello.optBoolean("history")&&db.pending()>0){
+      JSONArray queue=queued(db);ack.put("queue",queue).put("pending",queue.length());
+    }
+    write(socket,Store.seal(ack,code));
   }
   android.content.SharedPreferences pairing;
   volatile ServerSocket listener;

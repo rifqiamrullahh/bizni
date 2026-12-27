@@ -55,7 +55,14 @@ public final class AutoSync extends Service {
     if(!p.contains("device")){
       SyncAlerts alerts=new SyncAlerts(this,p);
       workers.scheduleWithFixedDelay(()->{
-        try{if(enabled())alerts.check(System.currentTimeMillis());}
+        try{if(enabled()){
+          long now=System.currentTimeMillis();
+          alerts.check(now);
+          try(Store audit=new Store(this)){
+            if(audit.number("SELECT count(*) FROM tills WHERE online=1 AND seen<=?",""+(now-SyncStatus.FRESH))>0)
+              SyncHistory.expire(audit,now);
+          }
+        }}
         catch(RuntimeException e){android.util.Log.w("Bizni","Pemeriksaan notifikasi gagal",e);}
       },1,10,TimeUnit.SECONDS);
     }
