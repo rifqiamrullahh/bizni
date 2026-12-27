@@ -335,8 +335,9 @@ public class Check extends Instrumentation {
         check(db.subtotal()==24000,"saved cart");
         check(db.number("SELECT stock FROM products")==100,"pre-sale stock");
       }else if("pay".equals(phase)){
-        login();check(db.subtotal()==24000,"cart after restart");String token=db.token();
+        login();check(db.subtotal()==24000,"cart after restart");
         ui(()->{click("Buka shift");field("Modal awal (Rp)","100000");click("Buka shift");});
+        String token=db.token();
         ui(()->{click("Bayar");field("Uang diterima","1000");click("Simpan transaksi");});
         check(db.number("SELECT count(*) FROM sales")==0,"underpayment");
         ui(()->{field("Uang diterima","30000");click("Simpan transaksi");});
