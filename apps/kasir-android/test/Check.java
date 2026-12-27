@@ -397,6 +397,41 @@ public class Check extends Instrumentation {
     capture("settings");
     ui(()->{app.store.role="Kasir";app.pos();check(find(app.shell,"Beranda")==null&&find(app.shell,"Laporan")==null,"restricted navigation");});
   }
+  String grant(String id)throws Exception{
+    java.security.Signature signer=java.security.Signature.getInstance("SHA256withECDSA");
+    java.security.PrivateKey key=java.security.KeyFactory.getInstance("EC").generatePrivate(
+      new java.security.spec.PKCS8EncodedKeySpec(android.util.Base64.decode(TestSigner.KEY,0)));
+    String message="BZ1."+id+".123456ABCDEF";
+    signer.initSign(key);signer.update(message.getBytes("US-ASCII"));
+    return message+"."+android.util.Base64.encodeToString(signer.sign(),11);
+  }
+  void activateTest()throws Exception{
+    waitScreen("Aktivasi Bizni");
+    String sample="BZ1.ABCD1234ABCD1234ABCD23F8.44C2B79E6229.MEQCIEgc643UkdpJD7DPmGbW8_rznenjgXbv167m8qe1BdvNAiA85E9MIXP0OVGlzghAGNG5M8xJzdvNCePBLNVfMPYS4Q";
+    String device=License.device(app),token=grant(device);
+    check(License.valid(sample,sample.split("\\.")[1],ShippingKey.PUBLIC),"issuer compatibility");
+    check(!License.valid(sample,device,ShippingKey.PUBLIC),"sample restricted");
+    check(!License.valid(token,device,ShippingKey.PUBLIC),"test grants denied in production");
+    reject(()->License.activate(app,token.replace("123456ABCDEF","123456ABCDE0")));
+    String other=grant("000000000000000000000000");
+    ui(()->{field("Kode aktivasi",other);click("Aktifkan lisensi");});
+    check(!License.active(app)&&app.screen.equals("Aktivasi Bizni"),"wrong device");
+    ui(()->{field("Kode aktivasi",token);click("Aktifkan lisensi");});
+    check(License.active(app),"offline activation");
+  }
+  void legacyAccess()throws Exception{
+    String saved=License.saved(app);
+    check(License.active(app),"activation survives update");
+    License.prefs(app).edit().clear().commit();
+    ui(()->app.auth());waitScreen("Aktivasi Bizni");
+    ui(()->{click("Backup dengan PIN pemilik");field("Nama pengguna","pemilik");field("PIN 6 angka","456789");click("Masuk untuk backup");});
+    waitScreen("Buat backup");
+    check(app.backupOnly&&app.navBar==null&&app.store.backup("qa-preserve").length>44,"backup before activation");
+    ui(()->click("Kembali"));waitScreen("Aktivasi Bizni");
+    ui(()->{field("Kode aktivasi",saved);click("Aktifkan lisensi");});
+    waitScreen("Masuk ke toko");
+    check(app.store.subtotal()==24000,"reactivation preserves cart");
+  }
   public void onStart(){
     Bundle result=new Bundle();
     try{
@@ -405,7 +440,7 @@ public class Check extends Instrumentation {
       Store db=app.store;
       if("phone".equals(phase)||"tablet".equals(phase)){layoutTest("tablet".equals(phase));}
       else if("setup".equals(phase)){
-        waitScreen("Buat toko");
+        activateTest();waitScreen("Buat toko");
         ui(()->{field("Nama toko","Toko Uji");field("Nama pengguna","pemilik");field("PIN 6 angka","456789");field("Ulangi PIN","456789");click("Buat toko & masuk");});
         waitScreen("Beranda");ui(()->click("Kasir"));waitScreen("Kasir");
         ui(()->{click("Tambah barang");field("Nama barang","Kain");field("SKU atau barcode","00123");field("Harga jual","12000");field("Harga modal","7000");field("Stok awal","100");click("Simpan barang");click("Kasir");click("Kain");click("+");});
@@ -417,7 +452,7 @@ public class Check extends Instrumentation {
         check(db.subtotal()==24000,"saved cart");
         check(db.number("SELECT stock FROM products")==100,"pre-sale stock");
       }else if("pay".equals(phase)){
-        login();check(db.subtotal()==24000,"cart after restart");
+        legacyAccess();login();check(db.subtotal()==24000,"cart after restart");
         ui(()->{click("Buka shift");field("Modal awal (Rp)","100000");click("Buka shift");});
         String token=db.token();
         ui(()->{click("Bayar");field("Uang diterima","1000");click("Simpan transaksi");});

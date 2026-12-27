@@ -18,7 +18,7 @@ public final class AutoSync extends Service {
   static final byte[] ANSWER="Bizni-v1".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
   static SharedPreferences prefs(Context c){return c.getSharedPreferences("bizni_wifi",MODE_PRIVATE);}
   static void start(Context c){
-    if(prefs(c).getBoolean("enabled",false)){
+    if(prefs(c).getBoolean("enabled",false)&&License.active(c)){
       try{c.startForegroundService(new Intent(c,AutoSync.class));}
       catch(RuntimeException e){prefs(c).edit().putString("status","Buka ulang aplikasi untuk memulai layanan").apply();}
     }
@@ -49,6 +49,7 @@ public final class AutoSync extends Service {
     super.onCreate();p=prefs(this);
     getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL,"Sinkronisasi lokal",NotificationManager.IMPORTANCE_LOW));
     startForeground(516,notice("Mencari jaringan Wi-Fi"));
+    if(!License.active(this)){closing=true;stopSelf();return;}
     running=true;
     workers.execute(this::loop);
     workers.execute(this::advertise);

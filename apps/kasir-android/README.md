@@ -1,4 +1,4 @@
-# Bizni Kasir WiFi · Android 0.10.0
+# Bizni Kasir WiFi · Android 0.11.0
 
 Aplikasi kasir mandiri untuk Android 8+. Semua transaksi disimpan lokal. Setelah pemilik memasangkan kedua HP, layanan Wi-Fi berjalan otomatis. Izin INTERNET Android diperlukan untuk koneksi TCP ke alamat privat. Tidak ada akun cloud, server internet atau komputer pusat.
 
@@ -108,3 +108,11 @@ Laporan → Laba rugi menyajikan hasil usaha per cabang dan periode tanggal loka
 Pemilik masuk ke Beranda cabang aktif. Grafik tujuh hari memakai omzet setelah retur termasuk pajak. Jumlah nota dan unit terjual mengabaikan pembatalan, unit ditampilkan sebelum retur. Laba usaha memakai perhitungan yang sama dengan Laporan. Ketuk Perbarui beranda atau buka kembali Beranda untuk memuat data baru.
 
 Navigasi bawah mengikuti hak akses. Pada lebar minimal 700 dp, Beranda dan Kasir memakai dua panel dengan gulir terpisah. Di HP ketik nama atau barcode untuk memfilter katalog. Kosongkan pencarian untuk melihat keranjang kembali. Bayar tetap tersedia di bawah. Uang pas, Rp50.000 dan Rp100.000 mengisi nominal tanpa langsung menyimpan. F8 dan Enter tetap didukung.
+
+## Lisensi Android 0.11.0
+
+Satu lisensi permanen untuk satu kode perangkat Android, termasuk tiap HP kasir tambahan. Sebelum memperbarui dari versi lama, selesaikan sinkronisasi dan simpan backup setiap HP. Saat pertama kali memakai 0.11.0, salin kode perangkat dan sampaikan ke penjual. Tempel seluruh kode balasan lalu pilih Aktifkan lisensi. Tidak ada pemeriksaan waktu atau panggilan server. Setelah aktivasi, login lama dan data SQLite tetap digunakan. Pemilik bisa membuat backup sebelum aktivasi dengan nama pengguna dan PIN. Sinkronisasi otomatis menunggu aktivasi.
+
+Toko → Lisensi Bizni menampilkan status, nomor dan salinan kode aktivasi. Simpan kode secara pribadi. Pembaruan dengan identitas aplikasi dan penanda tangan yang sama mempertahankan aktivasi selama data dan kode perangkat tetap sama. Jika data aplikasi dihapus, masukkan kembali kode bila identitas perangkat masih sama dan pulihkan backup toko. Lisensi tidak ikut disalin dalam backup. Perubahan HP, profil Android atau reset pabrik dapat memerlukan penerbitan ulang. Tidak tersedia pencabutan jarak jauh. Penjual perlu mencatat nomor lisensi, perangkat serta bukti penjualan sendiri.
+
+APK distribusi hanya memuat kunci publik penerbit. Simpan alat HTML penerbit terenkripsi dan sandinya secara terpisah di luar repositori. Pengujian emulator memakai pasangan kunci sementara, memeriksa contoh tanda tangan penerbit asli, serta memeriksa bahwa kunci pengujian tidak masuk APK distribusi.

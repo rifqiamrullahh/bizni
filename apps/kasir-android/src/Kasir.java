@@ -146,7 +146,7 @@ public class Kasir extends Activity {
     }
   }
   void route(String tab){
-    if(!logged){auth();return;}
+    if(!logged||backupOnly){auth();return;}
     if(tab.equals("Beranda"))Home.show(this);else if(tab.equals("Kasir"))pos();else if(tab.equals("Barang"))catalog(false);else if(tab.equals("Laporan"))report(0);else settings();
   }
   public void onCreate(Bundle state){
@@ -169,6 +169,8 @@ public class Kasir extends Activity {
   public void onDestroy(){if(syncStatus!=null)syncStatus.close();worker.shutdown();if(!busy)store.close();super.onDestroy();}
   public void onBackPressed(){
     if(busy)return;
+    if(backupOnly){auth();return;}
+    if(logged&&screen.equals("Lisensi Bizni")){settings();return;}
     if(logged&&screen.equals("Beranda")){auth();return;}
     if(logged&&screen.equals("Kasir")&&store.owner()){Home.show(this);return;}
     if(logged&&screen.equals("Laba rugi")){report(0);return;}
@@ -193,18 +195,31 @@ public class Kasir extends Activity {
       runOnUiThread(()->{busy=false;if(isDestroyed()){store.close();return;}alert.setTextColor(RED);if(message!=null)error(message);else safe(success);});
     });
   }
+  boolean backupOnly;
   void auth(){
-    store.logout();logged=false;password="";pendingFile=null;boolean init=store.number("SELECT count(*) FROM owner")==0;
-    page(init?"Buat toko":"Masuk ke toko",false);
+    store.logout();logged=false;backupOnly=false;password="";pendingFile=null;
+    if(!License.active(this)){License.show(this);return;}
+    loginForm(false);
+  }
+  void loginForm(boolean restricted){
+    backupOnly=restricted;
+    boolean init=store.number("SELECT count(*) FROM owner")==0;
+    require(!restricted||!init,"Belum ada toko.");
+    page(restricted?"Backup pemilik":init?"Buat toko":"Masuk ke toko",false);
     LinearLayout c=card();hint(c,init?"Data tersimpan di perangkat ini. Tidak perlu akun online.":store.text("SELECT store FROM owner"));
     EditText name=init?field(c,"Nama toko","",0):null,user=field(c,"Nama pengguna","",0),pin=field(c,"PIN 6 angka","",2),confirm=init?field(c,"Ulangi PIN","",2):null;
     Runnable submit=()->{
       String owner=val(user),secret=val(pin),shop=init?val(name):"";
       if(init)require(secret.equals(val(confirm)),"Konfirmasi PIN berbeda.");
-      background(()->{if(init)store.setup(shop,owner,secret);else store.login(owner,secret);return null;},()->{logged=true;askAlerts();if(store.owner())Home.show(this);else if(store.cashier())pos();else if(store.inventory())catalog(false);else settings();});
+      background(()->{
+        if(!restricted)require(License.active(this),"Aktifkan lisensi terlebih dahulu.");
+        if(init)store.setup(shop,owner,secret);else store.login(owner,secret);
+        if(restricted&&!store.owner()){store.logout();throw new IllegalArgumentException("Hanya pemilik yang dapat membuat backup.");}
+        return null;
+      },()->{logged=true;if(restricted){backup(true);return;}askAlerts();if(store.owner())Home.show(this);else if(store.cashier())pos();else if(store.inventory())catalog(false);else settings();});
     };
-    button(c,init?"Buat toko & masuk":"Masuk",true,submit);enter(init?confirm:pin,submit);
-    hint(body,"Bizni Kasir 0.10.0 · Offline");
+    button(c,restricted?"Masuk untuk backup":init?"Buat toko & masuk":"Masuk",true,submit);if(restricted)button(c,"Kembali ke aktivasi",false,this::auth);enter(init?confirm:pin,submit);
+    hint(body,"Bizni Kasir 0.11.0 · Offline");
   }
   void stockReview(int offset){
     store.permit(store.inventory());page("Pantau stok",false);
@@ -935,7 +950,7 @@ public class Kasir extends Activity {
   }
   final BroadcastReceiver refreshWifi=new BroadcastReceiver(){
     public void onReceive(Context context,Intent intent){
-      if(!logged||busy)return;
+      if(!logged||busy||backupOnly)return;
       if(screen.equals("Sinkronisasi Wi-Fi")&&store.owner()&&AutoSync.prefs(Kasir.this).getBoolean("enabled",false))safe(Kasir.this::network);
       if(syncStatus!=null&&syncStatus.dialog!=null){syncStatus.update();return;}
       if(screen.equals("Kasir")&&store.number("SELECT count(*) FROM cart")==0){
@@ -1063,6 +1078,7 @@ public class Kasir extends Activity {
     cancel.setText("Hentikan / kembali");
   }
   void settings(){
+    if(backupOnly||!logged){auth();return;}
     page("Toko",true);LinearLayout c=card();
     txt(c,store.text("SELECT store FROM owner"),20,INK);hint(c,store.role+" · "+store.user);
     button(c,"Keluar dan kunci",false,this::auth);
@@ -1076,6 +1092,7 @@ public class Kasir extends Activity {
     if(store.inventory())button(tools,"Pembelian supplier",false,()->contacts(true));
     if(store.cashier())button(tools,"Printer Bluetooth",false,this::bluetooth);
     if(!store.owner())return;
+    button(tools,"Lisensi Bizni · Aktif",false,()->License.show(this));
     button(tools,store.satellite()?"Sinkronisasi Wi-Fi · "+store.pending()+" nota":"Sinkronisasi Wi-Fi",true,this::network);
     if(!store.satellite())button(tools,"Riwayat sinkronisasi",false,()->new SyncHistory(this).list());
     button(tools,"Karyawan",false,this::team);
@@ -1090,7 +1107,7 @@ public class Kasir extends Activity {
     if(schedule.contains("failed"))txt(data,"Backup harian gagal. Periksa folder.",16,RED);
     button(data,"Backup harian",true,this::daily);
     button(data,"Buat backup",false,()->backup(true));if(!store.satellite())button(data,"Pulihkan backup",false,()->backup(false));
-    hint(body,"Bizni Kasir 0.10.0 · SQLite · Tanpa internet");
+    hint(body,"Bizni Kasir 0.11.0 · SQLite · Tanpa internet");
   }
   void mapping(List<String[]> raw){
     page("Kolom barang",false);
@@ -1179,7 +1196,7 @@ public class Kasir extends Activity {
   protected void onActivityResult(int code,int result,Intent data){
     super.onActivityResult(code,result,data);
     if(!logged||result!=RESULT_OK||data==null||data.getData()==null){pendingFile=null;password="";return;}
-    if(!store.owner())return;
+    if(!store.owner()||(backupOnly&&code!=71))return;
     if(code==74){
       List<String[]> rows=new ArrayList<>();
       background(()->{try(InputStream in=getContentResolver().openInputStream(data.getData())){rows.addAll(Sheets.read(in));}return null;},()->mapping(rows));

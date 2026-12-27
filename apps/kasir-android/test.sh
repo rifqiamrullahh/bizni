@@ -54,7 +54,7 @@ for phase in setup pay backup restart lan phone tablet background; do
   fi
   if [[ "$phase" == pay ]]; then
     timeout 50 adb install -r build/main.apk
-    adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=100 '
+    adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=110 '
   fi
   adb shell am force-stop id.bizni.kasir.offline
   timeout 100 adb shell am instrument -w -r -e phase "$phase" id.bizni.kasir.test/id.bizni.kasir.Check | tee build/result | grep -v "^INSTRUMENTATION_STATUS: picture="
