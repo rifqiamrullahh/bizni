@@ -432,15 +432,83 @@ public class Check extends Instrumentation {
     waitScreen("Masuk ke toko");
     check(app.store.subtotal()==24000,"reactivation preserves cart");
   }
+  void operationsDay()throws Exception{
+    String file="day-qa.sqlite";
+    getTargetContext().deleteDatabase(file);
+    try(Store s=new Store(getTargetContext(),file);Store copy=new Store(getTargetContext(),null)){
+      s.setup("Contoh","owner","123456");
+      s.staff("tina","123456","Gudang");
+      s.changeRole("tina","Kasir");s.resetPin("tina","789012");
+      long vendor=s.party("Supplier","Pusat",""),buyer=s.party("Pelanggan","Lia","");
+      s.membership(buyer,true);
+      java.util.List<String[]> catalog=new java.util.ArrayList<>();
+      for(int i=0;i<1000;i++)catalog.add(new String[]{"B"+i,"Produk "+i,"10000","6000","500"});
+      Sheets.insert(s,catalog);
+      java.util.List<Store.Line> order=java.util.Arrays.asList(new Store.Line("B0",100,6000),new Store.Line("B1",5,6000));
+      s.saveInvoice(1,vendor,order,"INV-1","Besok");s.close();s.db();
+      java.util.Map<String,Store.Line> draft=new java.util.LinkedHashMap<>();
+      check(s.readInvoice(1,vendor,draft)[0].equals("INV-1")&&draft.size()==2,"draft survives reopen");
+      copy.setup("Copy","owner","123456");copy.restore(s.backup("qa-day-backup"),"qa-day-backup");
+      check(copy.number("SELECT count(*) FROM purchase_drafts")==1,"draft backup");
+      s.finishInvoice(1,vendor,order,"INV-1","Besok");
+      reject(()->s.finishInvoice(1,vendor,order,"INV-1","Besok"));
+      check(s.number("SELECT count(*) FROM purchase_drafts")==0,"clear committed draft");
+      s.payInvoice(1,630000);
+      boolean denied=false;try{s.login("tina","123456");}catch(IllegalArgumentException e){denied=true;}
+      check(denied,"old PIN blocked");s.login("tina","789012");
+      check(s.cashier()&&!s.inventory(),"role applied");
+      s.openShift(200000);
+      s.quantity(2,2);s.park("Antrean");
+      for(int i=0;i<200;i++){
+        s.quantity(1,1);String token=s.token();
+        long id=s.checkout(token,0,0,10000,i%2==0?"Tunai":"Transfer","");
+        check(id==s.checkout(token,0,0,10000,"Tunai",""),"duplicate submission");
+      }
+      s.resumeCart(1);
+      s.checkout(s.token(),0,0,25000,Store.MIX,"",buyer,8000);
+      s.quantity(1,1);long credit=s.checkout(s.token(),0,0,10000,"Piutang","",buyer);
+      s.collect(credit,5000);s.login("owner","123456");
+      s.returnSale(1,1,"Ganti");s.cancel(2,"Batal");
+      s.atomic(()->{s.sql("INSERT INTO expenses(at,note,amount) VALUES(?,?,?)",System.currentTimeMillis(),"Parkir",2000);s.recordCash("Parkir",-2000,0);});
+      check(s.number("SELECT stock FROM products WHERE id=1")==401&&s.number("SELECT stock FROM products WHERE id=2")==503,"closing inventory");
+      check(s.number("SELECT sum(due) FROM balances")==5000&&s.number("SELECT sum(due) FROM debts")==0,"closing debt");
+      check(s.expected(1)==1205000,"closing cash");
+      s.closeShift(1,1205000);
+      Profit p=new Profit(s,0,Long.MAX_VALUE);
+      check(p.revenue==2010000&&p.cost==1206000&&p.net==802000,"day profit");
+      for(int width:new int[]{32,48}){
+        String payload=Kasir.thermalText("Batik × 2 · Rp1234567890000123456789012345678901234567890\nTOTAL Rp20.000",width);
+        for(String line:payload.split("\n"))check(line.length()<=width,"thermal width");
+        check(payload.contains("TOTAL Rp20.000"),"print total");
+      }
+      byte[] saved=s.backup("qa-day-backup");
+      try(Store test=new Store(getTargetContext(),null)){
+        test.setup("Pulih","owner","123456");
+        org.json.JSONObject bad=Store.open(saved,"qa-day-backup");bad.getJSONArray("sales").getJSONArray(0).put(5,9000);
+        boolean refused=false;try{test.importDoc(bad,false);}catch(Exception e){refused=true;}
+        check(refused&&test.empty(),"inconsistent receipt rollback");
+        test.restore(saved,"qa-day-backup");
+        check(test.number("SELECT count(*) FROM sales")==202&&test.number("SELECT actual-expected FROM shifts")==0&&new Profit(test,0,Long.MAX_VALUE).net==802000,"day restore");
+        test.integrity();
+      }
+    }finally{getTargetContext().deleteDatabase(file);}
+  }
   public void onStart(){
     Bundle result=new Bundle();
     try{
       Intent i=new Intent(getTargetContext(),Kasir.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
       app=(Kasir)startActivitySync(i);waitForIdleSync();
       Store db=app.store;
-      if("phone".equals(phase)||"tablet".equals(phase)){layoutTest("tablet".equals(phase));}
+      if("day".equals(phase)){operationsDay();}
+      else if("production".equals(phase)){
+        waitScreen("Aktivasi Bizni");
+        String invalid=grant(License.device(app));
+        ui(()->{field("Kode aktivasi",invalid);click("Aktifkan lisensi");});
+        check(!License.active(app)&&"Aktivasi Bizni".equals(app.screen),"production rejects QA license");
+      }
+      else if("phone".equals(phase)||"tablet".equals(phase)){layoutTest("tablet".equals(phase));}
       else if("setup".equals(phase)){
-        activateTest();waitScreen("Buat toko");
+        activateTest();waitScreen("Buat toko");check(db.db().getVersion()==8,"legacy database");
         ui(()->{field("Nama toko","Toko Uji");field("Nama pengguna","pemilik");field("PIN 6 angka","456789");field("Ulangi PIN","456789");click("Buat toko & masuk");});
         waitScreen("Beranda");ui(()->click("Kasir"));waitScreen("Kasir");
         ui(()->{click("Tambah barang");field("Nama barang","Kain");field("SKU atau barcode","00123");field("Harga jual","12000");field("Harga modal","7000");field("Stok awal","100");click("Simpan barang");click("Kasir");click("Kain");click("+");});
@@ -452,7 +520,7 @@ public class Check extends Instrumentation {
         check(db.subtotal()==24000,"saved cart");
         check(db.number("SELECT stock FROM products")==100,"pre-sale stock");
       }else if("pay".equals(phase)){
-        legacyAccess();login();check(db.subtotal()==24000,"cart after restart");
+        check(db.db().getVersion()==9,"schema migrated");legacyAccess();login();check(db.subtotal()==24000,"cart after restart");
         ui(()->{click("Buka shift");field("Modal awal (Rp)","100000");click("Buka shift");});
         String token=db.token();
         ui(()->{click("Bayar");field("Uang diterima","1000");click("Simpan transaksi");});

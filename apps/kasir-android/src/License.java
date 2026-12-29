@@ -60,7 +60,7 @@ final class License {
     k.page(licensed?"Lisensi Bizni":"Aktivasi Bizni",false);
     LinearLayout card=k.card();
     k.txt(card,licensed?"Aktif · Pembelian putus":"Lisensi permanen",21,licensed?Kasir.GREEN:Kasir.INK);
-    k.hint(card,"Bizni Android 0.11.0 · Satu perangkat · Tanpa langganan");
+    k.hint(card,"Bizni Android 1.0.0 · Satu perangkat · Tanpa langganan");
     if(id.isEmpty()){k.txt(card,"Kode HP belum tersedia. Mulai ulang perangkat atau hubungi penjual.",16,Kasir.RED);}
     else{
       k.hint(card,"Kode perangkat");

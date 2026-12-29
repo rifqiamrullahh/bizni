@@ -14,7 +14,7 @@ final class Store extends SQLiteOpenHelper {
   static final String[] TABLES={"products","moves","sales","items","expenses","cart","parties","detail","collections","purchases","refunds","bins","transfers","terms","payouts","credits"};
   static final String[] METHODS={"Tunai","Transfer","QRIS","Piutang","Tunai + Transfer"};
   Store(Context context){this(context,"kasir.sqlite");}
-  Store(Context context,String file){super(context,file,null,8);}
+  Store(Context context,String file){super(context,file,null,9);}
   boolean satellite(){return number("SELECT replica FROM network")==1;}
   String group(){return text("SELECT store_id FROM network");}
   long pending(){return number("SELECT count(*) FROM outgoing");}
@@ -24,7 +24,7 @@ final class Store extends SQLiteOpenHelper {
     return true;
   }
   public void onConfigure(SQLiteDatabase db){db.setForeignKeyConstraintsEnabled(true);}
-  public void onCreate(SQLiteDatabase db){createSchema(db,8);}
+  public void onCreate(SQLiteDatabase db){createSchema(db,9);}
   void createSchema(SQLiteDatabase db,int version){
     db.execSQL("CREATE TABLE owner(id INTEGER PRIMARY KEY CHECK(id=1),store TEXT NOT NULL,username TEXT NOT NULL,salt BLOB NOT NULL,hash BLOB NOT NULL,failures INTEGER DEFAULT 0,retry INTEGER DEFAULT 0,negative INTEGER DEFAULT 0)");
     db.execSQL("CREATE TABLE products(id INTEGER PRIMARY KEY,sku TEXT UNIQUE COLLATE NOCASE NOT NULL,name TEXT NOT NULL,price INTEGER NOT NULL CHECK(price>=0),cost INTEGER NOT NULL CHECK(cost>=0),stock INTEGER NOT NULL)");
@@ -189,6 +189,7 @@ final class Store extends SQLiteOpenHelper {
       }
     }
     if(from<8&&to>=8)migrate8(db);
+    if(from<9&&to>=9)db.execSQL("CREATE TABLE purchase_drafts(branch INTEGER NOT NULL,supplier INTEGER NOT NULL,ref TEXT NOT NULL,deadline TEXT,entries TEXT NOT NULL,PRIMARY KEY(branch,supplier))");
   }
   static void migrate8(SQLiteDatabase db){
     for(String name:new String[]{"reorder","bulk_qty","bulk_price","member_price"})
@@ -226,6 +227,56 @@ final class Store extends SQLiteOpenHelper {
       require(!sku.trim().isEmpty()&&units>0&&units<=1000000&&cost>0&&cost<=1000000000,"Isi SKU, jumlah dan harga beli satuan.");
       this.sku=sku.trim();this.units=units;this.cost=cost;
     }
+  }
+  void resetPin(String name,String pin)throws Exception{
+    permit(owner());
+    require(pin.matches("[0-9]{6}"),"Gunakan PIN 6 angka.");
+    byte[] salt=random(16),hash=derive(pin,salt);
+    if(user.equalsIgnoreCase(name))sql("UPDATE owner SET salt=?,hash=?,failures=0,retry=0",salt,hash);
+    else{
+      require(number("SELECT count(*) FROM staff WHERE username=?",name)==1,"Karyawan tidak ditemukan.");
+      sql("UPDATE staff SET salt=?,hash=?,failures=0,retry=0 WHERE username=?",salt,hash,name);
+    }
+  }
+  void changeRole(String name,String position){
+    permit(owner());
+    require(Arrays.asList(ROLES).contains(position),"Peran tidak tersedia.");
+    atomic(()->{
+      require(number("SELECT count(*) FROM shifts WHERE closed IS NULL AND operator=? COLLATE NOCASE",name)==0,"Tutup shift karyawan terlebih dahulu.");
+      sql("UPDATE staff SET role=? WHERE username=?",position,name);
+    });
+  }
+  void saveInvoice(long site,long supplier,Collection<Line> lines,String ref,String deadline){
+    permit(inventory());
+    require(branch()==site&&lines.size()<=500,"Periksa cabang dan isi faktur.");
+    if(lines.isEmpty()){dropInvoice(site,supplier);return;}
+    JSONArray data=new JSONArray();
+    for(Line line:lines)data.put(new JSONArray().put(line.sku).put(line.units).put(line.cost));
+    sql("INSERT OR REPLACE INTO purchase_drafts VALUES(?,?,?,?,?)",site,supplier,ref,deadline,data.toString());
+  }
+  String[] readInvoice(long site,long supplier,Map<String,Line> lines){
+    permit(inventory());
+    try(Cursor row=query("SELECT ref,deadline,entries FROM purchase_drafts WHERE branch=? AND supplier=?",""+site,""+supplier)){
+      if(!row.moveToFirst())return null;
+      JSONArray data=new JSONArray(row.getString(2));
+      for(int i=0;i<data.length();i++){
+        JSONArray item=data.getJSONArray(i);
+        Line line=new Line(item.getString(0),item.getLong(1),item.getLong(2));
+        lines.put(line.sku,line);
+      }
+      return new String[]{row.getString(0),row.getString(1)};
+    }catch(JSONException e){throw new IllegalArgumentException("Draf pembelian tidak terbaca.");}
+  }
+  void dropInvoice(long site,long supplier){
+    permit(inventory());
+    sql("DELETE FROM purchase_drafts WHERE branch=? AND supplier=?",site,supplier);
+  }
+  void finishInvoice(long site,long supplier,List<Line> lines,String ref,String deadline){
+    atomic(()->{
+      require(number("SELECT count(*) FROM purchase_drafts WHERE branch=? AND supplier=?",""+site,""+supplier)==1,"Faktur sudah diproses atau draf berubah.");
+      receive(site,supplier,lines,ref,deadline);
+      dropInvoice(site,supplier);
+    });
   }
   void receive(long site,long supplier,List<Line> lines,String reference,String deadline){
     permit(inventory());
@@ -373,6 +424,7 @@ final class Store extends SQLiteOpenHelper {
       long due=number("SELECT coalesce(max(due),0) FROM balances WHERE id=?",""+sale);
       require(amount>0&&amount<=due,"Nominal harus positif dan tidak melebihi sisa piutang.");
       recordCash("Cicilan #"+sale,amount,0);
+      if(shift()!=0&&!manager())checkShift();
       sql("INSERT INTO collections(sale,at,amount,operator) VALUES(?,?,?,?)",sale,System.currentTimeMillis(),amount,user);
     });
   }
@@ -530,7 +582,7 @@ final class Store extends SQLiteOpenHelper {
     SQLiteDatabase source=db();source.beginTransactionNonExclusive();
     try{
       integrity();
-      doc=exportRows().put("version",7).put("savedAt",System.currentTimeMillis());
+      doc=exportRows().put("version",8).put("purchase_drafts",rows("purchase_drafts")).put("savedAt",System.currentTimeMillis());
       for(String table:LOCAL)doc.put(table,rows(table));
       for(String table:HISTORY)doc.put(table,rows(table));
       source.setTransactionSuccessful();
@@ -592,7 +644,7 @@ final class Store extends SQLiteOpenHelper {
   }
   void importDoc(JSONObject doc,boolean sync)throws Exception{
     permit(owner()||(sync&&linkedWorker));
-    require(doc.getInt("version")>=1&&doc.getInt("version")<=(sync?4:7),"Versi backup tidak sesuai.");
+    require(doc.getInt("version")>=1&&doc.getInt("version")<=(sync?4:8),"Versi backup tidak sesuai.");
     SQLiteDatabase database=db();database.beginTransaction();
     try{
       if(sync){
@@ -615,6 +667,8 @@ final class Store extends SQLiteOpenHelper {
       for(String table:TABLES)require(number("SELECT count(*) FROM "+table)==0,"Pulihkan hanya ke toko kosong agar data tidak tertimpa.");
       List<String> source=new ArrayList<>(Arrays.asList(TABLES));
       if(!sync){
+        require(number("SELECT count(*) FROM purchase_drafts")==0,"Selesaikan draf pembelian terlebih dahulu.");
+        if(doc.getInt("version")>=8)source.add("purchase_drafts");
         for(String table:HISTORY)require(number("SELECT count(*) FROM "+table)==0,"Gunakan toko kosong tanpa riwayat sinkronisasi.");
         for(String table:LOCAL)require(number("SELECT count(*) FROM "+table)==0,"Gunakan toko kosong tanpa shift.");
         if(doc.getInt("version")>=6)source.addAll(Arrays.asList(LOCAL));
@@ -651,6 +705,7 @@ final class Store extends SQLiteOpenHelper {
         for(int i=0;i<refs.length();i++)sql("INSERT INTO references_lan VALUES(?,?)",refs.getJSONArray(i).getString(0),refs.getJSONArray(i).getString(1));
       }
       sql("UPDATE changes SET received=?",sync?doc.optString("revision",""):"");
+      require(number("SELECT count(*) FROM sales s WHERE s.total<>s.subtotal-s.discount+s.tax OR s.subtotal<>coalesce((SELECT sum(i.qty*i.price) FROM items i WHERE i.sale=s.id),-1) OR s.discount<0 OR s.discount>s.subtotal OR s.tax<0 OR (s.method='Tunai + Transfer' AND (s.bank<=0 OR s.bank>=s.total)) OR (s.method<>'Tunai + Transfer' AND s.bank<>0)")==0,"Rincian dan total nota tidak sesuai. Data lama dipertahankan.");
       if(!sync){
         sql("UPDATE tills SET online=0");
         integrity();

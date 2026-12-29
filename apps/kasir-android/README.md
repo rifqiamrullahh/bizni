@@ -1,4 +1,4 @@
-# Bizni Kasir WiFi · Android 0.11.0
+# Bizni Kasir WiFi · Android 1.0.0
 
 Aplikasi kasir mandiri untuk Android 8+. Semua transaksi disimpan lokal. Setelah pemilik memasangkan kedua HP, layanan Wi-Fi berjalan otomatis. Izin INTERNET Android diperlukan untuk koneksi TCP ke alamat privat. Tidak ada akun cloud, server internet atau komputer pusat.
 
@@ -97,7 +97,7 @@ Tahan transaksi menyimpan barang, jumlah dan diskon per unit tanpa memesan stok.
 
 Cadangkan dahulu, selesaikan sinkronisasi, lalu perbarui HP utama dan semua HP kasir. Batas stok dan harga khusus diatur pada Barang. Pantau stok menampilkan barang minus, habis atau mencapai batas, serta nilai stok positif di cabang aktif. Opname membandingkan stok ketika baris ditambahkan dengan stok saat penyimpanan. Hitung ulang dan tambahkan kembali baris yang berubah.
 
-Toko → Pembelian supplier → pilih supplier → Faktur pembelian baru. Tambah satu baris per SKU, maksimal 500 SKU. SKU sama memperbarui baris. Periksa jumlah dan harga per unit. Daftar yang belum disimpan hanya ada selama layar terbuka. Nomor faktur jika diisi harus unik per cabang dan supplier. Penyimpanan sekaligus memperbarui stok dan harga modal terakhir pada katalog bersama. Pembayaran tempo per faktur dialokasikan menurut urutan baris. Retur tempo dibatasi sisa utang per baris.
+Toko → Pembelian supplier → pilih supplier → Faktur pembelian baru. Tambah satu baris per SKU, maksimal 500 SKU. SKU sama memperbarui baris. Periksa jumlah dan harga per unit. Sejak 1.0.0, baris yang ditambahkan tersimpan sebagai draf. Nomor faktur jika diisi harus unik per cabang dan supplier. Penyimpanan sekaligus memperbarui stok dan harga modal terakhir pada katalog bersama. Pembayaran tempo per faktur dialokasikan menurut urutan baris. Retur tempo dibatasi sisa utang per baris.
 
 Manajer atau pemilik mengaktifkan member melalui Toko → Pelanggan & piutang. Pilih pelanggan saat membayar. Berlaku harga terendah per SKU di antara eceran, grosir jika mencapai kuantitas minimal, dan harga member aktif. Diskon per unit tambahan berlaku setelah harga khusus. Nota menyimpan harga akhir dan total potongan per unit.
 
@@ -116,3 +116,11 @@ Satu lisensi permanen untuk satu kode perangkat Android, termasuk tiap HP kasir 
 Toko → Lisensi Bizni menampilkan status, nomor dan salinan kode aktivasi. Simpan kode secara pribadi. Pembaruan dengan identitas aplikasi dan penanda tangan yang sama mempertahankan aktivasi selama data dan kode perangkat tetap sama. Jika data aplikasi dihapus, masukkan kembali kode bila identitas perangkat masih sama dan pulihkan backup toko. Lisensi tidak ikut disalin dalam backup. Perubahan HP, profil Android atau reset pabrik dapat memerlukan penerbitan ulang. Tidak tersedia pencabutan jarak jauh. Penjual perlu mencatat nomor lisensi, perangkat serta bukti penjualan sendiri.
 
 APK distribusi hanya memuat kunci publik penerbit. Simpan alat HTML penerbit terenkripsi dan sandinya secara terpisah di luar repositori. Pengujian emulator memakai pasangan kunci sementara, memeriksa contoh tanda tangan penerbit asli, serta memeriksa bahwa kunci pengujian tidak masuk APK distribusi.
+
+## Kandidat distribusi 1.0.0
+
+Perbarui di atas 0.11.0 setelah backup dan sinkronisasi setiap HP. Format backup baru mencakup draf pembelian. Gunakan 1.0.0 atau lebih baru untuk memulihkannya. Draf lokal per supplier dan cabang tersimpan setelah baris ditambahkan. Isian baris yang belum ditambahkan belum disimpan. Simpan faktur untuk memutakhirkan stok dan menghapus draf dalam satu transaksi.
+
+Pemilik dapat mengubah PIN sendiri, mereset PIN karyawan dan mengubah peran di perangkat masing-masing. Nota dari riwayat diberi label salinan. Pemulihan memeriksa kecocokan nilai total dengan rincian nota.
+
+Untuk menjalankan build pengujian, siapkan checkout revisi 542b9498c8e4d460bb318011ee0d2a3ae9d3397c di .qa-before di root repositori. Workflow CI menyiapkannya otomatis. Pengujian upgrade memakai sumber 0.11.0 dan kunci sementara yang sama untuk dua build. Pengujian produksi terpisah memeriksa penolakan lisensi uji menggunakan kode APK distribusi dengan tanda tangan emulator. Uji toko fisik perlu mencakup printer, pemindai, izin folder cadangan, Wi-Fi dua HP, dan restart di perangkat sasaran.

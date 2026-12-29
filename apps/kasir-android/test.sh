@@ -29,13 +29,14 @@ timeout 5 adb wait-for-device
 timeout 210 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == "1" ]];do sleep 2;done'
 adb shell input keyevent 82
 timeout 50 adb install build/previous.apk
+adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=110 '
 timeout 50 adb install build/test.apk
 adb shell svc wifi disable
 adb shell svc data disable
 adb shell settings put global airplane_mode_on 1
 adb shell cmd connectivity airplane-mode enable
 adb shell settings get global airplane_mode_on | grep -q 1
-for phase in setup pay backup restart lan phone tablet background; do
+for phase in setup pay backup restart day lan phone tablet background; do
   if [[ "$phase" == phone ]]; then
     adb shell wm size 720x1520
     adb shell wm density 320
@@ -54,10 +55,10 @@ for phase in setup pay backup restart lan phone tablet background; do
   fi
   if [[ "$phase" == pay ]]; then
     timeout 50 adb install -r build/main.apk
-    adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=110 '
+    adb shell dumpsys package id.bizni.kasir.offline | grep 'versionCode=1000 '
   fi
   adb shell am force-stop id.bizni.kasir.offline
-  timeout 100 adb shell am instrument -w -r -e phase "$phase" id.bizni.kasir.test/id.bizni.kasir.Check | tee build/result | grep -v "^INSTRUMENTATION_STATUS: picture="
+  timeout 180 adb shell am instrument -w -r -e phase "$phase" id.bizni.kasir.test/id.bizni.kasir.Check | tee build/result | grep -v "^INSTRUMENTATION_STATUS: picture="
   grep -q "PASS Bizni offline $phase" build/result
   if [[ "$phase" == phone || "$phase" == tablet ]]; then
     mkdir -p build/screens
@@ -96,3 +97,9 @@ timeout 60 adb install -r build/main.apk
 sleep 3
 wait_for_sync_service
 echo "PASS Bizni offline package replacement"
+
+# Exercise release bytecode signed with the emulator certificate.
+adb shell am force-stop id.bizni.kasir.offline
+timeout 60 adb install -r build/smoke.apk
+timeout 90 adb shell am instrument -w -r -e phase production id.bizni.kasir.test/id.bizni.kasir.Check | tee build/result
+grep -q 'PASS Bizni offline production' build/result
