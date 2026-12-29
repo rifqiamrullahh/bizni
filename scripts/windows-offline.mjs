@@ -41,7 +41,7 @@ const run = (method, input) =>
 
 await boot();
 try {
-  assert.equal((await run("getDatabaseStatus")).schemaVersion, 23);
+  assert.equal((await run("getDatabaseStatus")).schemaVersion, 24);
   assert.equal((await run("getVersion")).version, "0.1.10");
   const login = { username: "smoketest", password: "Local-test-321!" };
   await run("createBusiness", {
