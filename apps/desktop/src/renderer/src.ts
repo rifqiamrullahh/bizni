@@ -272,11 +272,13 @@ function applyBranding(): void {
     ? `<img src="${branding.logo}" alt="Logo usaha" />`
     : "B";
 }
+const rupiahFormatter = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
+const stockFormatter = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
 function moneyFormat(value: number): string {
-  return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
+  return rupiahFormatter.format(value);
 }
 function quantityFormat(valueMilli: number): string {
-  return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 }).format(valueMilli / 1000);
+  return stockFormatter.format(valueMilli / 1000);
 }
 function parseMoney(value: string, label: string): number {
   const parsed = Number(value);
@@ -2062,14 +2064,14 @@ async function renderStocktake(session: Extract<BizniSession, { authenticated: t
     if (rows) rows.innerHTML = stocktake.items.map(item => `
       <tr><td>${escapeHtml(item.productName)} ${item.variantName ? "· " + escapeHtml(item.variantName) : ""}</td>
       <td>${escapeHtml(item.sku)}</td><td>${quantityFormat(item.expectedQuantityMilli)} ${escapeHtml(item.unitName ?? "")}</td>
-      <td><input data-stocktake-item="${item.id}" type="number" min="0" max="1000000" step="0.001" value="${item.countedQuantityMilli == null ? "" : quantityFormat(item.countedQuantityMilli)}" aria-label="Jumlah fisik ${escapeHtml(item.productName)}" /></td></tr>`).join("");
+      <td><input data-stocktake-item="${item.id}" type="number" min="0" max="1000000" step="0.001" value="${item.countedQuantityMilli == null ? "" : String((item.countedQuantityMilli) / 1000)}" aria-label="Jumlah fisik ${escapeHtml(item.productName)}" /></td></tr>`).join("");
     const collect = () => {
       const counts: Array<{ itemId: string; countedQuantityMilli: number }> = [];
       rows?.querySelectorAll<HTMLInputElement>("[data-stocktake-item]").forEach(input => {
         const raw = input.value.trim();
         if (raw === "") throw new Error("Isi jumlah fisik seluruh barang sebelum menyimpan.");
         const quantity = Number(raw.replace(",", "."));
-        if (!Number.isFinite(quantity) || quantity < 0 || quantity > 1_000_000) throw new Error("Jumlah fisik harus 0 sampai 1.000.000.");
+        if (!input.validity.valid || !Number.isFinite(quantity) || quantity < 0 || quantity > 1_000_000) throw new Error("Jumlah fisik harus 0 sampai 1.000.000.");
         counts.push({ itemId: input.dataset.stocktakeItem ?? "", countedQuantityMilli: Math.round(quantity * 1000) });
       });
       return counts;
@@ -2582,14 +2584,14 @@ function variantCard(variant: Partial<ProductVariant> & { initialStockMilli?: nu
       <label>Harga modal (Rp)<input data-field="costPrice" type="number" min="0" step="1" required value="${val(variant.costPrice ?? 0)}" /></label>
       <label>Harga jual (Rp)<input data-field="sellPrice" type="number" min="0" step="1" required value="${val(variant.sellPrice ?? 0)}" /></label>
       <label>Harga grosir (Rp)<input data-field="wholesalePrice" type="number" min="0" step="1" value="${val(variant.wholesalePrice)}" /></label>
-      <label>Minimal grosir (qty)<input data-field="wholesaleMinQty" type="number" min="0" step="0.001" value="${variant.wholesaleMinQtyMilli == null ? "" : quantityFormat(variant.wholesaleMinQtyMilli)}" /></label>
+      <label>Minimal grosir (qty)<input data-field="wholesaleMinQty" type="number" min="0" step="0.001" value="${variant.wholesaleMinQtyMilli == null ? "" : String((variant.wholesaleMinQtyMilli) / 1000)}" /></label>
       <label>Harga member (Rp)<input data-field="memberPrice" type="number" min="0" step="1" value="${val(variant.memberPrice)}" /></label>
-      <label>Minimal stok (qty)<input data-field="minStock" type="number" min="0" step="0.001" value="${quantityFormat(variant.minStockMilli ?? 0)}" /></label>
+      <label>Minimal stok (qty)<input data-field="minStock" type="number" min="0" step="0.001" value="${String((variant.minStockMilli ?? 0) / 1000)}" /></label>
       <label>Barcode<input data-field="barcode" maxlength="64" value="${escapeHtml(val(variant.barcode))}" /></label>
       <button type="button" class="secondary" data-generate>Buat EAN-13</button>
       <label>Barcode tambahan (pisahkan dengan koma)<input data-field="extra" value="${escapeHtml(variant.alternateBarcodes?.join(", ")||"")}"></label>
       <label>Format barcode<select data-field="barcodeFormat">${["CODE128","CODE39","EAN13","EAN8","UPC"].map(format => `<option value="${format}" ${(variant.barcodeFormat ?? "CODE128") === format ? "selected" : ""}>${format}</option>`).join("")}</select></label>
-      <label>Stok awal (qty)<input data-field="initialStock" type="number" min="0" step="0.001" value="${variant.initialStockMilli == null ? "" : quantityFormat(variant.initialStockMilli)}" /></label>
+      <label>Stok awal (qty)<input data-field="initialStock" type="number" min="0" step="0.001" value="${variant.initialStockMilli == null ? "" : String((variant.initialStockMilli) / 1000)}" /></label>
       <label>Status<select data-field="status"><option value="active" ${(variant.status ?? "active") === "active" ? "selected" : ""}>Aktif</option><option value="inactive" ${variant.status === "inactive" ? "selected" : ""}>Nonaktif</option></select></label>
     </div></section>`;
 }
@@ -2828,10 +2830,21 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   let quoteTotal = 0;
   let quoteSubtotal = 0;
   const selectedMethod = () => paymentMethods.find(method => method.id === paymentSelect?.value);
+  const resetPayment = () => {
+    dueInput.value = "0";
+    dueDate.value = "";
+    if (secondPaymentSelect) secondPaymentSelect.value = "";
+    if (secondAmountInput) secondAmountInput.value = "1";
+    if (tenderedInput) tenderedInput.value = "";
+    if (redeemPointsInput) redeemPointsInput.value = "0";
+    if (customerSelect) customerSelect.value = "";
+    const note = document.querySelector<HTMLInputElement>("#pos-note");
+    if (note) note.value = "";
+  };
   const renderTotals = () => {
     const lines = [...cart.values()];
     pricingError="";
-    if (!lines.length) { quoteTotal = 0; quoteSubtotal = 0; discounts.clear();shipping.value="0";orderDiscount.value="";dueInput.value="0"; }
+    if (!lines.length) { quoteTotal = 0; quoteSubtotal = 0; discounts.clear();shipping.value="0";orderDiscount.value="";resetPayment(); }
 
     else {
       const priced = new Map<string, PricedVariant>(lines.map(({item}) => [item.variantId, {
@@ -2848,9 +2861,15 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       const context={isMember:selectedCustomer()?.isMember===true,tax:taxConfig};
       let totals;
       try {
+        if (!Number.isSafeInteger(points) || points < 0) throw Error("Masukkan jumlah poin yang valid.");
+        if (points && !selectedCustomer()) throw Error("Pilih pelanggan sebelum menukar poin.");
+        if (points && !loyalty.isActive) throw Error("Program poin belum aktif.");
+        if (points && points < loyalty.minRedeemPoints) throw Error("Jumlah poin belum mencapai minimal penukaran.");
         const base=computeCart({lines:inputs,transactionDiscount:parseDiscount(orderDiscount.value),shippingFee:Number(shipping.value)},priced,context);
+        if (loyaltyDiscount > Math.floor((base.subtotal - base.itemDiscountTotal) * loyalty.maxRedeemBp / 10000)) throw Error("Diskon poin melebihi batas program.");
         if(loyaltyDiscount>base.taxableAmount)throw Error("Diskon dan poin melebihi nilai barang.");
         totals=loyaltyDiscount?computeCart({lines:inputs,transactionDiscount:{kind:"amount",value:base.transactionDiscount+loyaltyDiscount},shippingFee:base.shippingFee},priced,context):base;
+        if (totals.grandTotal <= 0) throw Error("Total transaksi harus lebih dari Rp0.");
       }catch(error){
         pricingError=error instanceof Error?error.message:"Harga tidak valid.";
         if(paymentMessage)paymentMessage.textContent=pricingError;
@@ -2910,6 +2929,11 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   const addUnit = (item: PosCatalogRow) => {
     if (checkoutInProgress || checkoutRecoveryRequired || !paymentModal?.hidden) return;
     const previous = cart.get(item.variantId);
+    if (!previous && cart.size >= 100) {
+      showStockNotice("Maksimal 100 jenis barang per nota. Selesaikan transaksi ini dahulu.");
+      focusScanner();
+      return;
+    }
     const quantityMilli = (previous?.quantityMilli ?? 0) + 1000;
     if (exceedsStock(item, quantityMilli) && !(item.allowDecimal && !previous && item.quantityMilli > 0)) {
       warnShortage(item);
@@ -2957,7 +2981,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         <div class="pos-cart-info"><strong>${escapeHtml(item.productName)}${item.variantName ? " · " + escapeHtml(item.variantName) : ""}</strong>
           <span>${escapeHtml(item.sku)} · ${moneyFormat(unitPrice)}</span>${stockWarning}<button class="secondary small" data-discount="${item.variantId}">Diskon ${escapeHtml(discounts.get(item.variantId)??"")}</button></div>
         <div class="pos-quantity"><button type="button" class="secondary small" data-minus="${item.variantId}">−</button>
-          <input data-qty="${item.variantId}" type="number" min="0.001" step="${item.allowDecimal ? "0.001" : "1"}" value="${quantityMilli/1000}" />
+          <input data-qty="${item.variantId}" type="number" min="${item.allowDecimal ? "0.001" : "1"}" step="${item.allowDecimal ? "0.001" : "1"}" value="${quantityMilli/1000}" />
           <button type="button" class="secondary small" data-plus="${item.variantId}">+</button></div>
         <strong class="pos-line-total">${moneyFormat(lineTotal)}</strong>
       </article>`;
@@ -3028,6 +3052,14 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   };
   let scanQueue = Promise.resolve();
   let pendingScans = 0;
+  let scanGeneration = 0;
+  const clearCart = () => {
+    scanGeneration++;
+    cart.clear();
+    renderCart();
+    renderTotals();
+    focusScanner();
+  };
   document.querySelector<HTMLFormElement>("#pos-search")?.addEventListener("submit", event => {
     event.preventDefault();
     if (checkoutInProgress || checkoutRecoveryRequired || !paymentModal?.hidden) return;
@@ -3035,11 +3067,14 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     const term = field.value.trim();
     field.value = "";
     field.focus();
+    const generation = scanGeneration;
     pendingScans++;
     scanQueue = scanQueue.then(async () => {
       try {
-        catalog = await window.bizni.getPosCatalog({search:term});
-        if (!field.isConnected) return;
+        if (!field.isConnected || generation !== scanGeneration) return;
+        const result = await window.bizni.getPosCatalog({search:term});
+        if (!field.isConnected || generation !== scanGeneration) return;
+        catalog = result;
         renderCatalog();
         const matches=catalog.filter(item=>item.barcode===term||item.sku===term);
         if (term && matches.length===1 && !checkoutRecoveryRequired && !checkoutInProgress) {
@@ -3047,12 +3082,13 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
           button?.click();
         }
       } catch(error) {
-        if(itemsElement) itemsElement.textContent = error instanceof Error ? error.message : "Katalog gagal dimuat.";
+        if(itemsElement && generation === scanGeneration) itemsElement.textContent = error instanceof Error ? error.message : "Katalog gagal dimuat.";
       } finally { pendingScans--; }
     });
   });
-  document.querySelector<HTMLButtonElement>("#pos-clear")?.addEventListener("click", () => { cart.clear(); renderCart(); renderTotals(); });
+  document.querySelector<HTMLButtonElement>("#pos-clear")?.addEventListener("click", clearCart);
   document.querySelector<HTMLButtonElement>("#pos-suspend")?.addEventListener("click", async () => {
+    while (pendingScans) await scanQueue;
     if (!cart.size) { window.alert("Keranjang masih kosong."); return; }
     if(pricingError){alert(pricingError);return;}
     const label = await askText("Nama keranjang / nama pelanggan:", "Pesanan tertunda");
@@ -3108,12 +3144,14 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         if(!item)throw new Error("Salah satu produk pada keranjang tersimpan sudah tidak aktif atau tidak ditemukan. Keranjang tidak diubah.");
         restored.set(line.variantId,{item,quantityMilli:line.quantityMilli});
       }
+      resetPayment();
       discounts.clear();
       for(const [id,value] of Object.entries(selected.discounts??{}))discounts.set(id,value);
       orderDiscount.value=selected.discount??"";
       shipping.value=String(selected.shippingFee??0);
       dueInput.value="0";dueDate.value="";
       resumed=selected;
+      scanGeneration++;
       cart.clear(); for(const [id,line] of restored)cart.set(id,line);
       if(customerSelect)customerSelect.value=selected.customerId&&posCustomers.some(c=>c.id===selected.customerId)?selected.customerId:"";
       if(redeemPointsInput)redeemPointsInput.value="0";
@@ -3148,7 +3186,16 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   redeemPointsInput?.addEventListener("input", renderTotals);
   const closePayment = () => { if (checkoutRecoveryRequired || checkoutInProgress) return; if (paymentModal) paymentModal.hidden = true; document.querySelector<HTMLInputElement>('#pos-search input[name="search"]')?.focus(); };
   const openPayment = async () => {
-    if (pendingScans) await scanQueue;
+    while (pendingScans) await scanQueue;
+    const editing = document.activeElement;
+    if (editing instanceof HTMLInputElement && editing.matches("[data-qty]")) {
+      if (!editing.value || !editing.validity.valid || editing.valueAsNumber > 1_000_000) {
+        showStockNotice("Periksa jumlah barang sebelum membayar.");
+        editing.select();
+        return;
+      }
+      editing.blur();
+    }
     if (!cart.size || !paymentModal || !paymentModal.isConnected || checkoutInProgress || checkoutRecoveryRequired) return;
     const short = [...cart.values()].find(line => exceedsStock(line.item, line.quantityMilli));
     if (short) {
@@ -3156,16 +3203,18 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       cartElement?.querySelector<HTMLInputElement>(`[data-qty="${CSS.escape(short.item.variantId)}"]`)?.select();
       return;
     }
-    if (paymentModal.hidden) {
+    if (!paymentModal.hidden) return;
+    {
       const cashMethod=paymentMethods.find(method=>method.type==="cash");
       if(cashMethod && paymentSelect) paymentSelect.value=cashMethod.id;
       if(tenderedInput) tenderedInput.value="";
-      const details=paymentModal.querySelector("details"); if(details) details.open=false;
+      const details=paymentModal.querySelector("details");
+      if(details) details.open=!!(pricingError || secondPaymentSelect?.value || Number(dueInput.value) || Number(redeemPointsInput?.value));
     }
     if (paymentMessage) { paymentMessage.textContent = ""; paymentMessage.className = "message"; }
     paymentModal.hidden = false;
     renderTotals();
-    if (selectedMethod()?.type === "cash") { tenderedInput?.focus(); tenderedInput?.select(); }
+    if (selectedMethod()?.type === "cash" && !tenderedInput?.disabled) { tenderedInput?.focus(); tenderedInput?.select(); }
     else { const details=paymentModal.querySelector("details"); if(details) details.open=true; paymentSelect?.focus(); }
   };
   openPaymentButton?.addEventListener("click", () => void openPayment());
@@ -3184,7 +3233,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   let pendingCheckoutPayload: Parameters<typeof window.bizni.checkoutPos>[0] | null = null;
   let checkoutRecoveryRequired = false;
   let recoveringPersistedCheckout = false;
-  const lockCheckoutAttempt = () => {
+  const lockCheckoutAttempt = (reason = "") => {
     checkoutRecoveryRequired = true;
     for (const control of appRoot.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(
       "input,select,textarea,button"
@@ -3196,7 +3245,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (cancelRecoveryButton) { cancelRecoveryButton.hidden = false; cancelRecoveryButton.disabled = false; }
     if (paymentMessage) {
       paymentMessage.className = "message error";
-      paymentMessage.textContent = "Status transaksi belum dapat dipastikan. Keranjang dikunci agar tidak berubah. Tekan ulangi konfirmasi untuk memeriksa transaksi yang sama.";
+      paymentMessage.textContent = (reason ? reason + " " : "") + "Status transaksi belum dapat dipastikan. Keranjang dikunci agar tidak berubah. Tekan ulangi konfirmasi untuk memeriksa transaksi yang sama.";
     }
   };
   cancelRecoveryButton?.addEventListener("click", async () => {
@@ -3239,6 +3288,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       if (targetMessage) { targetMessage.className = "message error"; targetMessage.textContent = "Uang diterima metode pertama belum mencukupi nominal pembayaran."; }
       tenderedInput?.focus(); tenderedInput?.select(); return;
     }
+    const freshAttempt = !pendingCheckoutPayload;
     checkoutInProgress = true;
     if (cancelRecoveryButton) cancelRecoveryButton.disabled = true;
     pendingCheckoutClientTxId ??= crypto.randomUUID();
@@ -3284,13 +3334,13 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       pendingCheckoutClientTxId = null;
       pendingCheckoutPayload = null;
       checkoutRecoveryRequired = false;
+      document.onkeydown = null;
       if (recoveringPersistedCheckout) {
         recoveringPersistedCheckout = false;
         appRoot.innerHTML = `<section class="panel"><h2>Transaksi berhasil dipastikan</h2><p>No. invoice: <strong>${escapeHtml(result.invoiceNumber)}</strong></p><p>Total: <strong>${moneyFormat(result.grandTotal)}</strong></p><p class="message success">Transaksi sudah tersimpan. Silakan periksa riwayat penjualan atau cetak nota dari detail transaksi.</p><button id="receipt-return" type="button">Kembali ke kasir</button></section>`;
         document.querySelector<HTMLButtonElement>("#receipt-return")?.addEventListener("click", () => void renderPos(session));
         return;
       }
-      document.onkeydown = null;
       const receiptTime = new Date().toLocaleString("id-ID");
       document.documentElement.style.setProperty("--receipt-width", readPrintSettings().paperWidth + "mm");
       appRoot.innerHTML = `
@@ -3311,24 +3361,48 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
           <hr /><p class="receipt-thanks" style="white-space:pre-line">${escapeHtml(taxConfig.receiptFooter??"Terima kasih telah berbelanja.")}</p>
         </section>
         <div class="receipt-actions"><p class="message success">Transaksi tersimpan. Mengirim nota ke printer…</p><button id="receipt-return" type="button">Kembali ke kasir</button><button id="receipt-reprint" class="secondary" type="button">Cetak ulang</button></div>`;
-      const print = async (): Promise<boolean> => {
-        try { await window.bizni.printReceipt(readPrintSettings()); return true; }
-        catch (error) {
-          const status = document.querySelector<HTMLElement>(".receipt-actions .message");
-          if (status) { status.className = "message error"; status.textContent = "Transaksi tersimpan, tetapi cetak nota gagal: " + (error instanceof Error ? error.message : "printer tidak tersedia"); }
-          return false;
+      const back = document.querySelector<HTMLButtonElement>("#receipt-return")!;
+      const reprint = document.querySelector<HTMLButtonElement>("#receipt-reprint")!;
+      const status = document.querySelector<HTMLElement>(".receipt-actions .message")!;
+      const returnToPos = () => {
+        if (!back.isConnected || back.disabled) return;
+        back.disabled = reprint.disabled = true;
+        void renderPos(session);
+      };
+      const print = async () => {
+        if (reprint.disabled || !back.isConnected) return;
+        reprint.disabled = true;
+        status.className = "message success";
+        status.textContent = "Transaksi tersimpan. Mengirim nota ke printer…";
+        try {
+          await window.bizni.printReceipt(readPrintSettings());
+          returnToPos();
+        } catch (error) {
+          if (!back.isConnected || back.disabled) return;
+          status.className = "message error";
+          status.textContent = "Transaksi tersimpan. " + (error instanceof Error ? error.message : "Printer tidak tersedia.");
+          reprint.disabled = false;
+          back.focus();
         }
       };
-      document.querySelector<HTMLButtonElement>("#receipt-return")?.addEventListener("click", () => void renderPos(session));
-      document.querySelector<HTMLButtonElement>("#receipt-reprint")?.addEventListener("click", async () => { if (await print()) void renderPos(session); });
-      if (await print()) void renderPos(session);
-      else document.querySelector<HTMLButtonElement>("#receipt-return")?.focus();
+      back.addEventListener("click", returnToPos);
+      reprint.addEventListener("click", () => void print());
+      await print();
     } catch(error) {
       if (paymentMessage) { paymentMessage.className = "message error"; paymentMessage.textContent = error instanceof Error ? error.message : "Transaksi gagal disimpan."; }
       else if (message) { message.className = "message error"; message.textContent = error instanceof Error ? error.message : "Transaksi gagal disimpan."; }
+      // Only release a fresh attempt after the database has atomically checked
+      // that there is no committed sale and removed this cashier's intent.
+      if (freshAttempt && pendingCheckoutClientTxId && pendingCheckoutPayload) {
+        try {
+          await window.bizni.cancelPendingCheckout({clientTxId:pendingCheckoutClientTxId});
+          pendingCheckoutClientTxId = null;
+          pendingCheckoutPayload = null;
+        } catch { /* Committed or uncertain: keep the original ID for recovery. */ }
+      }
       checkoutInProgress = false;
       if (pendingCheckoutPayload) {
-        lockCheckoutAttempt();
+        lockCheckoutAttempt(error instanceof Error ? error.message : "");
       } else if (checkoutButton) {
         checkoutButton.disabled = false;
         checkoutButton.textContent = "Selesaikan Transaksi & Cetak Nota";
@@ -3370,7 +3444,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     }
     if (!typing && event.ctrlKey && event.key === "Backspace") {
       event.preventDefault();
-      if (cart.size && window.confirm("Kosongkan semua barang dari keranjang?")) { cart.clear(); renderCart(); renderTotals(); }
+      if (cart.size && window.confirm("Kosongkan semua barang dari keranjang?")) { clearCart(); }
       return;
     }
     if (!typing && (event.key === "ArrowDown" || event.key === "ArrowUp")) {

@@ -78,6 +78,19 @@ async function ensureLicensed(){
 let database: NodeSqliteAdapter | undefined;
 let databaseStatus: "starting" | "ready" | "error" = "starting";
 let mainWindow: BrowserWindow | undefined;
+
+// A stalled Windows spooler must not hold settings or a paid receipt indefinitely.
+// A timeout does not cancel a submitted job. Never enqueue a duplicate automatically.
+async function printerDeadline<T>(operation: Promise<T>, timeoutMs = 12000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([operation, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Printer belum merespons. Periksa antrean printer sebelum mencetak ulang.")), timeoutMs);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 let disposeIpc: (() => void) | undefined;
 
 interface LocalSession {
@@ -663,7 +676,7 @@ function registerApplicationIpc(): void {
     },
     "pos:list-printers": async () => {
       if (!localSession || !mainWindow) throw new Error("Silakan login untuk melihat printer.");
-      const printers = await mainWindow.webContents.getPrintersAsync();
+      const printers = await printerDeadline(mainWindow.webContents.getPrintersAsync(), 4000);
       return printers.map(printer => ({ name: printer.name, displayName: printer.displayName, isDefault: false }));
     },
     "pos:print-receipt": async (raw) => {
@@ -671,18 +684,17 @@ function registerApplicationIpc(): void {
       const value = inputObject(raw);
       const paperWidth = value.paperWidth === 58 ? 58 : value.paperWidth === 80 ? 80 : null;
       if (!paperWidth) throw new Error("Ukuran kertas nota harus 58 atau 80 mm.");
-      const printers = await mainWindow.webContents.getPrintersAsync();
       const requestedName = typeof value.printerName === "string" ? value.printerName : "";
-      if (requestedName && !printers.some(printer => printer.name === requestedName)) throw new Error("Printer yang dipilih tidak ditemukan. Periksa koneksi printer.");
+      if (requestedName && !(await printerDeadline(mainWindow.webContents.getPrintersAsync(), 4000)).some(printer => printer.name === requestedName)) throw new Error("Printer yang dipilih tidak ditemukan. Periksa koneksi printer.");
       const target = paperWidth === 58 ? 58000 : 80000;
-      await new Promise<void>((resolve, reject) => {
+      await printerDeadline(new Promise<void>((resolve, reject) => {
         mainWindow!.webContents.print({
           silent: true, printBackground: true, deviceName: requestedName || undefined,
           pageSize: { width: target, height: 2000000 }, margins: { marginType: "none" },
         }, (success, failureReason) => {
           if (success) resolve(); else reject(new Error(failureReason || "Printer tidak dapat menerima pekerjaan cetak."));
         });
-      });
+      }));
       return { success: true as const };
     },
     "pos:checkout-intent-save": async (raw) => {
@@ -868,7 +880,7 @@ function registerApplicationIpc(): void {
       const paperWidth=value.paperWidth===58?58:value.paperWidth===80?80:null;
       if(!paperWidth) throw new Error("Ukuran kertas harus 58 atau 80 mm.");
       const printerName=typeof value.printerName==="string"?value.printerName:"";
-      const printers=mainWindow?await mainWindow.webContents.getPrintersAsync():[];
+      const printers=mainWindow&&printerName?await printerDeadline(mainWindow.webContents.getPrintersAsync(), 4000):[];
       if(printerName&&!printers.some(p=>p.name===printerName)) throw new Error("Printer yang dipilih tidak ditemukan.");
       const sale=await getLocalSaleDetail(requireDatabase(),{userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,saleId});
       if(!sale) throw new Error("Transaksi tidak ditemukan pada cabang aktif.");
@@ -881,7 +893,7 @@ function registerApplicationIpc(): void {
       const printWindow=new BrowserWindow({show:false,width:480,height:800,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
       try {
         await printWindow.loadURL("data:text/html;charset=utf-8,"+encodeURIComponent(html));
-        await new Promise<void>((resolve,reject)=>printWindow.webContents.print({silent:true,printBackground:true,deviceName:printerName||undefined,pageSize:{width:paperWidth===58?58000:80000,height:2000000},margins:{marginType:"none"}},(ok,reason)=>ok?resolve():reject(new Error(reason||"Printer gagal mencetak nota."))));
+        await printerDeadline(new Promise<void>((resolve,reject)=>printWindow.webContents.print({silent:true,printBackground:true,deviceName:printerName||undefined,pageSize:{width:paperWidth===58?58000:80000,height:2000000},margins:{marginType:"none"}},(ok,reason)=>ok?resolve():reject(new Error(reason||"Printer gagal mencetak nota.")))));
       } finally { printWindow.destroy(); }
       return {success:true as const};
     },
