@@ -409,12 +409,12 @@ export async function checkoutLocalSale(
 export async function getLocalPosTaxConfig(
   database: SqliteMigrationAdapter,
   input: { userId: string; tenantId: string; branchId: string },
-): Promise<{ storeName?:string;receiptHeader?:string;receiptFooter?:string;enabled: boolean; rateBp: number; inclusive: boolean; loyalty: { isActive:boolean; pointValue:number; minRedeemPoints:number; maxRedeemBp:number } }> {
+): Promise<{ allowNegativeStock:boolean; storeName?:string;receiptHeader?:string;receiptFooter?:string;enabled: boolean; rateBp: number; inclusive: boolean; loyalty: { isActive:boolean; pointValue:number; minRedeemPoints:number; maxRedeemBp:number } }> {
   await assertLocalAuthorization(database, {
     userId: input.userId, tenantId: input.tenantId, permission: "pos.access", branchId: input.branchId,
   });
-  const rows = await database.query<{ store_name:string;receipt_header:string;receipt_footer:string;tax_enabled: number; tax_rate_bp: number; tax_inclusive: number }>(
-    "SELECT store_name,receipt_header,receipt_footer,tax_enabled, tax_rate_bp, tax_inclusive FROM store_settings WHERE tenant_id = ?;",
+  const rows = await database.query<{ allow_negative_stock:number; store_name:string;receipt_header:string;receipt_footer:string;tax_enabled: number; tax_rate_bp: number; tax_inclusive: number }>(
+    "SELECT allow_negative_stock,store_name,receipt_header,receipt_footer,tax_enabled, tax_rate_bp, tax_inclusive FROM store_settings WHERE tenant_id = ?;",
     [input.tenantId],
   );
   const loyaltyRows = await database.query<{is_active:number;point_value:number;min_redeem_points:number;max_redeem_bp:number}>(
@@ -422,6 +422,7 @@ export async function getLocalPosTaxConfig(
     [input.tenantId],
   );
   return {
+    allowNegativeStock:rows[0]?.allow_negative_stock===1,
     storeName:rows[0]?.store_name,receiptHeader:rows[0]?.receipt_header,receiptFooter:rows[0]?.receipt_footer,
     enabled: rows[0]?.tax_enabled === 1,
     rateBp: Number(rows[0]?.tax_rate_bp ?? 0),

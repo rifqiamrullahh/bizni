@@ -27,7 +27,7 @@ interface PosCatalogRow {
   wholesaleMinQtyMilli: number | null; memberPrice: number | null; quantityMilli: number;
   minStockMilli: number; trackStock: boolean; allowDecimal: boolean; available: boolean;
 }
-interface PosTaxConfig { storeName?:string;receiptHeader?:string;receiptFooter?:string; enabled: boolean; rateBp: number; inclusive: boolean; loyalty: {isActive:boolean;pointValue:number;minRedeemPoints:number;maxRedeemBp:number} }
+interface PosTaxConfig { allowNegativeStock:boolean; storeName?:string;receiptHeader?:string;receiptFooter?:string; enabled: boolean; rateBp: number; inclusive: boolean; loyalty: {isActive:boolean;pointValue:number;minRedeemPoints:number;maxRedeemBp:number} }
 interface PosCashSession { id: string; openingCash: number; openedAt: string }
 interface CashMovementHistoryRow { id:string; type:"cash_in"|"cash_out"|"expense"; amount:number; reason:string; createdBy:string; createdByName:string; createdAt:string }
 interface CashSessionHistoryRow { id:string; branchId:string; branchName:string; cashierId:string; cashierName:string; openedAt:string; closedAt:string|null; openingCash:number; cashSales:number; cashIn:number; cashOut:number; expenses:number; expectedCash:number|null; countedCash:number|null; difference:number|null; note:string|null; reviewId:string|null; reviewedAt:string|null; reviewedBy:string|null; reviewerName:string|null; reviewNote:string|null }
@@ -2740,6 +2740,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     <div class="pos-layout">
       <section class="pos-catalog panel">
         <form id="pos-search" class="search-bar"><button class="secondary" type="button" id="scan-camera">Kamera</button><input name="search" placeholder="Cari nama, SKU, atau barcode…" /><button type="submit">Cari</button></form>
+        <div id="pos-stock-notice" role="status" class="stock-negative" hidden></div>
         <div id="pos-items" class="pos-items"><p class="muted">Memuat katalog…</p></div>
       </section>
       <aside class="pos-checkout panel">
@@ -2798,7 +2799,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   let catalog: PosCatalogRow[] = [];
   let paymentMethods: PosPaymentMethod[] = [];
   let posCustomers: PosCustomer[] = [];
-  let taxConfig: PosTaxConfig = {enabled:false,rateBp:0,inclusive:false,loyalty:{isActive:false,pointValue:0,minRedeemPoints:0,maxRedeemBp:0}};
+  let taxConfig: PosTaxConfig = {allowNegativeStock:false,enabled:false,rateBp:0,inclusive:false,loyalty:{isActive:false,pointValue:0,minRedeemPoints:0,maxRedeemBp:0}};
   let resumed:PosSuspendedCart|null=null;
   const cart = new Map<string, { item: PosCatalogRow; quantityMilli: number }>();
   const itemsElement = document.getElementById("pos-items");
@@ -2893,7 +2894,43 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (checkoutButton) checkoutButton.disabled = cart.size === 0 || paymentMethods.length === 0;
     if (openPaymentButton) openPaymentButton.disabled = cart.size === 0 || paymentMethods.length === 0;
   };
+  const stockNotice = document.querySelector<HTMLElement>("#pos-stock-notice")!;
+  const showStockNotice = (text = "") => {
+    stockNotice.textContent = text;
+    stockNotice.hidden = !text;
+  };
+  const focusScanner = () => document.querySelector<HTMLInputElement>('#pos-search input[name="search"]')?.focus({preventScroll:true});
+  const exceedsStock = (item: PosCatalogRow, quantity: number) =>
+    item.trackStock && !taxConfig.allowNegativeStock && quantity > item.quantityMilli;
+  const warnShortage = (item: PosCatalogRow) => {
+    const reason = item.quantityMilli <= 0 ? "Stok habis" : "Stok tersisa " + quantityFormat(item.quantityMilli);
+    showStockNotice(reason + " · " + item.productName + " (" + item.sku + "). Barang tidak ditambahkan. Silakan pindai barang lain.");
+    focusScanner();
+  };
+  const addUnit = (item: PosCatalogRow) => {
+    if (checkoutInProgress || checkoutRecoveryRequired || !paymentModal?.hidden) return;
+    const previous = cart.get(item.variantId);
+    const quantityMilli = (previous?.quantityMilli ?? 0) + 1000;
+    if (exceedsStock(item, quantityMilli) && !(item.allowDecimal && !previous && item.quantityMilli > 0)) {
+      warnShortage(item);
+      return;
+    }
+    cart.set(item.variantId, {item, quantityMilli});
+    try {
+      renderCart();
+      renderTotals();
+      if (message) message.textContent = "";
+    } catch (error) {
+      if (previous) cart.set(item.variantId, previous);
+      else cart.delete(item.variantId);
+      renderCart();
+      renderTotals();
+      showStockNotice(error instanceof Error ? error.message : "Barang gagal ditambahkan.");
+    }
+    focusScanner();
+  };
   const renderCart = () => {
+    showStockNotice();
     if(!cart.size)resumed=null;
     document.querySelector<HTMLElement>("#pos-origin")!.textContent=resumed?"Pesanan · "+resumed.label:"TRANSAKSI BARU";
     const suspendButton=document.querySelector<HTMLButtonElement>("#pos-suspend")!;
@@ -2940,7 +2977,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     }));
     cartElement.querySelectorAll<HTMLButtonElement>("[data-plus]").forEach(button => button.addEventListener("click", () => {
       const line = cart.get(button.dataset.plus!); if (!line) return;
-      line.quantityMilli += 1000; renderCart(); renderTotals();
+      addUnit(line.item);
     }));
     cartElement.querySelectorAll<HTMLInputElement>("[data-qty]").forEach(input => input.addEventListener("change", () => {
       const id = input.dataset.qty!; const line = cart.get(id); if (!line) return;
@@ -2971,11 +3008,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     }).join("");
     itemsElement.querySelectorAll<HTMLButtonElement>("[data-add]").forEach(button => button.addEventListener("click", () => {
       const item = catalog.find(row => row.variantId === button.dataset.add); if (!item) return;
-      const existing = cart.get(item.variantId);
-      if (existing) existing.quantityMilli += 1000;
-      else cart.set(item.variantId, {item, quantityMilli:1000});
-      renderCart(); renderTotals();
-      if (message) message.textContent = "";
+      addUnit(item);
     }));
   };
   document.querySelector<HTMLButtonElement>("#scan-camera")!.onclick=async()=>{
@@ -3117,6 +3150,12 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
   const openPayment = async () => {
     if (pendingScans) await scanQueue;
     if (!cart.size || !paymentModal || !paymentModal.isConnected || checkoutInProgress || checkoutRecoveryRequired) return;
+    const short = [...cart.values()].find(line => exceedsStock(line.item, line.quantityMilli));
+    if (short) {
+      showStockNotice("Stok " + short.item.sku + " tidak cukup. Kurangi jumlah atau hapus barang sebelum membayar.");
+      cartElement?.querySelector<HTMLInputElement>(`[data-qty="${CSS.escape(short.item.variantId)}"]`)?.select();
+      return;
+    }
     if (paymentModal.hidden) {
       const cashMethod=paymentMethods.find(method=>method.type==="cash");
       if(cashMethod && paymentSelect) paymentSelect.value=cashMethod.id;
@@ -3154,7 +3193,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       control.disabled = true;
     }
     if (checkoutButton) { checkoutButton.disabled = false; checkoutButton.textContent = "Ulangi konfirmasi transaksi"; }
-    if (cancelRecoveryButton) cancelRecoveryButton.disabled = false;
+    if (cancelRecoveryButton) { cancelRecoveryButton.hidden = false; cancelRecoveryButton.disabled = false; }
     if (paymentMessage) {
       paymentMessage.className = "message error";
       paymentMessage.textContent = "Status transaksi belum dapat dipastikan. Keranjang dikunci agar tidak berubah. Tekan ulangi konfirmasi untuk memeriksa transaksi yang sama.";
