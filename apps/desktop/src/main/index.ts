@@ -1,3 +1,4 @@
+import { startDiagnostics } from "./diagnostics";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import ExcelJS from "exceljs";
 import { join, resolve } from "node:path";
@@ -281,15 +282,24 @@ async function chooseProductImportPreview() {
   return previewProductImport(headers, rows);
 }
 
+let diagnostics: ReturnType<typeof startDiagnostics>;
 function registerApplicationIpc(): void {
   const port: DesktopIpcMainPort = {
     handle(channel, listener) {
-      ipcMain.handle(channel, (event, input) => listener({ sender: event.sender }, input));
+      ipcMain.handle(channel, (event, input) => diagnostics.observe(channel,()=>listener({ sender: event.sender }, input)));
     },
     removeHandler(channel) { ipcMain.removeHandler(channel); },
   };
 
   disposeIpc = registerDesktopIpc(port, {
+    "app:export-diagnostics": async () => {
+      if(!localSession || !mainWindow) throw Error("Silakan masuk untuk menyimpan log.");
+      const target=await dialog.showSaveDialog(mainWindow,{title:"Simpan log diagnostik",defaultPath:"Bizni-log-"+Date.now()+".txt",filters:[{name:"Log Bizni",extensions:["txt"]}]});
+      if(target.canceled || !target.filePath) return false;
+      if(!target.filePath.toLowerCase().endsWith(".txt")) throw Error("Pilih file .txt baru.");
+      await writeFile(target.filePath,await diagnostics.snapshot(),{flag:"wx"});
+      return true;
+    },
     "app:get-version": () => ({ version: app.getVersion(), platform: process.platform }),
     "shop:license": async action=>{
       if(action!=="import"&&action!=="status")throw Error("Pilihan lisensi tidak valid.");
@@ -1812,6 +1822,11 @@ function createWindow(): void {
     },
   });
   mainWindow = window;
+  let stalledAt=0;
+  window.on("unresponsive",()=>{stalledAt=performance.now();diagnostics.incident("UI_UNRESPONSIVE");});
+  window.on("responsive",()=>{if(stalledAt) diagnostics.incident("UI_RECOVERED ms="+Math.round(performance.now()-stalledAt));stalledAt=0;});
+  window.webContents.on("render-process-gone",(_,details)=>diagnostics.incident("RENDER_GONE "+details.reason+" code="+details.exitCode));
+  window.webContents.on("did-fail-load",(_,code)=>diagnostics.incident("LOAD_FAILED "+code));
   window.once("closed", () => { if (mainWindow === window) {stopLinks();mainWindow = undefined;} });
   window.once("ready-to-show", () => window.show());
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -1829,11 +1844,17 @@ function createWindow(): void {
 }
 
 app.whenReady().then(async () => {
-  try { await initializeLocalDatabase(); }
+  diagnostics=startDiagnostics(app.getPath("userData"),app.getVersion());
+  ipcMain.on("diagnostics:event",(event,kind,line)=>{
+    if(event.sender!==mainWindow?.webContents || !["UI_ERROR","UI_REJECTION","UI_GAP"].includes(kind))return;
+    diagnostics.incident(kind+" "+(Number.isSafeInteger(line)?line:0));
+  });
+  app.on("child-process-gone",(_,details)=>diagnostics.incident("PROCESS_GONE "+details.type+" "+details.reason));
+  try { await diagnostics.observe("database:init",initializeLocalDatabase); }
   catch (error) { databaseStatus = "error"; console.error("Bizni local database initialization failed:", error); }
   backups = new DailyBackups(join(app.getPath("userData"), "Backup"), localDatabasePath(), validateLocalBackup);
   const checkBackup = () => {
-    if (databaseStatus === "ready") void backups.refresh("tick").catch(error => console.error("Backup harian gagal", error));
+    if (databaseStatus === "ready") void diagnostics.observe("daily:backup",()=>backups.refresh("tick")).catch(error => console.error("Backup harian gagal", error));
   };
   checkBackup();
   const timer = setInterval(checkBackup, 15 * 60_000);
@@ -1842,5 +1863,5 @@ app.whenReady().then(async () => {
   await registerApplicationIpc();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
-app.on("before-quit", () => { stopLinks(); localSession = null; disposeIpc?.(); database?.close(); database = undefined; });
+app.on("before-quit", () => { stopLinks(); localSession = null; disposeIpc?.(); database?.close(); database = undefined; diagnostics?.close(); });
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });

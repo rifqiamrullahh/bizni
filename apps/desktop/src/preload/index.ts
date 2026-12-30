@@ -9,6 +9,7 @@ function invoke<K extends DesktopCommand>(
 }
 
 contextBridge.exposeInMainWorld("bizni", {
+  exportDiagnostics: () => invoke("app:export-diagnostics"),
   getVersion: () => invoke("app:get-version"),
   getDatabaseStatus: () => invoke("database:get-status"),
   shopLan: (input: DesktopCommandMap["shop:lan"]["input"]) => invoke("shop:lan",input),
@@ -118,3 +119,12 @@ contextBridge.exposeInMainWorld("bizni", {
   logout: () => invoke("auth:logout"),
   getSession: () => invoke("auth:get-session"),
 });
+
+window.addEventListener("error",event=>ipcRenderer.send("diagnostics:event","UI_ERROR",event.lineno));
+window.addEventListener("unhandledrejection",()=>ipcRenderer.send("diagnostics:event","UI_REJECTION",0));
+let previousTick=performance.now();
+setInterval(()=>{
+  const now=performance.now(),gap=Math.round(now-previousTick);
+  if(gap>4000 && !document.hidden) ipcRenderer.send("diagnostics:event","UI_GAP",gap);
+  previousTick=now;
+},1000);

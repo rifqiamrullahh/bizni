@@ -122,6 +122,7 @@ interface ProductImportPreview {
 declare global {
   interface Window {
     bizni: {
+      exportDiagnostics(): Promise<boolean>;
       getVersion(): Promise<BizniAppVersion>;
       getDatabaseStatus(): Promise<BizniDatabaseStatus>;
       shopLan(input:import("../../../../packages/database/src/shop-lan").LanAction):Promise<import("../../../../packages/database/src/shop-lan").LanResult>;
@@ -1473,10 +1474,23 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
         <label>Ukuran kertas<select name="paperWidth"><option value="58" ${printSettings.paperWidth === 58 ? "selected" : ""}>58 mm</option><option value="80" ${printSettings.paperWidth === 80 ? "selected" : ""}>80 mm</option></select></label>
         <label>Printer<select name="printerName"><option value="">Printer default Windows</option>${printers.map(printer => `<option value="${escapeHtml(printer.name)}" ${printSettings.printerName === printer.name ? "selected" : ""}>${escapeHtml(printer.displayName || printer.name)}${printer.isDefault ? " (Default)" : ""}</option>`).join("")}</select></label>
       </div>
+      <div class="form-actions"><button type="button" class="secondary" id="printer-test">Tes cetak nota</button></div>
+      <p role="status" id="printer-status" class="message">Tes memakai pilihan di atas tanpa menyimpan pengaturan atau transaksi.</p>
       <p class="muted printer-help">Pilih ukuran sesuai kertas thermal. Jika memilih printer default Windows, Bizni mengikuti printer default sistem.</p>
       <p id="form-message" class="message" role="status"></p>
       <div class="form-actions"><button type="submit">Simpan tampilan</button><button id="branding-reset" class="secondary" type="button">Kembalikan default</button></div>
     </form>
+    <section class="panel branding-panel">
+      <h2 class="settings-section-title">Tes scanner barcode</h2>
+      <p class="muted">Klik kolom ini lalu pindai barang. Scanner bisa mengakhiri kode dengan Enter atau Tab. Jika kode tetap di kolom, klik Periksa. Stok tidak berubah.</p>
+      <label>Kode barang<input id="scanner-test" maxlength="100" autocomplete="off" placeholder="Pindai di sini…"></label>
+      <p id="scanner-status" class="message" role="status" style="overflow-wrap:anywhere">Siap memindai.</p>
+      <div class="form-actions"><button type="button" id="scanner-reset" class="secondary">Reset hitungan</button><button type="button" id="scanner-read">Periksa</button></div>
+      <h2 class="settings-section-title">Log diagnostik</h2>
+      <p class="muted">Bizni mencatat gangguan dan aktivitas terakhir di komputer ini. Jika aplikasi macet, catat jam kejadian lalu simpan log setelah aplikasi kembali merespons atau dibuka ulang.</p>
+      <div class="form-actions"><button type="button" class="secondary" id="export-diagnostics">Simpan log diagnostik (.txt)</button></div>
+      <p id="diagnostic-status" role="status" class="message"></p>
+    </section>
     <section class="panel branding-panel">
       <h2 class="settings-section-title">Backup & pemulihan data</h2>
       <div class="daily-backup">
@@ -1491,6 +1505,69 @@ async function renderSettings(session: Extract<BizniSession, { authenticated: tr
       <p id="database-backup-message" class="message" role="status"></p>
     </section>`;
   document.querySelector<HTMLButtonElement>("#settings-back")?.addEventListener("click", () => void renderHome(session));
+  const scanner=document.querySelector<HTMLInputElement>("#scanner-test")!;
+  const scanStatus=document.getElementById("scanner-status")!;
+  let scans=0, sequence=0;
+  const scan=async()=>{
+    const code=scanner.value.trim();
+    if(!code){scanner.focus();return;}
+    scanner.value="";
+    scanner.focus();
+    const token=++sequence;
+    const label="Terbaca "+(++scans)+" kali · "+code+" · "+code.length+" karakter";
+    scanStatus.textContent=label;
+    try {
+      const rows=await window.bizni.getPosCatalog({search:code});
+      if(token!==sequence)return;
+      const matches=rows.filter(row=>row.barcode===code||row.sku===code);
+      scanStatus.textContent=label+" · "+(matches.length===1?matches[0]!.productName+" ("+matches[0]!.sku+")":
+        matches.length?"Beberapa barang cocok":"Kode belum terdaftar di kasir");
+    } catch {if(token===sequence)scanStatus.textContent=label+" · Katalog tidak dapat diperiksa.";}
+  };
+  scanner.onkeydown=event=>{
+    if(event.key==="Enter" || (event.key==="Tab" && scanner.value && !event.shiftKey)){
+      event.preventDefault();void scan();
+    }
+  };
+  document.getElementById("scanner-read")!.onclick=()=>void scan();
+  document.getElementById("scanner-reset")!.onclick=()=>{
+    sequence++;scans=0;scanner.value="";scanStatus.textContent="Siap memindai.";scanner.focus();
+  };
+  const printTest=document.querySelector<HTMLButtonElement>("#printer-test")!;
+  printTest.onclick=async()=>{
+    if(printTest.disabled || !appRoot)return;
+    const status=document.getElementById("printer-status")!;
+    const values=new FormData(document.querySelector<HTMLFormElement>("#branding-form")!);
+    const paperWidth=values.get("paperWidth")==="58"?58:80;
+    const printerName=String(values.get("printerName")??"");
+    const sample=document.createElement("section");
+    sample.className="receipt-print";
+    sample.style.setProperty("--receipt-width",paperWidth+"mm");
+    sample.innerHTML=`<h2>BIZNI · TES PRINTER</h2><p>Kertas ${paperWidth} mm</p><p>${escapeHtml(new Date().toLocaleString("id-ID"))}</p>
+      <hr><div class="receipt-line"><strong>KIRI</strong><strong>KANAN</strong></div>
+      <p>ABCDEFGHIJKLMNOPQRSTUVWXYZ</p><p>0123456789</p>
+      <div class="receipt-line"><span>2 × Rp5.000</span><strong>Rp10.000</strong></div>
+      <hr><p>TES SAJA · BUKAN TRANSAKSI</p>`;
+    printTest.disabled=true;
+    status.textContent="Mengirim contoh nota…";
+    appRoot.append(sample);
+    try {
+      const available=await window.bizni.listPrinters();
+      if(!available.length)throw Error("Windows belum mendeteksi printer. Periksa kabel dan driver.");
+      await window.bizni.printReceipt({paperWidth,printerName});
+      status.textContent="Dikirim ke "+(printerName||"printer default Windows")+" · "+paperWidth+" mm. Periksa tulisan KIRI dan KANAN di kertas.";
+    } catch(error){status.textContent=error instanceof Error?error.message:"Tes cetak gagal.";}
+    finally {sample.remove();printTest.disabled=false;}
+  };
+  const exportLog=document.querySelector<HTMLButtonElement>("#export-diagnostics")!;
+  exportLog.onclick=async()=>{
+    const status=document.getElementById("diagnostic-status")!;
+    exportLog.disabled=true;
+    try {
+      status.textContent=await window.bizni.exportDiagnostics()?"Log tersimpan.":"Penyimpanan dibatalkan.";
+    } catch(error){status.textContent=error instanceof Error?error.message:"Log gagal disimpan. Pilih nama file baru.";}
+    finally {exportLog.disabled=false;}
+  };
   const paymentForm = document.querySelector<HTMLFormElement>("#payment-method-form");
   paymentForm?.addEventListener("submit", async event => {
     event.preventDefault(); const data = new FormData(paymentForm);

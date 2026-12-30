@@ -66,7 +66,7 @@ await boot();
 let prints, maxGap, sessionId;
 try {
   const version=(await run("getVersion")).version;
-  assert.equal(version,"0.1.12");
+  assert.equal(version,"0.1.13");
   console.log("DAY version",version);
   const login={username:"daytest",password:"Day-test-321!"};
   await run("createBusiness",{...login,pin:"821374",businessName:"Simulasi Toko",ownerName:"Pemilik",branchName:"Pusat"});

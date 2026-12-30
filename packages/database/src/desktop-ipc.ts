@@ -21,6 +21,7 @@ import type { LocalManagedPaymentMethod, LocalPaymentMethodInput } from "./payme
  * The renderer never receives SQLite handles or arbitrary SQL access.
  */
 export interface DesktopCommandMap {
+  "app:export-diagnostics": { input: undefined; output: boolean };
   "app:get-version": { input: undefined; output: { version: string; platform: string } };
   "database:get-status": { input: undefined; output: { ready: boolean; schemaVersion: number } };
   "shop:lan": {input:import("./shop-lan").LanAction;output:import("./shop-lan").LanResult};
@@ -174,7 +175,7 @@ export function registerDesktopIpc(
   for (const channel of channels) {
     ipc.handle(channel, async (event, input) => {
       if (!isTrustedSender(event.sender)) throw new Error("Permintaan IPC ditolak: sumber tidak tepercaya.");
-      if ((channel === "profile:get" || channel === "app:get-version" || channel === "database:get-status" || channel === "database:backup" || channel === "database:restore" ||
+      if ((channel === "app:export-diagnostics" || channel === "profile:get" || channel === "app:get-version" || channel === "database:get-status" || channel === "database:backup" || channel === "database:restore" ||
            channel === "setup:get-status" || channel === "dashboard:get-summary" || channel === "settings:business-get" || channel === "settings:payments-list" ||
            channel === "products:get-options" || channel === "products:import-preview" || channel === "products:export" || channel === "cash:get-session" ||
            channel === "inventory:movements" || channel === "inventory:stocktake-list" || channel === "inventory:warehouses-list" || channel === "inventory:transfers-list" || channel === "team:roles-list" || channel === "team:staff-list" || channel === "branches:details" || channel === "branches:list" || channel === "team:branches-list" || channel === "suppliers:list" ||
