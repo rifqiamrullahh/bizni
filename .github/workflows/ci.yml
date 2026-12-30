@@ -120,7 +120,7 @@ jobs:
           Write-Host "SHA256: $hash"
       - name: Install and test offline store operations
         shell: pwsh
-        timeout-minutes: 6
+        timeout-minutes: 20
         run: |
           $installer = Get-ChildItem "apps/desktop/release" -Filter "*.exe" -File | Select-Object -First 1
           $dir = Join-Path $env:RUNNER_TEMP "BizniOffline"
@@ -132,6 +132,8 @@ jobs:
             if ($install.ExitCode -ne 0 -or !(Test-Path $exe)) { throw "NSIS installation failed ($($install.ExitCode))" }
             node scripts/windows-offline.mjs "$exe"
             if ($LASTEXITCODE -ne 0) { throw "Installed app failed offline acceptance" }
+            node scripts/windows-day.mjs "$exe"
+            if ($LASTEXITCODE -ne 0) { throw "Full store day failed" }
           } finally {
             Remove-NetFirewallRule -DisplayName $rule
           }
