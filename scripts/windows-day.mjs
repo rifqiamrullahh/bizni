@@ -87,7 +87,24 @@ try {
     };
     wc.print=async(options,done)=>{
       try {
-        const receipt=await wc.executeJavaScript('document.querySelector(".receipt-print").innerText');
+        // The preview is hidden outside print media, so innerText merges adjacent
+        // paragraphs. Read the actual fields rather than guessing their boundaries.
+        const receipt=await wc.executeJavaScript(`(() => {
+          const root=document.querySelector(".receipt-print");
+          const paragraphs=[...root.querySelectorAll("p")].map(el=>el.textContent.trim());
+          const lines=[...root.querySelectorAll(".receipt-line")];
+          const value=label=>Number(lines.find(line=>line.firstElementChild.textContent===label)
+            .lastElementChild.textContent.replace(/[^0-9]/g,""));
+          return {
+            number:paragraphs.find(line=>line.startsWith("No. ")).slice(4),
+            total:value("Total"),change:value("Kembalian"),
+            items:lines.filter(line=>line.querySelector("br")).map(line=>({
+              name:line.firstElementChild.firstChild.textContent.trim(),
+              qty:parseInt(line.firstElementChild.lastChild.textContent,10),
+              amount:Number(line.lastElementChild.textContent.replace(/[^0-9]/g,""))
+            }))
+          };
+        })()`);
         const pdf=await wc.printToPDF({pageSize:{width:options.pageSize.width/25400,height:12},printBackground:true});
         if(!options.silent || pdf.subarray(0,5).toString()!=="%PDF-" || pdf.length<1000) throw Error("Bad print job");
         globalThis.jobs.push({receipt,bytes:pdf.length});
@@ -202,13 +219,17 @@ try {
     const lines=all("SELECT * FROM sale_items WHERE sale_id=?",row.id);
     assert.deepEqual(new Map(lines.map(l=>[l.sku,l.quantity_milli/1000])),items);
     assert.equal(lines.length,items.size);
-    const text=prints[n].receipt;
-    assert.equal(text.match(/No\.\s*([^\s]+)/)?.[1],row.invoice_number);
-    assert.equal(Number(text.match(/Total\s+Rp\s*([\d.]+)/)?.[1].replaceAll(".","")),total);
+    const receipt=prints[n].receipt;
+    assert.equal(receipt.number,row.invoice_number);
+    assert.equal(receipt.total,total);
+    assert.equal(receipt.change,paid-total);
+    assert.equal(receipt.items.length,items.size);
     for(const l of lines){
       const p=catalog.find(p=>p.sku===l.sku);
       assert.equal(l.line_total,items.get(l.sku)*p.price);
-      assert.ok(text.includes(p.name));
+      const printed=receipt.items.find(item=>item.name===p.name || item.name===p.name+" · Reguler");
+      assert.equal(printed?.qty,items.get(l.sku));
+      assert.equal(printed?.amount,l.line_total);
     }
   }
   for(const p of catalog){
