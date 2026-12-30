@@ -16,6 +16,7 @@ async function boot() {
     timeout: 60000,
   });
   page = await app.firstWindow();
+  page.setDefaultTimeout(15000);
   page.on("pageerror",error=>uiErrors.push(error.message));
   page.on("crash",()=>uiErrors.push("renderer crash"));
   await app.context().setOffline(true);
@@ -787,10 +788,12 @@ try {
   await run("shopLan",{action:"stop"});
   await run("openCashSession",{openingCash:0});
   const restartAfterKill=async()=>{
+    console.log("Recovery test stopping Windows process");
     const proc=app.process();
     const stopped=new Promise(resolve=>proc.once("exit",resolve));
     assert.ok(proc.kill("SIGKILL"));
     await stopped;
+    console.log("Restarting with original SQLite profile");
     await boot();
     await page.locator('#login-form [name="username"]').fill(login.username);
     await page.locator('#login-form [name="password"]').fill("New-test-987!");
@@ -857,6 +860,9 @@ try {
   assert.deepEqual(uiErrors,[]);
   console.log("0.1.14 LAN cart checkout, restart, paid status and duplicate protection OK");
   console.log("0.1.14 installed UI: role, staff login, sequential scans, F8 focus, insufficient cash, Enter, print and stock OK");
+} catch (error) {
+  console.error("Installed UI failure",uiErrors,await page.locator("h1,#pos-payment-message,#cart-saved,#pos-message,#cash-message").allTextContents().catch(()=>[]));
+  throw error;
 } finally {
-  await app.close();
+  if(app.process().exitCode===null && !app.process().killed)await app.close();
 }
