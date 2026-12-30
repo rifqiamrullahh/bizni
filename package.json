@@ -71,7 +71,7 @@
       "unzipper": "0.12.5",
       "uuid": "11.1.1"
     },
-    "tar": "8.0.2",
+    "tar": "8.2.3",
     "plist": "5.0.1",
     "@electron/universal": {
       "minimatch@^9.0.3": "11.0.13"
