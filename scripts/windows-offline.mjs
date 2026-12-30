@@ -45,7 +45,7 @@ const run = (method, input) =>
 await boot();
 try {
   assert.equal((await run("getDatabaseStatus")).schemaVersion, 24);
-  assert.equal((await run("getVersion")).version, "0.1.11");
+  assert.equal((await run("getVersion")).version, "0.1.12");
   const login = { username: "smoketest", password: "Local-test-321!" };
   await run("createBusiness", {
     ...login,
@@ -344,7 +344,7 @@ try {
   await page.locator("#daily-toggle").click();
   await page.locator("#daily-status").filter({hasText:"Nonaktif"}).waitFor();
   assert.equal((await run("dailyBackup","status")).count,1);
-  console.log("0.1.11 installed UI: daily backup, deduplication and disable OK");
+  console.log("0.1.12 installed UI: daily backup, deduplication and disable OK");
   await page.reload();
   assert.equal((await run("shopLicense","status")).commercial,false);
   await page.locator("#nav-settings summary").click();
@@ -365,7 +365,7 @@ try {
   assert.equal((await run("shopLan",{action:"track",id:draft.order.id})).state,"Menunggu kasir");
   await run("shopLan",{action:"stop"});
   await run("shopLan",{action:"forget"});
-  console.log("0.1.11 installed LAN HTTPS pairing, catalogue and idempotent draft OK");
+  console.log("0.1.12 installed LAN HTTPS pairing, catalogue and idempotent draft OK");
   // Top navigation and branch management are exercised through the installed UI.
   await page.locator("#nav-settings summary").click();
   await page.locator("#branch-button").click();
@@ -456,12 +456,12 @@ try {
   assert.equal(uiReport.journal.credit,1010000);
   await page.locator('[data-report-tab="journal"]').click();
   await page.locator('[data-report-view="journal"]').getByText("Jurnal ringkas periode").waitFor();
-  console.log("0.1.11 installed balanced supplier journal OK");
+  console.log("0.1.12 installed balanced supplier journal OK");
   await page.locator('[data-report-tab="profit"]').click();
   await page.locator('[data-report-view="profit"]').getByText("Estimasi laba operasional",{exact:true}).first().waitFor();
   await page.locator('[data-report-tab="funds"]').click();
   await page.locator('[data-report-view="funds"]').getByText("Pembayaran supplier",{exact:true}).waitFor();
-  console.log("0.1.11 installed UI: atomic supplier payment and drawer reconciliation, cash flow deduplication, profit and funds reports OK");
+  console.log("0.1.12 installed UI: atomic supplier payment and drawer reconciliation, cash flow deduplication, profit and funds reports OK");
   await page.locator('[data-report-tab="purchasing"]').click();
   await page.locator('[data-report-view="purchasing"]').getByText("Supplier Uji",{exact:true}).waitFor();
   await page.locator('[data-report-tab="stock"]').click();
@@ -475,20 +475,20 @@ try {
   assert.equal(await page.locator('[data-report-tab="stock"]').getAttribute("aria-pressed"),"true");
   assert.equal((await run("getSession")).branchId,uiBranchId);
   assert.equal((await run("getReports",{startDate:reportDate,endDate:reportDate,branchId:pusatId})).stock.rows.find(row=>row.sku==="TAS-UI").quantityMilli,3000);
-  console.log("0.1.11 installed UI: supplier report, stock valuation, branch filter without switching active branch OK");
+  console.log("0.1.12 installed UI: supplier report, stock valuation, branch filter without switching active branch OK");
 
   await page.locator("#nav-settings summary").click();
   await page.locator("#branch-button").click();
   await page.locator(".branch-card").filter({hasText:"Pusat"}).locator("[data-switch-branch]").click();
   await page.locator("#branch-notice").filter({hasText:"Cabang aktif: Pusat"}).waitFor();
   assert.equal((await run("getPosCatalog",{})).find(row=>row.sku==="TAS-UI").quantityMilli,3000);
-  console.log("0.1.11 installed UI: top dropdowns, create/switch branch, actual 100-unit purchase, 1000-unit order and partial receipt, stock isolation OK");
+  console.log("0.1.12 installed UI: top dropdowns, create/switch branch, actual 100-unit purchase, 1000-unit order and partial receipt, stock isolation OK");
 
   const menu = async (group, button, target) => {
     await page.locator("#nav-"+group+" summary").click();
     await page.locator("#"+button+"-button").click();
     await page.locator(target).waitFor({timeout:8000});
-    console.log("0.1.11 menu",button,"OK");
+    console.log("0.1.12 menu",button,"OK");
   };
   await menu("operations","products","#product-search");
   await page.locator("#product-list").filter({hasText:"Tas Uji"}).waitFor();
@@ -522,7 +522,7 @@ try {
   assert.equal((await run("getPosCatalog",{})).find(row=>row.sku==="TAS-UI").quantityMilli,3000);
   await page.locator("#stocktake-back").click();
   await page.locator("#inventory-search").waitFor();
-  console.log("0.1.11 member, warehouses, 1000-unit draft stocktake reopen and cancellation OK");
+  console.log("0.1.12 member, warehouses, 1000-unit draft stocktake reopen and cancellation OK");
 
   await page.locator("#nav-settings summary").click();
   await page.locator("#team-button").click();
@@ -653,7 +653,7 @@ try {
   assert.equal((await run("getPosCatalog",{})).find(row=>row.sku==="TAS-UI").quantityMilli,-1000);
   assert.equal(await run("getPendingCheckout"),null);
   assert.equal(await app.evaluate(()=>globalThis.__bizniPrintJobs.length),3);
-  console.log("0.1.11 empty stock: repeated clicks, scanner, retained cart, negative stock sale, print and refocus OK");
+  console.log("0.1.12 empty stock: repeated clicks, scanner, retained cart, negative stock sale, print and refocus OK");
   const salesCount=(await run("listSales",{})).length;
   const scanTas=async()=>{await search.fill("TAS001");await search.press("Enter");};
   const waitScanner=()=>page.waitForFunction(()=>document.activeElement?.matches("#pos-search input"),undefined,{timeout:5000});
@@ -708,7 +708,7 @@ try {
   assert.equal(await run("getPendingCheckout"),null);
   const drawerResult=await run("closeCashSession",{cashSessionId:(await run("getCashSession")).id,countedCash:104000});
   assert.equal(drawerResult.expectedCash,104000);
-  console.log("0.1.11 40 scans, F8 quantity, clear split, delayed and stalled printer, next cart, cash close OK");
+  console.log("0.1.12 40 scans, F8 quantity, clear split, delayed and stalled printer, next cart, cash close OK");
   await app.close();
   await boot();
   await run("login",{...login,password:"New-test-987!"});
@@ -723,8 +723,8 @@ try {
   assert.equal((await run("shopLan",draft)).state,"Lunas");
   assert.equal((await run("listSuspendedCarts")).some(row=>row.id===drafts[0].id),false);
   assert.deepEqual(uiErrors,[]);
-  console.log("0.1.11 LAN cart checkout, restart, paid status and duplicate protection OK");
-  console.log("0.1.11 installed UI: role, staff login, sequential scans, F8 focus, insufficient cash, Enter, print and stock OK");
+  console.log("0.1.12 LAN cart checkout, restart, paid status and duplicate protection OK");
+  console.log("0.1.12 installed UI: role, staff login, sequential scans, F8 focus, insufficient cash, Enter, print and stock OK");
 } finally {
   await app.close();
 }
