@@ -1,3 +1,5 @@
+import type {ActiveCart,DesktopCommandMap} from "../../../../packages/database/src/desktop-ipc";
+type RecoveredReceipt={id:string;invoice:string;total:number;change:number;due:number};
 import {parseDiscount,refundShare} from "../../../../packages/domain/src/offline-pricing";
 import JsBarcode from "jsbarcode";
 import { generateInternalEan13 } from "../../../../src/features/barcode/barcode";
@@ -145,7 +147,8 @@ declare global {
       recordCashMovement(input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }): Promise<{ id: string; duplicate: boolean }>;
       getPosCatalog(input: { search?: string }): Promise<PosCatalogRow[]>;
       listSuspendedCarts(): Promise<PosSuspendedCart[]>;
-      saveSuspendedCart(input:{discount?:string;shippingFee?:number;discounts?:Record<string,string>;label:string;lines:Array<{variantId:string;quantityMilli:number}>;customerId?:string|null;note?:string|null}):Promise<PosSuspendedCart>;
+      activeCart(input:DesktopCommandMap["pos:active-cart"]["input"]):Promise<ActiveCart|null>;
+      saveSuspendedCart(input:{activeSessionId?:string;discount?:string;shippingFee?:number;discounts?:Record<string,string>;label:string;lines:Array<{variantId:string;quantityMilli:number}>;customerId?:string|null;note?:string|null}):Promise<PosSuspendedCart>;
       deleteSuspendedCart(input:{cartId:string}):Promise<{deleted:true}>;
       getPosPaymentMethods(): Promise<PosPaymentMethod[]>;
       listPosCustomers(input: { search?: string }): Promise<PosCustomer[]>;
@@ -158,7 +161,7 @@ declare global {
       listPrinters(): Promise<Array<{ name: string; displayName: string; isDefault: boolean }>>;
       printReceipt(input: { paperWidth: 58 | 80; printerName?: string | null }): Promise<{ success: true }>;
       savePendingCheckout(input:{clientTxId:string;payload:Parameters<typeof window.bizni.checkoutPos>[0]}):Promise<{saved:true}>;
-      getPendingCheckout():Promise<{clientTxId:string;payload:Parameters<typeof window.bizni.checkoutPos>[0]}|null>;
+      getPendingCheckout():Promise<{receipt?:RecoveredReceipt;clientTxId:string;payload:Parameters<typeof window.bizni.checkoutPos>[0]}|null>;
       clearPendingCheckout(input:{clientTxId:string}):Promise<{cleared:true}>;
       cancelPendingCheckout(input:{clientTxId:string}):Promise<{cancelled:true}>;
       checkoutPos(input: { sourceCartId?:string; discounts?:Record<string,string>;discount?:string;shippingFee?:number;dueAmount?:number; dueDate?:string|null; lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; cashSessionId: string; tendered?: number; payments?: Array<{paymentMethodId:string;amount:number;tendered:number}>; note?: string | null; customerId?: string | null; redeemPoints?:number; clientTxId?:string }): Promise<PosCheckoutResult>;
@@ -355,7 +358,7 @@ function renderLogin(info = ""): void {
     if (button) { button.disabled = true; button.textContent = "Memeriksa…"; }
     try {
       const result = await window.bizni.login({ username: String(data.get("username") ?? ""), password: String(data.get("password") ?? "") });
-      await renderHome({ authenticated: true, user: result.user, businessName: result.businessName, branchName: result.branchName, branchId: result.branchId });
+      await enterWorkspace({ authenticated: true, user: result.user, businessName: result.businessName, branchName: result.branchName, branchId: result.branchId });
     } catch (error) {
       showMessage(error instanceof Error ? error.message : "Login gagal.");
       if (button) { button.disabled = false; button.textContent = "Masuk"; }
@@ -2770,11 +2773,47 @@ async function renderProductForm(session: Extract<BizniSession, { authenticated:
   }
 }
 
+async function enterWorkspace(session:ActiveSession) {
+  let recover=false;
+  try {recover=!!(await window.bizni.getPendingCheckout() || await window.bizni.activeCart({action:"read"}));}
+  catch { /* Other roles can still use their dashboard. */ }
+  if(recover)await renderPos(session);
+  else await renderHome(session);
+}
+
+function recoveredReceipt(session:ActiveSession,clientTxId:string,receipt:RecoveredReceipt) {
+  if(!appRoot)return;
+  document.onkeydown=null;
+  appRoot.innerHTML=`<section class="panel"><h1>Transaksi terakhir sudah tersimpan</h1>
+    <p>No. nota <strong>${escapeHtml(receipt.invoice)}</strong></p>
+    <p>Total ${moneyFormat(receipt.total)} · Kembalian ${moneyFormat(receipt.change)} · Piutang ${moneyFormat(receipt.due)}</p>
+    <p>Jangan input ulang transaksi ini. Periksa kertas dan antrean printer sebelum mencetak salinan.</p>
+    <p id="recovery-info" role="status"></p><div class="form-actions">
+    <button class="secondary" id="recovery-copy">Cetak salinan</button>
+    <button id="receipt-return">Lanjut ke kasir</button></div></section>`;
+  const info=document.getElementById("recovery-info")!;
+  const back=document.querySelector<HTMLButtonElement>("#receipt-return")!;
+  const copy=document.querySelector<HTMLButtonElement>("#recovery-copy")!;
+  copy.onclick=async()=>{
+    copy.disabled=true;
+    try {await window.bizni.printSale({saleId:receipt.id,...readPrintSettings()});info.textContent="Salinan dikirim ke printer.";}
+    catch(e){info.textContent=e instanceof Error?e.message:"Cetak gagal.";}
+    finally{copy.disabled=false;}
+  };
+  back.onclick=async()=>{
+    back.disabled=true;
+    try {await window.bizni.clearPendingCheckout({clientTxId});await renderPos(session);}
+    catch {info.textContent="Nota sudah tersimpan. Coba lanjutkan kembali.";back.disabled=false;}
+  };
+}
 async function renderPos(session: Extract<BizniSession, { authenticated: true }>): Promise<void> {
   hideWorkspaceNavigation();
   if (!appRoot) return;
   let cashSession: PosCashSession | null;
+  let pending:Awaited<ReturnType<typeof window.bizni.getPendingCheckout>>;
   try {
+    pending=await window.bizni.getPendingCheckout();
+    if(pending?.receipt){recoveredReceipt(session,pending.clientTxId,pending.receipt);return;}
     cashSession = await window.bizni.getCashSession();
   } catch (error) {
     appRoot.innerHTML = `<p class="message error">${escapeHtml(error instanceof Error ? error.message : "Tidak dapat memeriksa sesi kas.")}</p><button id="cash-back" class="secondary" type="button">Dashboard</button>`;
@@ -2828,6 +2867,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         <div class="pos-total"><span>Subtotal</span><strong id="pos-subtotal">Rp0</strong></div>
         <div class="pos-total grand"><span>Total belanja</span><strong id="pos-total">Rp0</strong></div>
         <p class="keyboard-hints">F2 Cari barang · F8 Pembayaran · Esc Dashboard</p>
+        <small id="cart-saved" class="muted" role="status"></small>
         <p id="pos-message" class="message" role="alert"></p>
         <button id="pos-open-payment" class="pos-submit" type="button" disabled>F8 · Pembayaran</button>
         <div id="pos-payment-modal" class="pos-payment-overlay" hidden>
@@ -2858,7 +2898,8 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         </div>
       </aside>
     </div>`;
-  document.querySelector<HTMLButtonElement>("#pos-back")?.addEventListener("click", () => void renderHome(session));
+  const layout=appRoot.querySelector<HTMLElement>(".pos-layout");
+  if(layout)layout.inert=true;
   document.querySelector<HTMLButtonElement>("#pos-cash-movement")?.addEventListener("click", async () => {
     const rawType = await askText("Jenis: 1 = Kas masuk, 2 = Kas keluar, 3 = Pengeluaran", "1");
     if (rawType === null) return;
@@ -2918,7 +2959,62 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     const note = document.querySelector<HTMLInputElement>("#pos-note");
     if (note) note.value = "";
   };
+  const drawerId=cashSession.id;
+  const savedStatus=document.getElementById("cart-saved")!;
+  const noteField=document.querySelector<HTMLInputElement>("#pos-note")!;
+  let ready=false, revision=0, lastDraft="null", durable=true;
+  let writes=Promise.resolve();
+  const snapshot=():ActiveCart|null=>cart.size?{
+    lines:[...cart.values()].map(({item,quantityMilli})=>({variantId:item.variantId,quantityMilli})),
+    sourceCartId:resumed?.id,discounts:Object.fromEntries(discounts),discount:orderDiscount.value,
+    shippingFee:Number(shipping.value),customerId:customerSelect?.value||null,note:noteField.value,
+    due:dueInput.value,dueDate:dueDate.value,points:redeemPointsInput?.value||"0",
+    secondMethod:secondPaymentSelect?.value||"",secondAmount:secondAmountInput?.value||"1"
+  }:null;
+  const saveDraft=()=>{
+    if(!ready || checkoutRecoveryRequired || checkoutInProgress)return;
+    const data=snapshot(), encoded=JSON.stringify(data);
+    if(encoded===lastDraft)return;
+    lastDraft=encoded;
+    const current=++revision;
+    durable=false;
+    savedStatus.textContent="Menyimpan keranjang…";
+    writes=writes.then(async()=>{
+      try{
+        await window.bizni.activeCart({action:"save",sessionId:drawerId,cart:data});
+        if(current===revision){
+          durable=true;
+          savedStatus.className="muted";
+          savedStatus.textContent=data?"Keranjang tersimpan otomatis":"";
+        }
+      }catch{
+        if(current===revision){
+          lastDraft="";
+          savedStatus.className="message error";
+          savedStatus.textContent="Keranjang belum tersimpan. Periksa ruang penyimpanan sebelum keluar.";
+        }
+      }
+    });
+  };
+  const flushDraft=async()=>{
+    saveDraft();
+    await writes;
+    if(!durable)throw Error("Gagal menyimpan keranjang. Periksa penyimpanan dan coba lagi.");
+  };
+  noteField.addEventListener("input",saveDraft);
+  dueDate.addEventListener("input",saveDraft);
+  const leave=async()=>{
+    if(!ready || checkoutInProgress || checkoutRecoveryRequired)return;
+    try {
+      while(pendingScans)await scanQueue;
+      await flushDraft();
+      document.onkeydown=null;
+      await renderHome(session);
+    } catch {savedStatus.textContent="Keranjang belum aman. Simpan kembali sebelum keluar.";}
+  };
+  document.getElementById("pos-back")!.onclick=()=>void leave();
   const renderTotals = () => {
+    saveDraft();
     const lines = [...cart.values()];
     pricingError="";
     if (!lines.length) { quoteTotal = 0; quoteSubtotal = 0; discounts.clear();shipping.value="0";orderDiscount.value="";resetPayment(); }
@@ -3080,6 +3176,13 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       const line = cart.get(button.dataset.plus!); if (!line) return;
       addUnit(line.item);
     }));
+    cartElement.querySelectorAll<HTMLInputElement>("[data-qty]").forEach(input=>input.oninput=()=>{
+      const line=cart.get(input.dataset.qty!);
+      if(line && input.validity.valid && input.valueAsNumber>0 && input.valueAsNumber<=1_000_000){
+        line.quantityMilli=Math.round(input.valueAsNumber*1000);
+        renderTotals();
+      }
+    });
     cartElement.querySelectorAll<HTMLInputElement>("[data-qty]").forEach(input => input.addEventListener("change", () => {
       const id = input.dataset.qty!; const line = cart.get(id); if (!line) return;
       const quantity = Number(input.value);
@@ -3171,20 +3274,24 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     const label = await askText("Nama keranjang / nama pelanggan:", "Pesanan tertunda");
     if (label === null) return;
     try {
+      if(layout)layout.inert=true;
+      await flushDraft();
       await window.bizni.saveSuspendedCart({
+        activeSessionId:drawerId,
         discounts:Object.fromEntries(discounts),discount:orderDiscount.value,shippingFee:Number(shipping.value),
         label,
         lines:[...cart.values()].map(line=>({variantId:line.item.variantId,quantityMilli:line.quantityMilli})),
         customerId:customerSelect?.value || null,
         note:document.querySelector<HTMLInputElement>("#pos-note")?.value || null,
       });
+      lastDraft="null";savedStatus.textContent="";
       cart.clear();
       if(customerSelect) customerSelect.value="";
       if(redeemPointsInput) redeemPointsInput.value="0";
       const noteInput=document.querySelector<HTMLInputElement>("#pos-note"); if(noteInput) noteInput.value="";
       renderCart(); renderTotals();
       if(message){message.className="message success";message.textContent="Keranjang berhasil disimpan. Stok belum berkurang dan transaksi belum tercatat.";}
-    } catch(error) { window.alert(error instanceof Error?error.message:"Gagal menyimpan keranjang."); }
+    } catch(error) { window.alert(error instanceof Error?error.message:"Gagal menyimpan keranjang."); } finally {if(layout)layout.inert=false;}
   });
   document.querySelector<HTMLButtonElement>("#pos-delete-suspended")?.addEventListener("click", async () => {
     try {
@@ -3250,6 +3357,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     const confirmed = window.confirm("Tutup sesi kas sekarang? Transaksi baru akan memerlukan sesi kas baru.");
     if (!confirmed) return;
     try {
+      await flushDraft();
       const result = await window.bizni.closeCashSession({cashSessionId:cashSession.id,countedCash});
       window.alert("Sesi kas ditutup. Kas yang seharusnya: " + moneyFormat(result.expectedCash ?? 0) +
         ". Selisih: " + moneyFormat(countedCash - (result.expectedCash ?? 0)) + ".");
@@ -3366,7 +3474,9 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       tenderedInput?.focus(); tenderedInput?.select(); return;
     }
     const freshAttempt = !pendingCheckoutPayload;
+    if(freshAttempt)saveDraft();
     checkoutInProgress = true;
+    if(paymentModal)paymentModal.inert=true;
     if (cancelRecoveryButton) cancelRecoveryButton.disabled = true;
     pendingCheckoutClientTxId ??= crypto.randomUUID();
     if (checkoutButton) { checkoutButton.disabled = true; checkoutButton.textContent = "Menyimpan transaksi…"; }
@@ -3374,6 +3484,8 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (paymentMessage) { paymentMessage.className = "message"; paymentMessage.textContent = ""; }
     const customer = selectedCustomer();
     try {
+    await writes;
+    if(freshAttempt && !durable)throw Error("Keranjang belum tersimpan. Periksa penyimpanan lalu coba lagi.");
     const receiptPriced = new Map<string, PricedVariant>([...cart.values()].map(({item}) => [item.variantId, {
       variantId: item.variantId, sellPrice: item.sellPrice, branchPrice: item.branchPrice,
       memberPrice: item.memberPrice, wholesalePrice: item.wholesalePrice,
@@ -3405,17 +3517,10 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         payload: pendingCheckoutPayload!,
       });
       const result = await window.bizni.checkoutPos(pendingCheckoutPayload);
-      if (pendingCheckoutClientTxId) {
-        await window.bizni.clearPendingCheckout({clientTxId: pendingCheckoutClientTxId});
-      }
-      pendingCheckoutClientTxId = null;
-      pendingCheckoutPayload = null;
-      checkoutRecoveryRequired = false;
-      document.onkeydown = null;
-      if (recoveringPersistedCheckout) {
-        recoveringPersistedCheckout = false;
-        appRoot.innerHTML = `<section class="panel"><h2>Transaksi berhasil dipastikan</h2><p>No. invoice: <strong>${escapeHtml(result.invoiceNumber)}</strong></p><p>Total: <strong>${moneyFormat(result.grandTotal)}</strong></p><p class="message success">Transaksi sudah tersimpan. Silakan periksa riwayat penjualan atau cetak nota dari detail transaksi.</p><button id="receipt-return" type="button">Kembali ke kasir</button></section>`;
-        document.querySelector<HTMLButtonElement>("#receipt-return")?.addEventListener("click", () => void renderPos(session));
+      const committedId=pendingCheckoutPayload.clientTxId!;
+      document.onkeydown=null;
+      if(recoveringPersistedCheckout){
+        await renderPos(session);
         return;
       }
       const receiptTime = new Date().toLocaleString("id-ID");
@@ -3444,7 +3549,10 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       const returnToPos = () => {
         if (!back.isConnected || back.disabled) return;
         back.disabled = reprint.disabled = true;
-        void renderPos(session);
+        void window.bizni.clearPendingCheckout({clientTxId:committedId}).then(()=>renderPos(session)).catch(()=>{
+          status.textContent="Transaksi tersimpan. Klik kembali untuk melanjutkan.";
+          back.disabled=false;
+        });
       };
       const print = async () => {
         if (reprint.disabled || !back.isConnected) return;
@@ -3478,6 +3586,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
         } catch { /* Committed or uncertain: keep the original ID for recovery. */ }
       }
       checkoutInProgress = false;
+      if(paymentModal)paymentModal.inert=false;
       if (pendingCheckoutPayload) {
         lockCheckoutAttempt(error instanceof Error ? error.message : "");
       } else if (checkoutButton) {
@@ -3498,8 +3607,7 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (event.key === "Escape") {
       event.preventDefault();
       if (paymentModal && !paymentModal.hidden) { closePayment(); return; }
-      if (cart.size && !window.confirm("Keranjang masih berisi barang. Keluar ke dashboard dan membuang keranjang?")) return;
-      document.onkeydown = null; void renderHome(session); return;
+      void leave(); return;
     }
     if (event.key === "F2") {
       event.preventDefault(); if (paymentModal && !paymentModal.hidden) return; const search = document.querySelector<HTMLInputElement>('#pos-search input[name="search"]'); search?.focus(); search?.select(); return;
@@ -3542,8 +3650,35 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
     if (secondPaymentSelect) secondPaymentSelect.innerHTML = `<option value="">Tidak digunakan</option>` + methods.map(method => `<option value="${method.id}">${escapeHtml(method.name)}</option>`).join("");
     if (customerSelect) customerSelect.innerHTML = `<option value="">Pelanggan umum</option>` + customers.map(customer => `<option value="${customer.id}">${escapeHtml(customer.name)}${customer.isMember ? " · Member" : ""}${customer.whatsapp ? " · " + escapeHtml(customer.whatsapp) : ""}</option>`).join("");
     if (!methods.length && message) message.textContent = "Belum ada metode pembayaran aktif.";
+    const draft=await window.bizni.activeCart({action:"read"});
+    if(draft){
+      if(draft.sourceCartId){
+        resumed=(await window.bizni.listSuspendedCarts()).find(row=>row.id===draft.sourceCartId)??null;
+        if(!resumed)throw Error("Pesanan tersimpan sudah diproses atau dihapus. Periksa riwayat penjualan.");
+      }
+      for(const line of draft.lines){
+        const item=catalog.find(r=>r.variantId===line.variantId) ??
+          (await window.bizni.getPosCatalog({search:line.variantId})).find(r=>r.variantId===line.variantId);
+        if(!item)throw Error("Barang tidak tersedia. Periksa kembali produk di katalog.");
+        cart.set(line.variantId,{item,quantityMilli:line.quantityMilli});
+      }
+      for(const [id,value] of Object.entries(draft.discounts))discounts.set(id,value);
+      orderDiscount.value=draft.discount;
+      shipping.value=String(draft.shippingFee);
+      noteField.value=draft.note;
+      if(customerSelect)customerSelect.value=draft.customerId??"";
+      if(redeemPointsInput)redeemPointsInput.value=draft.points;
+      dueInput.value=draft.due;
+      dueDate.value=draft.dueDate;
+      if(secondPaymentSelect)secondPaymentSelect.value=draft.secondMethod;
+      if(secondAmountInput)secondAmountInput.value=draft.secondAmount;
+      lastDraft=JSON.stringify(snapshot());
+      savedStatus.textContent="Keranjang dipulihkan. Periksa harga, pelanggan dan stok sebelum membayar.";
+    }
     renderCatalog(); renderCart(); renderTotals();
-    const pending = await window.bizni.getPendingCheckout();
+    ready=true;
+    if(layout)layout.inert=false;
+
     if (pending) {
       pendingCheckoutClientTxId = pending.clientTxId;
       pendingCheckoutPayload = { ...pending.payload, clientTxId: pending.clientTxId };
@@ -3551,12 +3686,25 @@ async function renderPos(session: Extract<BizniSession, { authenticated: true }>
       if (cancelRecoveryButton) cancelRecoveryButton.hidden = false;
       if (paymentModal) paymentModal.hidden = false;
       lockCheckoutAttempt();
-      if (paymentMessage) paymentMessage.textContent = "Ditemukan transaksi yang belum mendapat konfirmasi. Tekan ulangi konfirmasi untuk memeriksa transaksi yang sama.";
+      if (paymentMessage) paymentMessage.textContent = "Pembayaran terputus dan belum tercatat. Pastikan uang diterima sebelum mengonfirmasi. Batalkan untuk kembali ke keranjang.";
     } else {
       const searchInput = document.querySelector<HTMLInputElement>('#pos-search input[name="search"]'); searchInput?.focus();
     }
   } catch(error) {
     if (itemsElement) itemsElement.textContent = error instanceof Error ? error.message : "Kasir gagal dimuat.";
+    if(!pending && layout){
+      const discard=document.createElement("button");
+      discard.textContent="Buang keranjang yang tidak dapat dipulihkan";
+      discard.className="secondary";
+      discard.onclick=async()=>{
+        if(!window.confirm("Hapus keranjang aktif yang belum dibayar? Riwayat penjualan tetap tersimpan."))return;
+        try{await window.bizni.activeCart({action:"save",sessionId:drawerId,cart:null});await renderPos(session);}
+        catch{discard.textContent="Gagal menghapus. Coba lagi.";}
+      };
+      layout.before(discard);
+    }
+    document.getElementById("pos-back")!.onclick=()=>void renderHome(session);
+    document.onkeydown=null;
   }
 }
 
@@ -3580,7 +3728,7 @@ async function initialize(): Promise<void> {
     const setup = await window.bizni.getSetupStatus();
     if (!setup.initialized) { renderSetup(); return; }
     const session = await window.bizni.getSession();
-    if (session.authenticated) await renderHome(session); else renderLogin();
+    if (session.authenticated) await enterWorkspace(session); else renderLogin();
   } catch {
     if (appRoot) appRoot.innerHTML = '<h1>Tidak dapat memulai Bizni.</h1><p class="description">Jembatan aplikasi atau database lokal gagal diinisialisasi.</p>';
   }

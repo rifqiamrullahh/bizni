@@ -20,7 +20,22 @@ import type { LocalManagedPaymentMethod, LocalPaymentMethodInput } from "./payme
  * Narrow, typed command boundary for the Windows Electron main process.
  * The renderer never receives SQLite handles or arbitrary SQL access.
  */
+export interface ActiveCart {
+  lines: Array<{variantId:string;quantityMilli:number}>;
+  sourceCartId?:string;
+  discounts:Record<string,string>;
+  discount:string;
+  shippingFee:number;
+  customerId:string|null;
+  note:string;
+  points:string;
+  due:string;
+  dueDate:string;
+  secondMethod:string;
+  secondAmount:string;
+}
 export interface DesktopCommandMap {
+  "pos:active-cart": {input:{action:"read"}|{action:"save";sessionId:string;cart:ActiveCart|null};output:ActiveCart|null};
   "app:export-diagnostics": { input: undefined; output: boolean };
   "app:get-version": { input: undefined; output: { version: string; platform: string } };
   "database:get-status": { input: undefined; output: { ready: boolean; schemaVersion: number } };
@@ -52,14 +67,14 @@ export interface DesktopCommandMap {
   "cash:record-movement": { input: { cashSessionId: string; type: "cash_in" | "cash_out" | "expense"; amount: number; reason: string }; output: CashSessionResult };
   "pos:get-catalog": { input: { search?: string }; output: LocalPosCatalogRow[] };
   "pos:suspended-list": { input: undefined; output: LocalSuspendedCart[] };
-  "pos:suspended-save": { input: import("./suspended-carts").CartCharges & { label: string; lines: LocalSuspendedCartLine[]; customerId?: string | null; note?: string | null }; output: LocalSuspendedCart };
+  "pos:suspended-save": { input: {activeSessionId?:string} & import("./suspended-carts").CartCharges & { label: string; lines: LocalSuspendedCartLine[]; customerId?: string | null; note?: string | null }; output: LocalSuspendedCart };
   "pos:suspended-delete": { input: { cartId: string }; output: { deleted: true } };
   "pos:get-payment-methods": { input: undefined; output: LocalPosPaymentMethod[] };
   "pos:get-tax-config": { input: undefined; output: { storeName?:string;receiptHeader?:string;receiptFooter?:string;enabled: boolean; rateBp: number; inclusive: boolean; loyalty: { isActive:boolean; pointValue:number; minRedeemPoints:number; maxRedeemBp:number } } };
   "pos:list-printers": { input: undefined; output: Array<{ name: string; displayName: string; isDefault: boolean }> };
   "pos:print-receipt": { input: { paperWidth: 58 | 80; printerName?: string | null }; output: { success: true } };
   "pos:checkout-intent-save": { input: { clientTxId: string; payload: Omit<LocalPosCheckoutInput, "userId" | "tenantId" | "branchId"> }; output: { saved: true } };
-  "pos:checkout-intent-get": { input: undefined; output: { clientTxId: string; payload: Omit<LocalPosCheckoutInput, "userId" | "tenantId" | "branchId"> } | null };
+  "pos:checkout-intent-get": { input: undefined; output: { receipt?:{id:string;invoice:string;total:number;change:number;due:number}; clientTxId: string; payload: Omit<LocalPosCheckoutInput, "userId" | "tenantId" | "branchId"> } | null };
   "pos:checkout-intent-clear": { input: { clientTxId: string }; output: { cleared: true } };
   "pos:checkout-intent-cancel": { input: { clientTxId: string }; output: { cancelled: true } };
   "pos:checkout": { input: { sourceCartId?:string; discounts?:Record<string,string>;discount?:string;shippingFee?:number;dueAmount?:number; dueDate?:string|null; lines: Array<{ variantId: string; quantityMilli: number }>; paymentMethodId?: string; payments?: Array<{ paymentMethodId: string; amount: number; tendered: number; reference?: string | null }>; cashSessionId: string; tendered: number; note?: string | null; customerId?: string | null; redeemPoints?: number; clientTxId?: string }; output: LocalPosCheckoutResult };

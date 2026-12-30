@@ -638,6 +638,30 @@ function registerApplicationIpc(): void {
       if (!session) throw new Error("Silakan login untuk melihat keranjang tersimpan.");
       return listLocalSuspendedCarts(requireDatabase(), {userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId});
     },
+    "pos:active-cart": async raw => {
+      const session=localSession;
+      if(!session)throw Error("Silakan masuk.");
+      const db=requireDatabase();
+      const cash=await getLocalCashSession(db,{tenantId:session.tenantId,userId:session.user.id,branchId:session.branchId});
+      if(raw.action==="read"){
+        if(!cash)return null;
+        const [row]=await db.query<{payload:string}>("SELECT payload FROM pos_active_carts WHERE cash_session_id=?",[cash.id]);
+        return row?JSON.parse(row.payload):null;
+      }
+      if(raw.action!=="save" || !cash || cash.id!==raw.sessionId)throw Error("Sesi kas sudah berubah.");
+      if(raw.cart===null){
+        await db.query("DELETE FROM pos_active_carts WHERE cash_session_id=?",[cash.id]);
+        return null;
+      }
+      const payload=JSON.stringify(raw.cart);
+      if(payload.length>100000 || !Array.isArray(raw.cart.lines) || !raw.cart.lines.length || raw.cart.lines.length>100 ||
+        raw.cart.lines.some(line=>typeof line.variantId!=="string" || !Number.isSafeInteger(line.quantityMilli) || line.quantityMilli<=0))
+        throw Error("Keranjang tidak valid.");
+      await db.query(`INSERT INTO pos_active_carts(cash_session_id,payload,updated_at) VALUES(?,?,?)
+        ON CONFLICT(cash_session_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at`,
+        [cash.id,payload,new Date().toISOString()]);
+      return null;
+    },
     "pos:suspended-save": async (raw) => {
       const session = localSession;
       if (!session) throw new Error("Silakan login untuk menyimpan keranjang.");
@@ -647,12 +671,21 @@ function registerApplicationIpc(): void {
         const line = inputObject(entry);
         return {variantId:requiredText(line.variantId,"ID varian",1,64),quantityMilli:line.quantityMilli as number};
       });
-      return saveLocalSuspendedCart(requireDatabase(), {
+      const db=requireDatabase();
+      return db.transaction(async()=>{
+      const saved=await saveLocalSuspendedCart(db, {
         userId:session.user.id,tenantId:session.tenantId,branchId:session.branchId,
         discount:raw.discount,discounts:raw.discounts,shippingFee:raw.shippingFee,
         label:requiredText(value.label,"Nama keranjang",1,100),lines,
         customerId:value.customerId==null||value.customerId===""?null:requiredText(value.customerId,"ID pelanggan",1,64),
         note:value.note==null?null:requiredText(value.note,"Catatan",0,500),
+      });
+      if(raw.activeSessionId){
+        const cash=await getLocalCashSession(db,{tenantId:session.tenantId,userId:session.user.id,branchId:session.branchId});
+        if(cash?.id!==raw.activeSessionId)throw Error("Sesi kas sudah berubah.");
+        await db.query("DELETE FROM pos_active_carts WHERE cash_session_id=?",[cash.id]);
+      }
+      return saved;
       });
     },
     "pos:suspended-delete": async (raw) => {
@@ -751,7 +784,10 @@ function registerApplicationIpc(): void {
         [session.tenantId,session.branchId,session.user.id],
       );
       if (!rows[0]) return null;
-      return { clientTxId: rows[0].client_tx_id, payload: JSON.parse(rows[0].payload_json) };
+      const [receipt]=await requireDatabase().query<{id:string;invoice:string;total:number;change:number;due:number}>(
+        "SELECT id,invoice_number AS invoice,grand_total AS total,change_amount AS change,due_amount AS due FROM sales WHERE tenant_id=? AND branch_id=? AND cashier_id=? AND client_tx_id=?",
+        [session.tenantId,session.branchId,session.user.id,rows[0].client_tx_id]);
+      return { receipt, clientTxId: rows[0].client_tx_id, payload: JSON.parse(rows[0].payload_json) };
     },
     "pos:checkout-intent-clear": async (raw) => {
       const session = localSession;

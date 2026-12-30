@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld("bizni", {
   openCashSession: (input: DesktopCommandMap["cash:open-session"]["input"]) => invoke("cash:open-session", input),
   closeCashSession: (input: DesktopCommandMap["cash:close-session"]["input"]) => invoke("cash:close-session", input),
   recordCashMovement: (input: DesktopCommandMap["cash:record-movement"]["input"]) => invoke("cash:record-movement", input),
+  activeCart: (input:DesktopCommandMap["pos:active-cart"]["input"])=>invoke("pos:active-cart",input),
   getPosCatalog: (input: DesktopCommandMap["pos:get-catalog"]["input"]) => invoke("pos:get-catalog", input),
   listSuspendedCarts: () => invoke("pos:suspended-list"),
   saveSuspendedCart: (input: DesktopCommandMap["pos:suspended-save"]["input"]) => invoke("pos:suspended-save", input),

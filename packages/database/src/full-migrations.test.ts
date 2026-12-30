@@ -17,11 +17,11 @@ describe("full local SQLite schema", () => {
     const first = await applyMigrations(database, migrations, () => "2026-12-17T00:00:00.000Z");
     const second = await applyMigrations(database, migrations);
 
-    expect(first.currentVersion).toBe(24);
-    expect(first.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
-    expect(second).toEqual({ currentVersion: 24, applied: [] });
+    expect(first.currentVersion).toBe(25);
+    expect(first.applied).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]);
+    expect(second).toEqual({ currentVersion: 25, applied: [] });
     expect(await database.query("SELECT version FROM schema_migrations ORDER BY version;"))
-      .toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }]);
+      .toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }, { version: 23 }, { version: 24 }, { version: 25 }]);
   });
 
   it("keeps stock movements append-only while allowing the projection trigger to set the initial balance", async () => {
@@ -49,7 +49,7 @@ describe("full local SQLite schema", () => {
       VALUES ('sale-stock','tenant-stock','branch-stock','warehouse-stock','variant-stock','sale',-2000,'sale','sale-test','owner-stock','2026-12-20');`;
     await database.exec("UPDATE store_settings SET allow_negative_stock=1 WHERE tenant_id='tenant-stock'");
     await expect(database.exec(oversell)).rejects.toThrow(/tidak boleh menjadi negatif/);
-    expect((await applyMigrations(database, migrations)).applied).toEqual([24]);
+    expect((await applyMigrations(database, migrations)).applied).toEqual([24, 25]);
     expect(await database.query("SELECT balance_after_milli FROM stock_movements WHERE id='movement-stock';"))
       .toEqual([{ balance_after_milli: 1000 }]);
     await expect(database.exec("UPDATE stock_movements SET note='diubah' WHERE id='movement-stock';"))
