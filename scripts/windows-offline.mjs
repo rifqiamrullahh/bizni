@@ -866,3 +866,8 @@ try {
 } finally {
   if(app.process().exitCode===null && !app.process().killed)await app.close();
 }
+// SIGKILL skips Electron's normal Playwright transport teardown. After the
+// final clean shutdown, stop the disposable test harness and its orphaned
+// transport handles so the separate full-day simulation can start.
+await new Promise(resolve=>process.stdout.write("Recovery harness finished after clean shutdown\n",resolve));
+process.exit(process.exitCode ?? 0);
